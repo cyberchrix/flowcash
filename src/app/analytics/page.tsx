@@ -551,7 +551,7 @@ export default function AnalyticsPage() {
                 value={balanceDraft}
                 onChange={(event) => setBalanceDraft(event.target.value)}
                 placeholder={locale === "fr" ? "-200,50" : "-200.50"}
-                className="min-w-0 flex-1 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                className="min-w-0 flex-1 rounded-xl border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
               />
               <button
                 type="button"
