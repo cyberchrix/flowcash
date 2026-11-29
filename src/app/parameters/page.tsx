@@ -12,6 +12,7 @@ import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon,
 import { ColorPicker } from "@/components/ColorPicker";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useToast } from "@/contexts/ToastContext";
+import { useLocale } from "@/contexts/LocaleContext";
 import {
   isPushSupported,
   getPushSubscription,
@@ -50,6 +51,7 @@ export default function ParametersPage() {
   const { user, loading: authLoading } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { showSuccess, showError } = useToast();
+  const { locale, setLocale, t } = useLocale();
   const router = useRouter();
   const [salaryNet, setSalaryNet] = useState("");
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
@@ -604,6 +606,23 @@ export default function ParametersPage() {
                   </p>
                 </div>
               )}
+            </div>
+
+            <div>
+              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t("language")}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {(["en", "fr"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setLocale(value)}
+                    className={`rounded-lg px-3 py-2 text-sm font-medium ${locale === value ? "bg-flow-primary text-white" : "bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-100"}`}
+                    aria-pressed={locale === value}
+                  >
+                    {value === "en" ? t("english") : t("french")}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>

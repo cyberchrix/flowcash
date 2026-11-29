@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
 import { HomeIcon, BanknotesIcon, ChartBarIcon, ChartPieIcon, EllipsisHorizontalIcon, Cog6ToothIcon } from "@heroicons/react/24/outline";
+import { useLocale } from "@/contexts/LocaleContext";
 
 interface NavItemProps {
   href: string;
@@ -33,6 +34,7 @@ function NavItem({ href, icon, label, active }: NavItemProps) {
 
 export function BottomNav() {
   const pathname = usePathname();
+  const { t } = useLocale();
   const isAnalyticsActive = pathname === "/" || pathname === "/analytics";
   const isTransactionsActive = pathname === "/transactions";
   const moreRoutes = ["/overview", "/expenses", "/history", "/calendar", "/parameters"];
@@ -80,7 +82,7 @@ export function BottomNav() {
           <NavItem
             href="/analytics"
             icon={<ChartPieIcon className="h-6 w-6" />}
-            label="Analytics"
+            label={t("analytics")}
             active={isAnalyticsActive}
           />
         </div>
@@ -89,22 +91,22 @@ export function BottomNav() {
           <NavItem
             href="/transactions"
             icon={<BanknotesIcon className="h-6 w-6" />}
-            label="Transactions"
+            label={t("transactions")}
             active={isTransactionsActive}
           />
         </div>
 
         <div className="relative flex min-w-0 justify-center">
-          <button type="button" onClick={() => setMoreOpen((open) => !open)} className="flex w-full flex-col items-center gap-1 text-center text-[11px] leading-none" aria-label="More">
+          <button type="button" onClick={() => setMoreOpen((open) => !open)} className="flex w-full flex-col items-center gap-1 text-center text-[11px] leading-none" aria-label={t("more")}>
             <EllipsisHorizontalIcon className={`h-6 w-6 ${isMoreActive ? "text-flow-primary" : "text-gray-400 dark:text-gray-500"}`} />
-            <span className={isMoreActive ? "font-semibold text-flow-primary" : "font-medium text-gray-400 dark:text-gray-500"}>More</span>
+            <span className={isMoreActive ? "font-semibold text-flow-primary" : "font-medium text-gray-400 dark:text-gray-500"}>{t("more")}</span>
           </button>
           {moreOpen && (
             <div className="absolute bottom-16 right-0 w-44 rounded-2xl border border-gray-200 bg-white p-2 shadow-lg dark:border-transparent dark:bg-[#262A35]">
               {[
-                ["/expenses", "Expenses", ChartBarIcon],
-                ["/parameters", "Parameters", Cog6ToothIcon],
-                ["/overview", "Overview", HomeIcon],
+                ["/expenses", t("expenses"), ChartBarIcon],
+                ["/parameters", t("parameters"), Cog6ToothIcon],
+                ["/overview", t("overview"), HomeIcon],
               ].map(([href, label, Icon]) => (
                 <Link key={String(href)} href={String(href)} onClick={() => setMoreOpen(false)} className="flex items-center gap-2 rounded-xl px-2 py-2 text-sm text-gray-800 dark:text-gray-100">
                   <Icon className="h-4 w-4" />

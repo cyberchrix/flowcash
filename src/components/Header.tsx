@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useAuth } from "@/hooks/useAuth";
 
-export function Header() {
+export function Header({ center }: { center?: React.ReactNode }) {
   const { user } = useAuth();
 
   // Obtenir le provider d'authentification
@@ -83,59 +83,57 @@ export function Header() {
     return "w-full h-full rounded-full overflow-hidden" + (provider === "google" ? " bg-white" : "");
   };
 
-  return (
-    <header className="fixed top-0 left-0 right-0 z-50 flex items-center justify-center py-2 backdrop-blur-md pt-3 bg-white/80 dark:bg-transparent">
-      {/* Availo icon centered - links to home */}
-      <Link href="/analytics" className="hover:opacity-90 transition-opacity" title="Analytics">
-        <Image
-          src="/availo-icon.png"
-          alt="Availo Icon"
-          width={40}
-          height={40}
-          priority
-        />
-      </Link>
-
-      {/* User avatar on the right - links to account page */}
-      <div className="absolute right-4">
-        {user ? (
-          <Link
-            href="/account"
-            className="flex h-8 w-8 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"
-            style={getBorderStyle()}
-            title="My account"
-          >
-            <div className={getInnerClassName()}>
-              {avatarUrl && (provider === "google" || provider === "facebook") ? (
-                <img
-                  src={avatarUrl}
-                  alt={user.email || "User"}
-                  className="w-full h-full object-cover rounded-full"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div
-                  className="w-full h-full flex items-center justify-center rounded-full"
-                  style={{ backgroundColor: provider === "email" ? initialsColor : "transparent" }}
-                >
-                  <span
-                    className="text-[10px] font-semibold"
-                    style={{
-                      color: provider === "email" ? "white" : "#666",
-                    }}
-                  >
-                    {getInitials()}
-                  </span>
-                </div>
-              )}
-            </div>
-          </Link>
+  const avatar = user ? (
+    <Link
+      href="/account"
+      className="flex h-8 w-8 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"
+      style={getBorderStyle()}
+      title="My account"
+    >
+      <div className={getInnerClassName()}>
+        {avatarUrl && (provider === "google" || provider === "facebook") ? (
+          <img
+            src={avatarUrl}
+            alt={user.email || "User"}
+            className="w-full h-full object-cover rounded-full"
+            referrerPolicy="no-referrer"
+          />
         ) : (
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700">
-            <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-300">U</span>
+          <div
+            className="w-full h-full flex items-center justify-center rounded-full"
+            style={{ backgroundColor: provider === "email" ? initialsColor : "transparent" }}
+          >
+            <span className="text-[10px] font-semibold" style={{ color: provider === "email" ? "white" : "#666" }}>
+              {getInitials()}
+            </span>
           </div>
         )}
       </div>
+    </Link>
+  ) : (
+    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700">
+      <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-300">U</span>
+    </div>
+  );
+
+  return (
+    <header className={`fixed top-0 left-0 right-0 z-50 py-2 pt-3 backdrop-blur-md bg-white/80 dark:bg-transparent ${center ? "" : "flex items-center justify-center"}`}>
+      {center ? (
+        <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4">
+          <Link href="/analytics" className="shrink-0 hover:opacity-90 transition-opacity" title="Analytics">
+            <Image src="/availo-icon.png" alt="Availo" width={32} height={32} priority />
+          </Link>
+          <div className="min-w-0 flex-1">{center}</div>
+          <div className="shrink-0">{avatar}</div>
+        </div>
+      ) : (
+        <>
+          <Link href="/analytics" className="hover:opacity-90 transition-opacity" title="Analytics">
+            <Image src="/availo-icon.png" alt="Availo Icon" width={40} height={40} priority />
+          </Link>
+          <div className="absolute right-4">{avatar}</div>
+        </>
+      )}
     </header>
   );
 }

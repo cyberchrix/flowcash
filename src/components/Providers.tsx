@@ -2,6 +2,7 @@
 
 import { NavigationProvider } from "@/contexts/NavigationContext";
 import { ModalProvider } from "@/contexts/ModalContext";
+import { LocaleProvider } from "@/contexts/LocaleContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { ToastProvider } from "@/contexts/ToastContext";
 import { GlobalModals } from "./GlobalModals";
@@ -10,6 +11,7 @@ import { BackgroundGradient } from "./BackgroundGradient";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
+    <LocaleProvider>
     <ThemeProvider>
       <BackgroundGradient />
       <NavigationProvider>
@@ -22,6 +24,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         </ModalProvider>
       </NavigationProvider>
     </ThemeProvider>
+    </LocaleProvider>
   );
 }
 

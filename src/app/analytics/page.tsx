@@ -7,13 +7,13 @@ import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
-import { formatCents, PeriodControls } from "@/components/finance/PeriodControls";
+import { PeriodControls } from "@/components/finance/PeriodControls";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
-import { dayToDateString, getDayOfMonth } from "@/lib/date";
+import { getDayOfMonth } from "@/lib/date";
 import { getCategories } from "@/lib/supabase/categories";
 import { getCategoryBudgets } from "@/lib/supabase/budgets";
-import { createExpense, getExpenses } from "@/lib/supabase/expenses";
+import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
 import { loadMonthStart } from "@/lib/supabase/settings";
 import { ensureTransactionSync, getTransactions } from "@/lib/supabase/transactions";
@@ -23,22 +23,19 @@ import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { projectedSalaryLeftCents } from "@/lib/finance/pace";
-import { formatISODate, formatPeriodLabel, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
+import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
 import { MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
-import { categoryAverageDelta, categoryAverageMonths, spendByCategory, spendByDay, SpendingTransaction, subscriptionCandidates, totalsFor } from "@/lib/finance/spending";
+import { categoryAverageMonths, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
 import { bankParentIds, incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
+import { useLocale } from "@/contexts/LocaleContext";
+import { formatDayMonth, formatMoney, formatMonthLabel, formatShortMonth } from "@/lib/i18n/messages";
 
 export const dynamic = "force-dynamic";
 
 type CategoryRow = { id: string; name: string; nameEn: string | null; color: string; parentId: string | null };
 type HistoryRow = SpendingTransaction & { name: string };
-
-function formatMonthKey(month: string) {
-  const [year, monthNumber] = month.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
-}
 
 function isVariableSpendCategory(category: { name: string; nameEn?: string | null; name_en?: string | null }) {
   const name = categoryDisplayName(category);
@@ -47,7 +44,8 @@ function isVariableSpendCategory(category: { name: string; nameEn?: string | nul
 
 export default function AnalyticsPage() {
   const { user, loading: authLoading } = useAuth();
-  const { showError, showSuccess } = useToast();
+  const { showError } = useToast();
+  const { locale, t } = useLocale();
   const router = useRouter();
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
@@ -58,20 +56,32 @@ export default function AnalyticsPage() {
   const [balanceDraft, setBalanceDraft] = useState("");
   const [savingBalance, setSavingBalance] = useState(false);
   const [averageCategoryId, setAverageCategoryId] = useState<string | null>(null);
-  const [savingSubscription, setSavingSubscription] = useState<string | null>(null);
   const [upcomingOpen, setUpcomingOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
   const wheelX = useRef(0);
   const swipeLock = useRef(0);
   const unit: PeriodUnit = "month";
   const [anchor, setAnchor] = useState(() => formatISODate(new Date()));
+  const [anchorReady, setAnchorReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const currency = "EUR";
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
   }, [user, authLoading, router]);
+
+  useEffect(() => {
+    const stored = sessionStorage.getItem("availo.analytics-month");
+    if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) setAnchor(stored);
+    setAnchorReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!anchorReady) return;
+    sessionStorage.setItem("availo.analytics-month", anchor);
+  }, [anchor, anchorReady]);
 
   const range = rangeFor(unit, anchor, 1);
   const previousAnchor = shiftAnchor(unit, anchor, -1, 1);
@@ -190,21 +200,7 @@ export default function AnalyticsPage() {
   );
   const change = percentChange(totals.netSpend, previousTotals.netSpend);
   const byCategory = spendByCategory(transactions, currency);
-  const averageDeltas = useMemo(
-    () => categoryAverageDelta(history, currency, monthKey, (date) => transactionMonth(date, paydays, monthStart)),
-    [history, monthKey, paydays, monthStart],
-  );
   const monthOf = useMemo(() => (date: string) => transactionMonth(date, paydays, monthStart), [paydays, monthStart]);
-  const subscriptions = useMemo(
-    () => subscriptionCandidates(
-      history,
-      currency,
-      charges.flatMap((charge) => charge.label ? [{ label: charge.label, amountCents: charge.amountCents }] : []),
-      monthOf,
-      (transaction) => (transaction as HistoryRow).name,
-    ),
-    [history, charges, monthOf],
-  );
   const averageBreakdown = useMemo(
     () => averageCategoryId ? categoryAverageMonths(history, currency, monthKey, averageCategoryId, monthOf) : null,
     [averageCategoryId, history, monthKey, monthOf],
@@ -216,26 +212,16 @@ export default function AnalyticsPage() {
     }))
     .filter((slice) => slice.amount > 0)
     .sort((a, b) => b.amount - a.amount);
-  const gradient = useMemo(() => {
-    const total = slices.reduce((sum, slice) => sum + slice.amount, 0);
-    if (!total) return "transparent";
-    let cursor = 0;
-    const stops = slices.map((slice) => {
-      const start = cursor;
-      cursor += (slice.amount / total) * 100;
-      return `${slice.category.color} ${start}% ${cursor}%`;
-    });
-    return `conic-gradient(${stops.join(",")})`;
-  }, [slices]);
 
   const merchants = useMemo(() => {
     const map = new Map<string, { total: number; count: number; categoryId: string | null }>();
     for (const transaction of transactions) {
       if (transaction.currency !== currency || transaction.kind !== "expense" || transaction.amountCents >= 0) continue;
-      const current = map.get(transaction.merchant) ?? { total: 0, count: 0, categoryId: transaction.categoryId };
+      const label = transaction.name || transaction.merchant;
+      const current = map.get(label) ?? { total: 0, count: 0, categoryId: transaction.categoryId };
       current.total += -transaction.amountCents;
       current.count += 1;
-      map.set(transaction.merchant, current);
+      map.set(label, current);
     }
     return [...map.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 8);
   }, [transactions]);
@@ -260,45 +246,45 @@ export default function AnalyticsPage() {
     transactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
   );
   const averageCategory = categories.find((category) => category.id === averageCategoryId);
-  const addSubscription = async (candidate: (typeof subscriptions)[number]) => {
-    setSavingSubscription(candidate.merchant);
-    try {
-      await createExpense({
-        user_id: user.id,
-        label: candidate.merchant,
-        amount: candidate.amountCents / 100,
-        currency,
-        category_id: candidate.categoryId,
-        expense_date: dayToDateString(candidate.day),
-        expense_type: "fixed_recurring",
-        match_mode: "merchant",
-        match_pattern: candidate.merchant,
-        active: true,
-      });
-      setCharges((current) => [...current, {
-        categoryId: candidate.categoryId,
-        amountCents: candidate.amountCents,
-        type: "fixed_recurring",
-        active: true,
-        day: candidate.day,
-        onceMonth: null,
-        label: candidate.merchant,
-        matchPattern: candidate.merchant,
-      }]);
-      invalidateBudgetCache();
-      showSuccess(`${candidate.merchant} added to planned expenses`);
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Could not add the planned expense");
-    } finally {
-      setSavingSubscription(null);
-    }
+
+  const money = (cents: number) => formatMoney(cents, locale);
+  const reservedCents = Math.max(totals.netSpend, plannedTotal);
+  const budgetPercent = plannedTotal > 0 ? Math.round((totals.netSpend / plannedTotal) * 100) : null;
+  const topCategories = slices.slice(0, 3);
+  const upcomingDates = [...upcoming.reduce((groups, charge) => {
+    const list = groups.get(charge.due) ?? [];
+    list.push(charge);
+    groups.set(charge.due, list);
+    return groups;
+  }, new Map<string, typeof upcoming>())];
+  const visibleDates = upcomingOpen ? upcomingDates : upcomingDates.slice(0, 3);
+  const upcomingTotal = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
+  const chartMax = Math.max(...months.map((item) => totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === item.slice(0, 7)), currency).netSpend), 1);
+  const unfinished = today >= periodStart && today < periodEnd;
+  const openBalance = () => {
+    const decimal = locale === "fr" ? "," : ".";
+    setBalanceDraft(`${beforePayday < 0 ? "-" : ""}${(Math.abs(beforePayday) / 100).toFixed(2).replace(".", decimal)}`);
+    setBalanceOpen(true);
   };
+  const card = "rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]";
 
   return (
     <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent">
-      <Header />
+      <Header center={
+        <PeriodControls
+          compact
+          label={formatMonthLabel(monthKey, locale)}
+          unit={unit}
+          month={anchor.slice(0, 7)}
+          onMonth={(value) => setAnchor(`${value}-01`)}
+          onUnit={() => undefined}
+          showUnits={false}
+          onPrevious={() => setAnchor(previousAnchor)}
+          onNext={() => setAnchor(shiftAnchor(unit, anchor, 1, 1))}
+        />
+      } />
       <main
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 pt-20"
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-16"
         onPointerDown={(event) => {
           if (balanceOpen || averageCategoryId || (event.pointerType === "mouse" && event.button !== 0)) return;
           swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
@@ -337,307 +323,276 @@ export default function AnalyticsPage() {
           setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
-        <PeriodControls
-          label={formatPeriodLabel(unit, anchor, 1)}
-          unit={unit}
-          month={anchor.slice(0, 7)}
-          onMonth={(value) => setAnchor(`${value}-01`)}
-          onUnit={() => undefined}
-          showUnits={false}
-          onPrevious={() => setAnchor(previousAnchor)}
-          onNext={() => setAnchor(shiftAnchor(unit, anchor, 1, 1))}
-        />
-
-        <section className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setBalanceDraft(`${beforePayday < 0 ? "-" : ""}${(Math.abs(beforePayday) / 100).toFixed(2).replace(".", ",")}`);
-              setBalanceOpen(true);
-            }}
-            className="rounded-2xl border border-gray-200 bg-white px-3 py-3 text-left dark:border-transparent dark:bg-white/5"
-          >
-            <p className="text-[11px] uppercase text-gray-500">Income</p>
-            <p className="flex flex-wrap items-baseline gap-x-1 text-sm font-semibold">
-              <Odometer key={monthKey} className="text-[#34D399]" value={`+${formatCents(totals.income, currency)}`} />
-              <span className="text-xs font-medium text-gray-400">
-                / <Odometer key={`${monthKey}-balance`} value={formatCents(totals.income + beforePayday, currency)} />
-              </span>
-            </p>
-            <p className={`mt-1 text-[11px] font-medium ${projectedLeft < 0 ? "text-red-400" : "text-gray-400"}`}>
-              {formatCents(Math.abs(projectedLeft), currency)} {projectedLeft < 0 ? "over" : "left"}
-            </p>
-          </button>
-          <article className="rounded-2xl border border-gray-200 bg-white px-3 py-3 dark:border-transparent dark:bg-white/5">
-            <p className="text-[11px] uppercase text-gray-500">Spending</p>
-            <p className="flex flex-wrap items-baseline gap-x-1 text-sm font-semibold">
-              <Odometer
-                key={`${monthKey}-spending`}
-                className={totals.netSpend === 0 ? "text-gray-900 dark:text-white" : "text-red-400"}
-                value={totals.netSpend === 0 ? formatCents(0, currency) : `-${formatCents(totals.netSpend, currency)}`}
-              />
-              <span className="text-xs font-medium text-gray-400">
-                / <Odometer key={`${monthKey}-planned`} value={formatCents(plannedTotal, currency)} />
-              </span>
-            </p>
-          </article>
-          {[
-            ["Cash flow", formatCents(totals.cashFlow, currency), "text-gray-900 dark:text-white"],
-            ["Transactions", String(totals.count), "text-gray-900 dark:text-white"],
-            ["Daily average", formatCents(Math.round(totals.netSpend / days), currency), "text-gray-900 dark:text-white"],
-            ["Per transaction", formatCents(totals.count ? Math.round(totals.netSpend / totals.count) : 0, currency), "text-gray-900 dark:text-white"],
-          ].map(([label, value, color]) => (
-            <article key={label} className="rounded-2xl border border-gray-200 bg-white px-3 py-3 dark:border-transparent dark:bg-white/5">
-              <p className="text-[11px] uppercase text-gray-500">{label}</p>
-              <p className={`text-sm font-semibold ${color}`}><Odometer key={`${monthKey}-${label}`} value={value} /></p>
-            </article>
-          ))}
-        </section>
-
-        {balanceOpen && createPortal(
-          <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/40 px-4 py-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={() => setBalanceOpen(false)}>
-            <form
-              role="dialog"
-              aria-label="Balance at payday"
-              className="my-auto max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 dark:bg-[#18191E]"
-              onClick={(event) => event.stopPropagation()}
-              onSubmit={(event) => {
-                event.preventDefault();
-                void (async () => {
-                  setSavingBalance(true);
-                  try {
-                    const cents = parseOpeningInput(balanceDraft);
-                    const saved = openings[monthKey];
-                    if (cents == null) {
-                      if (saved != null) await deleteMonthOpening(user.id, monthKey);
-                    } else if (cents !== saved && !(saved == null && cents === beforePayday)) {
-                      await saveMonthOpening(user.id, monthKey, cents);
-                    } else {
-                      setBalanceOpen(false);
-                      return;
-                    }
-                    setOpenings((current) => {
-                      const next = { ...current };
-                      if (cents == null) delete next[monthKey];
-                      else next[monthKey] = cents;
-                      return next;
-                    });
-                    invalidateBudgetCache();
-                    setBalanceOpen(false);
-                  } catch (error) {
-                    showError(error instanceof Error ? error.message : "Could not save the balance");
-                  } finally {
-                    setSavingBalance(false);
-                  }
-                })();
-              }}
-            >
-              <p className="text-sm font-semibold text-gray-900 dark:text-white">Balance at payday</p>
-              <p className="mt-1 text-xs text-gray-500">{monthStart === "salary" ? "The account balance when this salary arrived." : "The account balance on the first day of the month."} Use a minus if you were overdrawn. Leave empty to use the calculated balance.</p>
-              <input
-                autoFocus
-                inputMode="decimal"
-                aria-label="Balance at payday"
-                value={balanceDraft}
-                onChange={(event) => setBalanceDraft(event.target.value)}
-                placeholder="-200,50"
-                className="mt-3 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              />
-              <div className="mt-4 flex gap-2">
-                <button type="button" onClick={() => setBalanceOpen(false)} className="flex-1 rounded-xl bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 dark:bg-white/10 dark:text-gray-100">Cancel</button>
-                <button type="submit" disabled={savingBalance} className="flex-1 rounded-xl bg-flow-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50">Save</button>
+        <section className={card}>
+          <p className="text-sm font-medium text-gray-500">{t("forecastLeft")}</p>
+          <p className={`mt-2 text-4xl font-bold tracking-tight ${projectedLeft < 0 ? "text-red-400" : "text-[#34D399]"}`}>
+            <Odometer key={`${monthKey}-forecast`} value={money(projectedLeft)} />
+          </p>
+          <div className="mt-4 space-y-2 border-t border-gray-200 pt-3 text-sm dark:border-white/10">
+            <button type="button" onClick={openBalance} aria-label={t("editBalance")} className="flex w-full items-center justify-between gap-3 text-left">
+              <span className="text-gray-500">{t("income")}</span>
+              <span className="tabular-nums text-gray-900 dark:text-white">{money(totals.income)}</span>
+            </button>
+            {beforePayday !== 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-gray-500">{t("paydayBalance")}</span>
+                <span className="tabular-nums text-gray-900 dark:text-white">{money(beforePayday)}</span>
               </div>
-            </form>
-          </div>,
-          document.body,
-        )}
-
-        {false && subscriptions.length > 0 && (
-          <section className="rounded-3xl border border-gray-200 bg-white px-5 py-4 dark:border-transparent dark:bg-white/5">
-            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Recurring charges</h2>
-            <div className="mt-3 space-y-2">
-              {subscriptions.slice(0, 8).map((candidate) => (
-                <div key={candidate.merchant} className="flex items-center gap-3 text-sm">
-                  <span className="min-w-0 flex-1 truncate text-gray-900 dark:text-white">{candidate.merchant}</span>
-                  <span className="tabular-nums text-gray-500">{formatCents(candidate.amountCents, currency)}</span>
-                  <button
-                    type="button"
-                    disabled={savingSubscription === candidate.merchant}
-                    onClick={() => void addSubscription(candidate)}
-                    className="rounded-lg bg-flow-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
-                  >
-                    Add
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {averageCategoryId && averageBreakdown && createPortal(
-          <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/40 px-4 py-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={() => setAverageCategoryId(null)}>
-            <div
-              role="dialog"
-              aria-label="Monthly average"
-              className="my-auto max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 dark:bg-[#18191E]"
-              onClick={(event) => event.stopPropagation()}
-            >
-              <p className="text-sm font-semibold text-gray-900 dark:text-white">{averageCategory ? categoryDisplayName(averageCategory) : "Category"}</p>
-              <p className="mt-1 text-xs text-gray-500">Monthly average {formatCents(averageBreakdown.average, currency)}. An unusual month stays in the average.</p>
-              <div className="mt-3 space-y-1">
-                {averageBreakdown.months.map((month) => (
-                  <div key={month.month} className={`flex items-baseline justify-between gap-3 rounded-xl px-2 py-1.5 text-sm ${month.outlier ? "bg-red-400/10" : ""}`}>
-                    <span className="text-gray-900 dark:text-white">{formatMonthKey(month.month)}</span>
-                    {month.outlier && <span className="text-[11px] font-medium text-red-400">Unusual</span>}
-                    <span className={`tabular-nums ${month.outlier ? "text-red-400" : "text-gray-900 dark:text-white"}`}>{formatCents(month.cents, currency)}</span>
-                  </div>
-                ))}
-              </div>
-              <button type="button" onClick={() => setAverageCategoryId(null)} className="mt-4 w-full rounded-xl bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 dark:bg-white/10 dark:text-gray-100">Close</button>
-            </div>
-          </div>,
-          document.body,
-        )}
-
-        <section className="rounded-3xl border border-gray-200 bg-white px-5 py-4 dark:border-transparent dark:bg-white/5">
-          <div className="relative mx-auto h-48 w-48 rounded-full" style={{ background: gradient }}>
-            <div className="absolute inset-8 flex flex-col items-center justify-center rounded-full bg-white text-center dark:bg-[#18191E]">
-              <p className="text-[11px] uppercase text-gray-500">Total spending</p>
-              <p className="text-sm font-bold text-gray-900 dark:text-white"><Odometer key={`${monthKey}-total`} value={formatCents(totals.netSpend, currency)} /></p>
+            )}
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-gray-500">{totals.netSpend > plannedTotal ? t("spent") : t("plannedExpenses")}</span>
+              <span className="tabular-nums text-gray-900 dark:text-white">{money(reservedCents)}</span>
             </div>
           </div>
-          <div className="mt-4 space-y-2">
-            {slices.map((slice) => {
-              const delta = averageDeltas.get(slice.category.id) ?? 0;
+        </section>
+
+        <section className={card}>
+          <p className="text-sm font-medium text-gray-500">{t("monthSpending")}</p>
+          <p className="mt-2 text-4xl font-bold tracking-tight text-gray-900 dark:text-white">
+            <Odometer key={`${monthKey}-spent`} value={money(totals.netSpend)} />
+          </p>
+          {budgetPercent != null && (
+            <>
+              <p className="mt-1 text-sm text-gray-500">{t("ofPlanned", { amount: money(plannedTotal) })}</p>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-white/10">
+                <div className="h-full rounded-full bg-[#34D399]" style={{ width: `${Math.min(budgetPercent, 100)}%` }} />
+              </div>
+              <p className="mt-2 text-xs text-gray-500">{t("ofBudget", { percent: budgetPercent })}</p>
+            </>
+          )}
+        </section>
+
+        <section className={card}>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("topCategories")}</h2>
+          <div className="mt-3 space-y-3">
+            {topCategories.map((slice) => {
+              const share = totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0;
+              const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
               const variableAllowance = variableAllowances.get(slice.category.id);
               const variableLeft = variableAllowance == null ? null : variableAllowance - slice.amount;
               return (
-              <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${anchor.slice(0, 7)}`} className="flex items-center gap-2 text-sm">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: slice.category.color }} />
-                <span className="min-w-0 flex-1 truncate text-gray-900 dark:text-white">{categoryDisplayName(slice.category)}</span>
-                {variableLeft != null ? (
-                  <span className={`shrink-0 text-[11px] tabular-nums ${variableLeft < 0 ? "text-red-400" : "text-gray-400"}`}>
-                    {formatCents(Math.abs(variableLeft), currency)} {variableLeft < 0 ? "over" : "left"}
-                  </span>
-                ) : delta !== 0 && (
-                  <button
-                    type="button"
-                    title="Compared with the monthly average since the start"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setAverageCategoryId(slice.category.id);
-                    }}
-                    className={`shrink-0 text-[11px] tabular-nums ${delta > 0 ? "text-red-400" : "text-[#34D399]"}`}
-                  >
-                    {delta > 0 ? "+" : "-"}{formatCents(Math.abs(delta), currency)}
-                  </button>
-                )}
-                <span className="text-xs text-gray-500">{totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0}%</span>
-                <span className="w-20 text-right tabular-nums text-gray-900 dark:text-white">{formatCents(slice.amount, currency)}</span>
-              </Link>
+                <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${monthKey}`} className="block">
+                  <div className="flex items-center gap-2 text-sm">
+                    <button
+                      type="button"
+                      aria-label={t("monthlyAverage", { amount: label })}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setAverageCategoryId(slice.category.id);
+                      }}
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: slice.category.color }}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-gray-900 dark:text-white">{label}</span>
+                    <span className="tabular-nums text-gray-900 dark:text-white">{money(slice.amount)}</span>
+                    <span className="w-10 text-right text-xs text-gray-500">{locale === "fr" ? `${share} %` : `${share}%`}</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-white/10">
+                    <div className="h-full rounded-full" style={{ width: `${share}%`, backgroundColor: slice.category.color }} />
+                  </div>
+                  {variableLeft != null && (
+                    <p className={`mt-1 text-[11px] ${variableLeft < 0 ? "text-red-400" : "text-gray-400"}`}>
+                      {money(Math.abs(variableLeft))} {variableLeft < 0 ? t("over") : t("left")}
+                    </p>
+                  )}
+                </Link>
               );
             })}
-            {slices.length === 0 && <p className="text-sm text-gray-500">No categorized spending in this period.</p>}
+            {topCategories.length === 0 && <p className="text-sm text-gray-500">{t("noTransactions")}</p>}
           </div>
         </section>
 
-        {upcoming.length > 0 && (
-          <section className="rounded-3xl border border-gray-200 bg-white px-5 py-4 dark:border-transparent dark:bg-white/5">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Still to come</h2>
-              <p className="text-sm font-semibold text-gray-400">{formatCents(upcoming.reduce((sum, charge) => sum + charge.amountCents, 0), currency)}</p>
-            </div>
-            <div className="mt-3 space-y-2">
-              {(upcomingOpen ? upcoming : upcoming.slice(0, 5)).map((charge) => (
-                <div key={`${charge.label}-${charge.due}`} className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="min-w-0 flex-1 truncate text-gray-900 dark:text-white">{charge.label}</span>
-                  <span className="shrink-0 text-xs text-gray-500">{charge.due}</span>
-                  <span className="w-20 text-right tabular-nums text-gray-900 dark:text-white">{formatCents(charge.amountCents, currency)}</span>
-                </div>
-              ))}
-            </div>
-            {upcoming.length > 5 && (
-              <button type="button" onClick={() => setUpcomingOpen((open) => !open)} className="mt-3 text-sm font-medium text-flow-primary">
-                {upcomingOpen ? "Show less" : `Show more · ${upcoming.length - 5}`}
-              </button>
-            )}
-          </section>
-        )}
+        <Link href={`/transactions?month=${monthKey}`} className="flex items-center justify-between rounded-[28px] border border-gray-200 bg-white px-5 py-4 text-sm font-semibold text-gray-900 dark:border-white/10 dark:bg-[#17191F] dark:text-white">
+          <span>{totals.count === 1 ? t("viewTransaction") : totals.count === 0 ? t("noTransactions") : t("viewTransactions", { count: totals.count })}</span>
+          <span aria-hidden="true">›</span>
+        </Link>
 
-        <section className="rounded-3xl border border-gray-200 bg-white px-5 py-4 dark:border-transparent dark:bg-white/5">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Monthly spending</h2>
+        <section className={card}>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("upcoming")}</h2>
+            <p className="rounded-full bg-[#8B5CF6] px-3 py-1 text-sm font-semibold text-white">{money(upcomingTotal)}</p>
+          </div>
+          <div className="mt-3 space-y-2">
+            {visibleDates.map(([due, chargesOnDay]) => (
+              <div key={due} className="flex items-start gap-3 rounded-2xl bg-gray-100 px-3 py-2 dark:bg-white/5">
+                <span className="w-14 shrink-0 text-xs text-gray-500">{formatDayMonth(due, locale)}</span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  {chargesOnDay.map((charge) => (
+                    <div key={`${charge.label}-${charge.amountCents}`} className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="min-w-0 truncate text-gray-900 dark:text-white">{charge.label}</span>
+                      <span className="shrink-0 tabular-nums text-gray-900 dark:text-white">{money(charge.amountCents)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {upcomingDates.length === 0 && <p className="text-sm text-gray-500">{t("noPayments")}</p>}
+          </div>
+          {upcomingDates.length > 3 && (
+            <button type="button" onClick={() => setUpcomingOpen((open) => !open)} className="mt-3 text-sm font-medium text-flow-primary">
+              {upcomingOpen ? t("showFewer") : `${t("viewAllPayments")} ›`}
+            </button>
+          )}
+        </section>
+
+        <section className={card}>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("sixMonths")}</h2>
           <div className="mt-4 flex h-28 items-end gap-2">
             {months.map((monthAnchor) => {
-              const inMonth = history.filter((row) => transactionMonth(row.date, paydays, monthStart) === monthAnchor.slice(0, 7));
-              const amount = totalsFor(inMonth, currency).netSpend;
-              const max = Math.max(...months.map((item) => {
-                return totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === item.slice(0, 7)), currency).netSpend;
-              }), 1);
-              const selected = monthAnchor.slice(0, 7) === anchor.slice(0, 7);
+              const key = monthAnchor.slice(0, 7);
+              const amount = totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === key), currency).netSpend;
+              const selected = key === monthKey;
               return (
                 <div key={monthAnchor} className="flex flex-1 flex-col items-center gap-1">
                   <div className="flex h-24 w-full items-end">
-                    <div className="w-full rounded-t-md" style={{ height: `${Math.max((amount / max) * 100, 4)}%`, backgroundColor: selected ? "#FF2D8A" : "#A855F7" }} title={formatCents(amount, currency)} />
+                    <div className="w-full rounded-t-md" style={{ height: `${Math.max((amount / chartMax) * 100, amount > 0 ? 8 : 4)}%`, backgroundColor: selected ? "#FF2D8A" : "#A855F7" }} title={money(amount)} />
                   </div>
-                  <span className="text-[10px] text-gray-500">{monthAnchor.slice(5, 7)}</span>
+                  <span className="text-[10px] capitalize text-gray-500">{formatShortMonth(key, locale)}</span>
                 </div>
               );
             })}
           </div>
-          <p className="mt-2 text-[11px] text-gray-500">The current month is highlighted. An unfinished month is an incomplete total.</p>
+          <p className="mt-3 text-sm text-gray-500">{t("recorded", { month: formatMonthLabel(monthKey, locale), amount: money(totals.netSpend) })}</p>
+          {unfinished && <p className="mt-1 text-[11px] text-gray-500">{t("unfinished")}</p>}
         </section>
 
-        <section className="rounded-3xl border border-gray-200 bg-white px-5 py-4 dark:border-transparent dark:bg-white/5">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Top merchants</h2>
+        <section className={card}>
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("topMerchants")}</h2>
           <div className="mt-3 space-y-3">
-            {merchants.map(([name, info], index) => (
-              <Link key={name} href={`/transactions?month=${anchor.slice(0, 7)}`} className="flex items-center gap-3 text-sm">
-                <span className="w-4 text-xs text-gray-400">{index + 1}</span>
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-flow-primary/10 text-xs font-semibold text-flow-primary">{name.slice(0, 1)}</span>
+            {merchants.slice(0, 3).map(([name, info]) => (
+              <Link key={name} href={`/transactions?month=${monthKey}`} className="flex items-center gap-3 text-sm">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-flow-primary/15 text-xs font-semibold text-flow-primary">{name.slice(0, 1)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-gray-900 dark:text-white">{name}</span>
-                  <span className="text-[11px] text-gray-500">{info.count} transactions · {categories.find((category) => category.id === info.categoryId)?.name ?? "Uncategorized"}</span>
+                  <span className="text-[11px] text-gray-500">{info.count === 1 ? t("oneTransaction") : t("transactionCount", { count: info.count })}</span>
                 </span>
-                <span className="tabular-nums font-medium text-gray-900 dark:text-white">{formatCents(info.total, currency)}</span>
+                <span className="tabular-nums font-medium text-gray-900 dark:text-white">{money(info.total)}</span>
               </Link>
             ))}
-            {merchants.length === 0 && <p className="text-sm text-gray-500">No merchants in this period.</p>}
+            {merchants.length === 0 && <p className="text-sm text-gray-500">{t("noMerchants")}</p>}
           </div>
         </section>
 
-        <section className="rounded-3xl border border-gray-200 bg-white px-5 py-4 dark:border-transparent dark:bg-white/5">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Compared with the previous period</h2>
-          <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
-            {change == null
-              ? "No equivalent spending in the previous period, so the percentage is not shown."
-              : `${change > 0 ? "Up" : "Down"} ${formatCents(Math.abs(totals.netSpend - previousTotals.netSpend), currency)} (${Math.abs(change)}%).`}
-          </p>
-          <Cumulative days={spendByDay(transactions, currency)} />
+        <section className={card}>
+          <button type="button" onClick={() => setDetailsOpen((open) => !open)} className="flex w-full items-center justify-between text-sm font-semibold text-gray-900 dark:text-white" aria-expanded={detailsOpen}>
+            {t("moreFigures")}
+            <span aria-hidden="true">{detailsOpen ? "⌃" : "›"}</span>
+          </button>
+          {detailsOpen && (
+            <div className="mt-3 space-y-2 text-sm">
+              {[
+                [t("cashFlow"), money(totals.cashFlow)],
+                [t("dailyAverage"), money(Math.round(totals.netSpend / days))],
+                [t("perTransaction"), money(totals.count ? Math.round(totals.netSpend / totals.count) : 0)],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between gap-3">
+                  <span className="text-gray-500">{label}</span>
+                  <span className="tabular-nums text-gray-900 dark:text-white">{value}</span>
+                </div>
+              ))}
+              <p className="text-gray-500">
+                {change == null
+                  ? t("noComparison")
+                  : t(change > 0 ? "up" : "down", { amount: money(Math.abs(totals.netSpend - previousTotals.netSpend)), percent: Math.abs(change) })}
+              </p>
+            </div>
+          )}
         </section>
       </main>
       <BottomNav />
+      {balanceOpen && createPortal(
+        <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/40 px-4 py-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={() => setBalanceOpen(false)}>
+          <form
+            role="dialog"
+            aria-label={t("balanceTitle")}
+            className="my-auto max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 dark:bg-[#18191E]"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void (async () => {
+                setSavingBalance(true);
+                try {
+                  const cents = parseOpeningInput(balanceDraft);
+                  const saved = openings[monthKey];
+                  if (cents == null) {
+                    if (saved != null) await deleteMonthOpening(user.id, monthKey);
+                  } else if (cents !== saved && !(saved == null && cents === beforePayday)) {
+                    await saveMonthOpening(user.id, monthKey, cents);
+                  } else {
+                    setBalanceOpen(false);
+                    return;
+                  }
+                  setOpenings((current) => {
+                    const next = { ...current };
+                    if (cents == null) delete next[monthKey];
+                    else next[monthKey] = cents;
+                    return next;
+                  });
+                  invalidateBudgetCache();
+                  setBalanceOpen(false);
+                } catch (error) {
+                  const message = error instanceof Error ? error.message : "";
+                  showError(message.includes("Enter an amount") ? t("amountError") : message || t("amountError"));
+                } finally {
+                  setSavingBalance(false);
+                }
+              })();
+            }}
+          >
+            <p className="text-sm font-semibold text-gray-900 dark:text-white">{t("balanceTitle")}</p>
+            <p className="mt-1 text-xs text-gray-500">{monthStart === "salary" ? t("balanceHintSalary") : t("balanceHintCalendar")}</p>
+            <div className="mt-3 flex gap-2">
+              <input
+                autoFocus
+                inputMode="decimal"
+                aria-label={t("balanceTitle")}
+                value={balanceDraft}
+                onChange={(event) => setBalanceDraft(event.target.value)}
+                placeholder={locale === "fr" ? "-200,50" : "-200.50"}
+                className="min-w-0 flex-1 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+              />
+              <button
+                type="button"
+                aria-label={t("toggleSign")}
+                onClick={() => setBalanceDraft((current) => {
+                  const trimmed = current.trim();
+                  if (!trimmed) return "-";
+                  return trimmed.startsWith("-") ? trimmed.slice(1) : `-${trimmed}`;
+                })}
+                className="rounded-xl bg-gray-100 px-3 text-sm font-semibold text-gray-800 dark:bg-white/10 dark:text-gray-100"
+              >
+                ±
+              </button>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button type="button" onClick={() => setBalanceOpen(false)} className="flex-1 rounded-xl bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 dark:bg-white/10 dark:text-gray-100">{t("cancel")}</button>
+              <button type="submit" disabled={savingBalance} className="flex-1 rounded-xl bg-flow-primary px-3 py-2 text-sm font-medium text-white disabled:opacity-50">{t("save")}</button>
+            </div>
+          </form>
+        </div>,
+        document.body,
+      )}
+      {averageCategoryId && averageBreakdown && createPortal(
+        <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/40 px-4 py-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={() => setAverageCategoryId(null)}>
+          <div role="dialog" aria-label={t("monthlyAverage", { amount: money(averageBreakdown.average) })} className="my-auto max-h-full w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 dark:bg-[#18191E]" onClick={(event) => event.stopPropagation()}>
+            <p className="text-sm font-semibold text-gray-900 dark:text-white">{averageCategory ? (locale === "fr" ? averageCategory.name : categoryDisplayName(averageCategory)) : t("category")}</p>
+            <p className="mt-1 text-xs text-gray-500">{t("monthlyAverage", { amount: money(averageBreakdown.average) })}</p>
+            <div className="mt-3 space-y-1">
+              {averageBreakdown.months.map((month) => (
+                <div key={month.month} className={`flex items-baseline justify-between gap-3 rounded-xl px-2 py-1.5 text-sm ${month.outlier ? "bg-red-400/10" : ""}`}>
+                  <span className="text-gray-900 dark:text-white">{formatMonthLabel(month.month, locale)}</span>
+                  {month.outlier && <span className="text-[11px] font-medium text-red-400">{t("unusual")}</span>}
+                  <span className={`tabular-nums ${month.outlier ? "text-red-400" : "text-gray-900 dark:text-white"}`}>{money(month.cents)}</span>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={() => setAverageCategoryId(null)} className="mt-4 w-full rounded-xl bg-gray-100 px-3 py-2 text-sm font-medium text-gray-800 dark:bg-white/10 dark:text-gray-100">{t("close")}</button>
+          </div>
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
 
-function Cumulative({ days }: { days: Map<string, number> }) {
-  const entries = [...days.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  let running = 0;
-  const points = entries.map(([date, amount]) => {
-    running += amount;
-    return { date, running };
-  });
-  const max = Math.max(...points.map((point) => point.running), 1);
-  if (points.length < 2) return null;
-  const path = points.map((point, index) => {
-    const x = (index / (points.length - 1)) * 100;
-    const y = 40 - (point.running / max) * 36;
-    return `${index === 0 ? "M" : "L"} ${x} ${y}`;
-  }).join(" ");
-  return (
-    <svg viewBox="0 0 100 44" className="mt-3 h-24 w-full">
-      <path d={path} fill="none" stroke="#FF2D8A" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
