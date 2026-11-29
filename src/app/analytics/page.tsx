@@ -316,11 +316,18 @@ export default function AnalyticsPage() {
             wheelX.current = 0;
             return;
           }
+          // A trackpad swipe keeps sending events after the first step. Hold the
+          // lock until that gesture goes quiet so it moves only one month.
+          if (Date.now() < swipeLock.current) {
+            wheelX.current = 0;
+            swipeLock.current = Date.now() + 500;
+            return;
+          }
           wheelX.current += event.deltaX;
-          if (Math.abs(wheelX.current) < 70 || Date.now() < swipeLock.current) return;
+          if (Math.abs(wheelX.current) < 70) return;
           const direction = wheelX.current > 0 ? 1 : -1;
           wheelX.current = 0;
-          swipeLock.current = Date.now() + 450;
+          swipeLock.current = Date.now() + 500;
           setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
