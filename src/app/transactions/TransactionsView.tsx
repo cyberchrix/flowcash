@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { MagnifyingGlassIcon, TagIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { Header } from "@/components/Header";
+import { AdjustmentsHorizontalIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { BottomNav } from "@/components/BottomNav";
+import { CategoryIcon } from "@/components/finance/categoryIcon";
+import { useLocale } from "@/contexts/LocaleContext";
+import { formatMoney, formatMonthLabel, formatTransactionDate, Locale } from "@/lib/i18n/messages";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { getCategories } from "@/lib/supabase/categories";
@@ -90,18 +94,11 @@ function inFundedMonth(
   });
 }
 
-function formatMonth(month: string) {
-  const [year, monthNumber] = month.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(Date.UTC(year, monthNumber - 1, 1))
-  );
-}
-
-function formatMoney(cents: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "EUR",
-  }).format(cents / 100);
+function signedMoney(cents: number, locale: Locale) {
+  const text = formatMoney(Math.abs(cents), locale);
+  if (cents > 0) return `+${text}`;
+  if (cents < 0) return `−${text}`;
+  return text;
 }
 
 function fold(value: string) {
@@ -110,6 +107,7 @@ function fold(value: string) {
 
 export function TransactionsView() {
   const { user, loading: authLoading } = useAuth();
+  const { locale, t } = useLocale();
   const { showSuccess, showError } = useToast();
   const router = useRouter();
   const [categories, setCategories] = useState<CategoryOption[]>([]);
@@ -135,6 +133,8 @@ export function TransactionsView() {
   const [uncategorizedCount, setUncategorizedCount] = useState(0);
   const [editing, setEditing] = useState<TransactionListItem | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
@@ -230,7 +230,21 @@ export function TransactionsView() {
       if (cents > 0) incoming += cents;
       else if (cents < 0) outgoing += cents;
     }
-    return { incoming, outgoing };
+    return { incoming, outgoing, net: incoming + outgoing };
+  }, [visibleTransactions]);
+
+  const groupedTransactions = useMemo(() => {
+    const sorted = [...visibleTransactions].sort((a, b) => {
+      if (a.transaction_date !== b.transaction_date) return a.transaction_date < b.transaction_date ? 1 : -1;
+      return a.created_at < b.created_at ? 1 : -1;
+    });
+    const groups: { date: string; rows: TransactionListItem[] }[] = [];
+    for (const transaction of sorted) {
+      const last = groups[groups.length - 1];
+      if (!last || last.date !== transaction.transaction_date) groups.push({ date: transaction.transaction_date, rows: [transaction] });
+      else last.rows.push(transaction);
+    }
+    return groups;
   }, [visibleTransactions]);
 
   const categoryNames = useMemo(() => {
@@ -310,7 +324,7 @@ export function TransactionsView() {
     setSaving(true);
     try {
       const result = await saveBankImport(user.id, filename, preview);
-      const importedMonths = [...new Set(newRows.map((row) => row.transactionDate.slice(0, 7)))].sort();
+      const importedMonths = [...new Set(preview.filter((row) => !row.duplicate).map((row) => row.transactionDate.slice(0, 7)))].sort();
       setPreview(null);
       const hadMonth = Boolean(month || searchParams.get("month"));
       setMonth("");
@@ -321,7 +335,7 @@ export function TransactionsView() {
       }
       if (!hadMonth) await load({ silent: true });
       const span = importedMonths.length
-        ? `, ${formatMonth(importedMonths[0])} to ${formatMonth(importedMonths[importedMonths.length - 1])}`
+        ? `, ${formatMonthLabel(importedMonths[0], locale)} to ${formatMonthLabel(importedMonths[importedMonths.length - 1], locale)}`
         : "";
       showSuccess(
         `Imported ${result.importedCount} transaction${result.importedCount === 1 ? "" : "s"}` +
@@ -422,135 +436,117 @@ export function TransactionsView() {
   if (!user) return null;
 
   const newRows = preview?.filter((row) => !row.duplicate) ?? [];
+  const activeFilters = (month ? 1 : 0) + (categoryId ? 1 : 0);
 
   return (
-    <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden px-5 bg-flowBg dark:bg-transparent">
-      <Header />
-      <main className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-20 pb-4">
-        <section className="space-y-2">
-          <div className="flex items-center gap-2">
-            <label className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-lg bg-flow-primary text-sm font-medium text-white">
-              Import
-              <input
-                type="file"
-                accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                disabled={reading || saving}
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) handleFile(file);
-                  event.target.value = "";
-                }}
-              />
-            </label>
+    <div className="relative mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent">
+      {menuOpen && (
+        <button type="button" aria-label={t("close")} className="absolute inset-0 z-30" onClick={() => setMenuOpen(false)} />
+      )}
+      <header className="relative z-40 flex items-center gap-2 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <Image src="/availo-icon.png" alt="Availo" width={32} height={32} priority />
+        <span className="h-5 w-px bg-white/20" aria-hidden="true" />
+        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight text-gray-900 dark:text-white">{t("transactions")}</h1>
+        <label className="flex h-9 cursor-pointer items-center rounded-full bg-flow-primary px-4 text-sm font-semibold text-white">
+          {t("importAction")}
+          <input
+            type="file"
+            accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            disabled={reading || saving}
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) handleFile(file);
+              event.target.value = "";
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          aria-label={t("moreActions")}
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-gray-900 dark:text-white"
+        >
+          <EllipsisVerticalIcon className="h-5 w-5" />
+        </button>
+        {menuOpen && (
+          <div className="absolute right-0 top-full z-50 w-64 overflow-hidden rounded-2xl border border-gray-200 bg-white py-1 shadow-lg dark:border-white/10 dark:bg-[#262A35]">
             <button
               type="button"
-              onClick={() => setConfirmClear(true)}
-              disabled={clearing || transactions.length === 0}
-              className="flex h-10 items-center gap-1.5 rounded-lg bg-red-50 px-3 text-sm font-medium text-red-600 disabled:opacity-40 dark:bg-red-950/40 dark:text-red-300"
+              aria-pressed={keywordFormOpen}
+              onClick={() => {
+                setKeywordFormOpen((open) => !open);
+                setMenuOpen(false);
+              }}
+              className="block w-full px-4 py-3 text-left text-sm text-gray-900 dark:text-white"
             >
-              <TrashIcon className="h-4 w-4" />
-              Clear
+              {t("keywordsAction")}
             </button>
             <button
               type="button"
-              aria-label="Add keyword"
-              aria-pressed={keywordFormOpen}
-              onClick={() => setKeywordFormOpen((open) => !open)}
-              className={`flex h-10 w-10 items-center justify-center rounded-lg ${
-                keywordFormOpen
-                  ? "bg-flow-primary text-white"
-                  : "bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100"
-              }`}
+              onClick={() => {
+                setMenuOpen(false);
+                setConfirmClear(true);
+              }}
+              disabled={clearing}
+              className="block w-full border-t border-gray-200 px-4 py-3 text-left text-sm text-red-400 disabled:opacity-40 dark:border-white/10"
             >
-              <TagIcon className="h-5 w-5" />
+              {t("clear")}
             </button>
           </div>
-          {confirmClear && (
-            <div className="space-y-3 rounded-2xl border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/40">
-              <p className="text-sm text-red-700 dark:text-red-200">
-                This deletes every imported transaction. Budgets and keywords stay.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmClear(false)}
-                  disabled={clearing}
-                  className="h-10 flex-1 rounded-lg bg-white text-sm font-medium text-gray-900 dark:bg-gray-800 dark:text-gray-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={clearTransactions}
-                  disabled={clearing}
-                  className="h-10 flex-1 rounded-lg bg-red-600 text-sm font-medium text-white disabled:opacity-60"
-                >
-                  {clearing ? "Clearing…" : "Delete all"}
-                </button>
+        )}
+      </header>
+      <main className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4">
+        <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
+          <p className="text-sm font-semibold text-gray-900 dark:text-white">{month ? formatMonthLabel(month, locale) : t("allDates")}</p>
+          <p className="mt-3 text-sm text-gray-500">{t("netFlow")}</p>
+          <p className={`text-[34px] font-bold leading-none tracking-tight tabular-nums ${displayedTotals.net < 0 ? "text-red-400" : "text-[#34D399]"}`}>
+            {signedMoney(displayedTotals.net, locale)}
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-gray-200 pt-3 dark:border-white/10">
+            <div className="flex min-w-0 gap-2">
+              <span className="w-1 shrink-0 rounded-full bg-[#34D399]" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-xs text-gray-500">{t("income")}</p>
+                <p className="text-sm font-semibold tabular-nums text-[#34D399]">{signedMoney(displayedTotals.incoming, locale)}</p>
               </div>
             </div>
-          )}
-          <div className="relative">
+            <div className="flex min-w-0 gap-2 border-l border-gray-200 pl-3 dark:border-white/10">
+              <span className="w-1 shrink-0 rounded-full bg-red-400" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-xs text-gray-500">{t("expenses")}</p>
+                <p className="text-sm font-semibold tabular-nums text-red-400">{signedMoney(displayedTotals.outgoing, locale)}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
             <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search"
-              aria-label="Search transactions"
-              className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+              placeholder={t("searchTransactions")}
+              aria-label={t("searchTransactions")}
+              className="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-9 pr-3 text-base text-gray-900 dark:border-white/10 dark:bg-[#17191F] dark:text-white"
             />
           </div>
-          {(uncategorizedCount > 0 || categoryId === UNCATEGORIZED) && (
-            <button
-              type="button"
-              aria-pressed={categoryId === UNCATEGORIZED}
-              onClick={() => {
-                if (categoryId === UNCATEGORIZED) {
-                  setCategoryId("");
-                  return;
-                }
-                setMonth("");
-                setCategoryId(UNCATEGORIZED);
-              }}
-              className={`w-full rounded-lg border px-3 py-2 text-left text-sm font-medium ${
-                categoryId === UNCATEGORIZED
-                  ? "border-flow-primary bg-flow-primary/10 text-gray-900 dark:text-gray-100"
-                  : "border-gray-300 bg-white text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              }`}
-            >
-              Uncategorized · {uncategorizedCount}
-            </button>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="month"
-              value={month}
-              onChange={(event) => setMonth(event.target.value)}
-              className="min-w-0 rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              aria-label="Month"
-            />
-            <select
-              value={categoryId}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === UNCATEGORIZED) setMonth("");
-                setCategoryId(value);
-              }}
-              className="min-w-0 rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              aria-label="Category"
-            >
-              <option value="">All categories</option>
-              <option value={UNCATEGORIZED}>Uncategorized</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {categoryDisplayName(category)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </section>
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(true)}
+            aria-label={activeFilters ? t("activeFilters", { count: activeFilters }) : t("filters")}
+            className="flex h-12 shrink-0 items-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-900 dark:border-white/10 dark:bg-[#17191F] dark:text-white"
+          >
+            <AdjustmentsHorizontalIcon className="h-4 w-4 text-flow-primary" />
+            {t("filters")}
+            {activeFilters > 0 && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-flow-primary px-1 text-[11px] font-semibold text-white">{activeFilters}</span>
+            )}
+          </button>
+        </div>
 
         {keywordFormOpen && (
         <section className="rounded-[28px] border border-gray-200 bg-white px-4 py-4 dark:border-transparent dark:bg-white/2">
@@ -588,7 +584,7 @@ export function TransactionsView() {
                   <li key={`${rule.pattern}:${rule.amountCents ?? ""}`} className="flex items-center gap-2 text-sm text-gray-900 dark:text-white">
                     <span className="min-w-0 flex-1 truncate">
                       {rule.pattern}
-                      {rule.amountCents != null ? ` · ${formatMoney(rule.amountCents)}` : ""}
+                      {rule.amountCents != null ? ` · ${formatMoney(rule.amountCents, locale)}` : ""}
                     </span>
                     <select
                       value={rule.categoryName}
@@ -632,7 +628,7 @@ export function TransactionsView() {
             </h2>
             <p className="text-sm text-gray-900 dark:text-white">
               {newRows.length} to add
-              {newRows.length > 0 ? `, ${formatMonth(newRows[newRows.length - 1].transactionDate.slice(0, 7))} to ${formatMonth(newRows[0].transactionDate.slice(0, 7))}` : ""}
+              {newRows.length > 0 ? `, ${formatMonthLabel(newRows[newRows.length - 1].transactionDate.slice(0, 7), locale)} to ${formatMonthLabel(newRows[0].transactionDate.slice(0, 7), locale)}` : ""}
               . {preview.length - newRows.length} already saved
               {skippedRows.length ? `, ${skippedRows.length} unreadable` : ""}.
             </p>
@@ -684,7 +680,7 @@ export function TransactionsView() {
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                        {formatMoney(row.amountCents)}
+                        {signedMoney(row.amountCents, locale)}
                       </p>
                       <p className="text-[10px] uppercase text-gray-400">{KIND_LABEL[row.kind]}</p>
                     </div>
@@ -708,72 +704,135 @@ export function TransactionsView() {
           </section>
         )}
 
-        <section className="space-y-3">
-          {visibleTransactions.length > 0 && (
-            <div className="flex items-center justify-between px-1 text-sm font-semibold">
-              <span className={displayedTotals.incoming === 0 ? "text-gray-400" : "text-[#34D399]"}>
-                {displayedTotals.incoming === 0 ? formatMoney(0) : `+${formatMoney(displayedTotals.incoming)}`}
-              </span>
-              <span className={displayedTotals.outgoing === 0 ? "text-gray-400" : "text-red-400"}>
-                {displayedTotals.outgoing === 0 ? formatMoney(0) : formatMoney(displayedTotals.outgoing)}
-              </span>
-            </div>
-          )}
-          {visibleTransactions.length === 0 ? (
-            <p className="px-2 text-sm text-gray-500 dark:text-gray-400">
+        {visibleTransactions.length === 0 ? (
+          <div className="px-2 py-6 text-center">
+            <p className="text-sm text-gray-500">
               {query.trim()
-                ? "No transactions match this search."
+                ? t("noSearchResults")
                 : categoryId === UNCATEGORIZED
-                  ? "Every transaction has a category."
-                  : "No transactions for this filter."}
+                  ? t("everyCategorized")
+                  : t("noFilterResults")}
             </p>
-          ) : (
-            visibleTransactions.map((transaction, index) => {
-              const monthKey = month || transaction.transaction_date.slice(0, 7);
-              const previousMonth = month
-                ? (index === 0 ? "" : month)
-                : visibleTransactions[index - 1]?.transaction_date.slice(0, 7);
-              return (
-              <div key={transaction.id} className="space-y-3">
-              {monthKey !== previousMonth && (
-                <h2 className="px-1 pt-2 text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">
-                  {formatMonth(monthKey)}
-                </h2>
-              )}
-              <article className="rounded-[24px] border border-gray-200 bg-white dark:border-transparent dark:bg-white/2">
-                <button
-                  type="button"
-                  onClick={() => setEditing(transaction)}
-                  className="w-full px-4 py-3 text-left"
-                >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium leading-snug text-gray-900 dark:text-white">
-                      {displayMerchant(transaction.full_label)}
-                    </p>
-                    <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      {transaction.transaction_date} · {KIND_LABEL[transaction.kind]}
-                      {transaction.category_id ? ` · ${categoryDisplayName(categories.find((category) => category.id === transaction.category_id) ?? { name: transaction.categories?.name ?? "" })}` : ""}
-                      {transaction.needs_review ? " · Review" : ""}
-                    </p>
-                  </div>
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                    {formatMoney(Number(transaction.amount_cents))}
-                  </p>
-                </div>
-                </button>
-              </article>
+            {query.trim() && (
+              <button type="button" onClick={() => setQuery("")} className="mt-3 text-sm font-medium text-flow-primary">
+                {t("showAll")}
+              </button>
+            )}
+          </div>
+        ) : (
+          groupedTransactions.map((group) => (
+            <section key={group.date}>
+              <h2 className="mb-2 px-1 text-sm font-semibold text-gray-900 dark:text-white">{formatTransactionDate(group.date, locale)}</h2>
+              <div className="overflow-hidden rounded-[24px] border border-gray-200 bg-white dark:border-white/10 dark:bg-[#17191F]">
+                {group.rows.map((transaction, index) => {
+                  const cents = Number(transaction.amount_cents);
+                  const category = categories.find((item) => item.id === transaction.category_id);
+                  const name = category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : t("uncategorized");
+                  const iconName = category ? `${category.name} ${categoryDisplayName(category)}` : "Other";
+                  const color = category?.color ?? transaction.categories?.color ?? "#6B7280";
+                  return (
+                    <button
+                      key={transaction.id}
+                      type="button"
+                      onClick={() => setEditing(transaction)}
+                      title={transaction.full_label}
+                      className={`flex w-full items-center gap-3 px-3 py-3 text-left ${index > 0 ? "border-t border-gray-200 dark:border-white/10" : ""}`}
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: color }}>
+                        <CategoryIcon name={iconName} className="h-5 w-5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">{displayMerchant(transaction.full_label)}</span>
+                        <span className="block truncate text-xs text-gray-500">{name}</span>
+                      </span>
+                      <span className={`shrink-0 text-sm font-semibold tabular-nums ${cents > 0 ? "text-[#34D399]" : "text-gray-900 dark:text-white"}`}>
+                        {signedMoney(cents, locale)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              );
-            })
-          )}
-        </section>
+            </section>
+          ))
+        )}
       </main>
       <BottomNav />
+      {filtersOpen && createPortal(
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40" onClick={() => setFiltersOpen(false)}>
+          <form
+            className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] dark:bg-[#18191E]"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={(event) => {
+              event.preventDefault();
+              setFiltersOpen(false);
+            }}
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-semibold text-gray-900 dark:text-white">{t("filters")}</h2>
+              <button type="button" onClick={() => setFiltersOpen(false)} className="text-sm text-gray-500">{t("close")}</button>
+            </div>
+            <label className="block text-sm text-gray-500">
+              {t("chooseMonth")}
+              <input
+                type="month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+              />
+            </label>
+            <label className="mt-3 block text-sm text-gray-500">
+              {t("category")}
+              <select
+                value={categoryId}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === UNCATEGORIZED) setMonth("");
+                  setCategoryId(value);
+                }}
+                className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+              >
+                <option value="">{t("allCategories")}</option>
+                <option value={UNCATEGORIZED}>{t("uncategorized")} · {uncategorizedCount}</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {locale === "fr" ? category.name : categoryDisplayName(category)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setMonth("");
+                setCategoryId("");
+              }}
+              disabled={activeFilters === 0}
+              className="mt-4 w-full rounded-xl bg-gray-100 px-3 py-3 text-sm font-medium text-gray-800 disabled:opacity-40 dark:bg-white/10 dark:text-gray-100"
+            >
+              {t("resetFilters")}
+            </button>
+          </form>
+        </div>,
+        document.body,
+      )}
+      {confirmClear && createPortal(
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !clearing && setConfirmClear(false)}>
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] dark:bg-[#18191E] sm:rounded-3xl" onClick={(event) => event.stopPropagation()}>
+            <p className="text-sm text-gray-700 dark:text-gray-200">
+              {month || categoryId || query.trim() ? t("clearDespiteFilters") : t("clearAll")}
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button type="button" onClick={() => setConfirmClear(false)} disabled={clearing} className="h-11 flex-1 rounded-xl bg-gray-100 text-sm font-medium text-gray-900 dark:bg-white/10 dark:text-white">{t("cancel")}</button>
+              <button type="button" onClick={clearTransactions} disabled={clearing} className="h-11 flex-1 rounded-xl bg-red-600 text-sm font-medium text-white disabled:opacity-60">{clearing ? t("clearing") : t("deleteAll")}</button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
       {editing && (
         <CategoryPicker
           categories={categories}
-          title={displayMerchant(editing.full_label)}
+          title={editing.full_label}
           label={editing.full_label}
           currentCategoryId={editing.category_id}
           saving={savingCategory}

@@ -59,6 +59,26 @@ export const messages = {
     monthlyAverage: "Monthly average {amount}. An unusual month stays in the average.",
     close: "Close",
     category: "Category",
+    importAction: "Import",
+    filters: "Filters",
+    allDates: "All dates",
+    netFlow: "Net flow",
+    searchTransactions: "Search transactions",
+    noSearchResults: "No transactions match this search.",
+    showAll: "Back to the list",
+    resetFilters: "Reset",
+    allCategories: "All categories",
+    uncategorized: "Uncategorized",
+    keywordsAction: "Categorization keywords",
+    clear: "Clear",
+    clearAll: "This deletes every imported transaction. Budgets and keywords stay.",
+    clearDespiteFilters: "A filter is active. This still deletes every imported transaction, including the ones hidden by the current search or filters. Budgets and keywords stay.",
+    deleteAll: "Delete all",
+    clearing: "Clearing…",
+    moreActions: "More actions",
+    noFilterResults: "No transactions for this filter.",
+    everyCategorized: "Every transaction has a category.",
+    activeFilters: "{count} filters active",
   },
   fr: {
     analytics: "Synthèse",
@@ -118,6 +138,26 @@ export const messages = {
     monthlyAverage: "Moyenne mensuelle {amount}. Un mois inhabituel reste dans la moyenne.",
     close: "Fermer",
     category: "Catégorie",
+    importAction: "Importer",
+    filters: "Filtres",
+    allDates: "Toutes les dates",
+    netFlow: "Flux net",
+    searchTransactions: "Rechercher",
+    noSearchResults: "Aucune opération ne correspond à cette recherche.",
+    showAll: "Revenir à la liste",
+    resetFilters: "Réinitialiser",
+    allCategories: "Toutes les catégories",
+    uncategorized: "Sans catégorie",
+    keywordsAction: "Mots-clés de catégorie",
+    clear: "Effacer",
+    clearAll: "Cela efface toutes les opérations importées. Les budgets et les mots-clés sont conservés.",
+    clearDespiteFilters: "Un filtre est actif. Cela efface quand même toutes les opérations importées, y compris celles masquées par la recherche ou les filtres. Les budgets et les mots-clés sont conservés.",
+    deleteAll: "Tout effacer",
+    clearing: "Effacement…",
+    moreActions: "Autres actions",
+    noFilterResults: "Aucune opération pour ce filtre.",
+    everyCategorized: "Toutes les opérations ont une catégorie.",
+    activeFilters: "{count} filtres actifs",
   },
 } as const;
 
@@ -154,6 +194,17 @@ export function formatShortMonth(month: string, locale: Locale) {
     month: "short",
     timeZone: "UTC",
   }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
+}
+
+export function formatTransactionDate(date: string, locale: Locale) {
+  const [year, monthNumber, day] = date.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale === "fr" ? "fr-FR" : "en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, monthNumber - 1, day)));
 }
 
 export function formatDayMonth(date: string, locale: Locale) {

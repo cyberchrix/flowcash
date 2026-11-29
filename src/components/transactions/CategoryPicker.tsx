@@ -132,7 +132,7 @@ export function CategoryPicker({
         className="flex max-h-[85dvh] w-full max-w-md flex-col rounded-3xl bg-white p-4 dark:bg-[#18191E]"
         onClick={(event) => event.stopPropagation()}
       >
-        <p className="truncate text-sm font-semibold text-gray-900 dark:text-white">{title}</p>
+        <p className="break-words text-sm font-semibold text-gray-900 dark:text-white">{title}</p>
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
