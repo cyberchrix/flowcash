@@ -51,7 +51,7 @@ export function PeriodControls({
               setPickerYear(selectedYear);
               setOpen((current) => !current);
             }}
-            className="min-w-0 rounded-full px-2 py-2 text-sm font-semibold capitalize text-gray-900 dark:text-white"
+            className={`min-w-0 rounded-full px-2 py-2 font-semibold capitalize text-gray-900 dark:text-white ${compact ? "text-[17px] tracking-tight" : "text-sm"}`}
             aria-expanded={open}
             aria-label={t("chooseMonth")}
           >

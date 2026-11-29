@@ -267,6 +267,7 @@ export default function AnalyticsPage() {
     setBalanceOpen(true);
   };
   const card = "rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]";
+  const cardTitle = "text-[17px] font-semibold leading-snug tracking-tight text-gray-900 dark:text-white";
 
   return (
     <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent">
@@ -324,8 +325,8 @@ export default function AnalyticsPage() {
         }}
       >
         <section className={card}>
-          <p className="text-sm font-medium text-gray-500">{t("forecastLeft")}</p>
-          <p className={`mt-2 text-4xl font-bold tracking-tight ${projectedLeft < 0 ? "text-red-400" : "text-[#34D399]"}`}>
+          <p className={cardTitle}>{t("forecastLeft")}</p>
+          <p className={`mt-2 text-[34px] font-bold leading-none tracking-tight ${projectedLeft < 0 ? "text-red-400" : "text-[#34D399]"}`}>
             <Odometer key={`${monthKey}-forecast`} value={money(projectedLeft)} />
           </p>
           <div className="mt-4 space-y-2 border-t border-gray-200 pt-3 text-sm dark:border-white/10">
@@ -347,8 +348,8 @@ export default function AnalyticsPage() {
         </section>
 
         <section className={card}>
-          <p className="text-sm font-medium text-gray-500">{t("monthSpending")}</p>
-          <p className="mt-2 text-4xl font-bold tracking-tight text-gray-900 dark:text-white">
+          <p className={cardTitle}>{t("monthSpending")}</p>
+          <p className="mt-2 text-[34px] font-bold leading-none tracking-tight text-gray-900 dark:text-white">
             <Odometer key={`${monthKey}-spent`} value={money(totals.netSpend)} />
           </p>
           {budgetPercent != null && (
@@ -363,7 +364,7 @@ export default function AnalyticsPage() {
         </section>
 
         <section className={card}>
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("topCategories")}</h2>
+          <h2 className={cardTitle}>{t("topCategories")}</h2>
           <div className="mt-3 space-y-3">
             {topCategories.map((slice) => {
               const share = totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0;
@@ -403,23 +404,23 @@ export default function AnalyticsPage() {
           </div>
         </section>
 
-        <Link href={`/transactions?month=${monthKey}`} className="flex items-center justify-between rounded-[28px] border border-gray-200 bg-white px-5 py-4 text-sm font-semibold text-gray-900 dark:border-white/10 dark:bg-[#17191F] dark:text-white">
+        <Link href={`/transactions?month=${monthKey}`} className={`flex items-center justify-between rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F] ${cardTitle}`}>
           <span>{totals.count === 1 ? t("viewTransaction") : totals.count === 0 ? t("noTransactions") : t("viewTransactions", { count: totals.count })}</span>
           <span aria-hidden="true">›</span>
         </Link>
 
         <section className={card}>
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("upcoming")}</h2>
-            <p className="rounded-full bg-[#8B5CF6] px-3 py-1 text-sm font-semibold text-white">{money(upcomingTotal)}</p>
+            <h2 className={cardTitle}>{t("upcoming")}</h2>
+            <p className="shrink-0 rounded-full bg-[#6D4AFF] px-3 py-1.5 text-[13px] font-semibold leading-none text-white">{money(upcomingTotal)}</p>
           </div>
-          <div className="mt-3 space-y-2">
+          <div className="mt-4 space-y-2">
             {visibleDates.map(([due, chargesOnDay]) => (
-              <div key={due} className="flex items-start gap-3 rounded-2xl bg-gray-100 px-3 py-2 dark:bg-white/5">
-                <span className="w-14 shrink-0 text-xs text-gray-500">{formatDayMonth(due, locale)}</span>
-                <div className="min-w-0 flex-1 space-y-1">
+              <div key={due} className="flex items-center gap-3 rounded-[18px] bg-gray-100 px-3 py-3 dark:bg-[#23262F]">
+                <span className="w-12 shrink-0 text-[13px] leading-5 text-gray-500">{formatDayMonth(due, locale)}</span>
+                <div className="min-w-0 flex-1 space-y-1.5">
                   {chargesOnDay.map((charge) => (
-                    <div key={`${charge.label}-${charge.amountCents}`} className="flex items-baseline justify-between gap-3 text-sm">
+                    <div key={`${charge.label}-${charge.amountCents}`} className="flex items-baseline justify-between gap-3 text-[15px] leading-5">
                       <span className="min-w-0 truncate text-gray-900 dark:text-white">{charge.label}</span>
                       <span className="shrink-0 tabular-nums text-gray-900 dark:text-white">{money(charge.amountCents)}</span>
                     </div>
@@ -430,14 +431,14 @@ export default function AnalyticsPage() {
             {upcomingDates.length === 0 && <p className="text-sm text-gray-500">{t("noPayments")}</p>}
           </div>
           {upcomingDates.length > 3 && (
-            <button type="button" onClick={() => setUpcomingOpen((open) => !open)} className="mt-3 text-sm font-medium text-flow-primary">
+            <button type="button" onClick={() => setUpcomingOpen((open) => !open)} className="mt-4 text-[15px] font-medium text-flow-primary">
               {upcomingOpen ? t("showFewer") : `${t("viewAllPayments")} ›`}
             </button>
           )}
         </section>
 
         <section className={card}>
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("sixMonths")}</h2>
+          <h2 className={cardTitle}>{t("sixMonths")}</h2>
           <div className="mt-4 flex h-28 items-end gap-2">
             {months.map((monthAnchor) => {
               const key = monthAnchor.slice(0, 7);
@@ -458,7 +459,7 @@ export default function AnalyticsPage() {
         </section>
 
         <section className={card}>
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("topMerchants")}</h2>
+          <h2 className={cardTitle}>{t("topMerchants")}</h2>
           <div className="mt-3 space-y-3">
             {merchants.slice(0, 3).map(([name, info]) => (
               <Link key={name} href={`/transactions?month=${monthKey}`} className="flex items-center gap-3 text-sm">
@@ -475,7 +476,7 @@ export default function AnalyticsPage() {
         </section>
 
         <section className={card}>
-          <button type="button" onClick={() => setDetailsOpen((open) => !open)} className="flex w-full items-center justify-between text-sm font-semibold text-gray-900 dark:text-white" aria-expanded={detailsOpen}>
+          <button type="button" onClick={() => setDetailsOpen((open) => !open)} className={`flex w-full items-center justify-between ${cardTitle}`} aria-expanded={detailsOpen}>
             {t("moreFigures")}
             <span aria-hidden="true">{detailsOpen ? "⌃" : "›"}</span>
           </button>
