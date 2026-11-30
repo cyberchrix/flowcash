@@ -7,7 +7,13 @@
 /* FlowCash global styles */
 
 :root {
+  color-scheme: dark;
+  background-color: #191A1F;
+}
+
+html:not(.dark) {
   color-scheme: light;
+  background-color: #F5F7FA;
 }
 
 @theme {

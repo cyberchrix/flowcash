@@ -1,13 +1,21 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 
 export function LoadingScreen() {
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#F5F7FA] dark:bg-[#191A1F]">
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  const screen = (
+    <div
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-[#F5F7FA] dark:bg-[#191A1F]"
+      style={{ backgroundColor: "Canvas" }}
+    >
       <Image
         src="/availo-logo.png"
-        alt="Availo"
+        alt=""
         width={64}
         height={71}
         priority
@@ -15,4 +23,7 @@ export function LoadingScreen() {
       />
     </div>
   );
+
+  if (mounted) return createPortal(screen, document.body);
+  return screen;
 }
