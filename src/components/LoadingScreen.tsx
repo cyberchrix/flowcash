@@ -8,10 +8,10 @@ export function LoadingScreen() {
       <Image
         src="/availo-logo.png"
         alt="Availo"
-        width={140}
-        height={155}
+        width={64}
+        height={71}
         priority
-        className="h-auto w-28 animate-[availo-logo-fade_1.8s_ease-in-out_infinite]"
+        className="h-auto w-16 animate-[availo-logo-fade_1.8s_ease-in-out_infinite]"
       />
     </div>
   );
