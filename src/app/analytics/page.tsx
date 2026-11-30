@@ -57,6 +57,7 @@ export default function AnalyticsPage() {
   const [savingBalance, setSavingBalance] = useState(false);
   const [averageCategoryId, setAverageCategoryId] = useState<string | null>(null);
   const [upcomingOpen, setUpcomingOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -250,7 +251,7 @@ export default function AnalyticsPage() {
   const money = (cents: number) => formatMoney(cents, locale);
   const reservedCents = Math.max(totals.netSpend, plannedTotal);
   const budgetPercent = plannedTotal > 0 ? Math.round((totals.netSpend / plannedTotal) * 100) : null;
-  const topCategories = slices.slice(0, 3);
+  const topCategories = categoriesOpen ? slices : slices.slice(0, 5);
   const upcomingDates = [...upcoming.reduce((groups, charge) => {
     const list = groups.get(charge.due) ?? [];
     list.push(charge);
@@ -409,6 +410,11 @@ export default function AnalyticsPage() {
             })}
             {topCategories.length === 0 && <p className="text-sm text-gray-500">{t("noTransactions")}</p>}
           </div>
+          {slices.length > 5 && (
+            <button type="button" onClick={() => setCategoriesOpen((open) => !open)} className="mt-4 text-[15px] font-medium text-flow-primary">
+              {categoriesOpen ? t("showFewer") : `${t("viewAllCategories")} ›`}
+            </button>
+          )}
         </section>
 
         <Link href={`/transactions?month=${monthKey}`} className={`flex items-center justify-between rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F] ${cardTitle}`}>
