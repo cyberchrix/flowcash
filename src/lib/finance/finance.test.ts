@@ -75,6 +75,14 @@ describe("recurring charges", () => {
     expect(upcoming.map((item) => item.label)).toEqual(["Rent"]);
     expect(upcomingFixedCharges([rent], { start: "2026-12-01", end: "2026-12-31" }, "2026-12-20", [])).toEqual([]);
   });
+
+  it("counts a debit after the salary once when the salary month spans two calendar months", () => {
+    const credit = { categoryId: "credit", amountCents: 28895, type: "fixed_recurring" as const, active: true, day: 30, onceMonth: null, label: "Crédit conso" };
+    const period = { start: "2026-11-26", end: "2026-12-31" };
+    expect(upcomingFixedCharges([credit], period, "2026-11-29", []).map((item) => item.due)).toEqual(["2026-11-30"]);
+    expect(upcomingFixedCharges([credit], period, "2026-11-30", [])).toEqual([]);
+    expect(fixedPlannedCents([credit], period).cents).toBe(28895);
+  });
 });
 
 describe("periods and money", () => {

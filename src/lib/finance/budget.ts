@@ -65,6 +65,21 @@ function dueDate(year: number, month: number, day: number): string {
   return formatISODate(new Date(Date.UTC(year, month - 1, clamped)));
 }
 
+function dueDatesInRange(charge: PlannedCharge, range: DateRange): string[] {
+  const dues: string[] = [];
+  for (const month of monthsTouched(range)) {
+    if (charge.type === "fixed_once" && charge.onceMonth !== month) continue;
+    const date = parseISODate(month);
+    const due = dueDate(date.getUTCFullYear(), date.getUTCMonth() + 1, charge.day);
+    if (due < range.start || due > range.end) continue;
+    dues.push(due);
+  }
+  // A salary month can touch two calendar months. A monthly debit happens once,
+  // on the first date after the salary, not again before the next one.
+  if (charge.type !== "fixed_once" && dues.length > 1) return [dues[0]];
+  return dues;
+}
+
 /** Fixed expense amounts whose due date falls in the range. Variable expenses are excluded. */
 export function fixedPlannedCents(
   charges: PlannedCharge[],
@@ -74,15 +89,10 @@ export function fixedPlannedCents(
   let cents = 0;
   for (const charge of charges) {
     if (!charge.active || charge.type === "variable" || charge.amountCents <= 0) continue;
-    for (const month of monthsTouched(range)) {
-      if (charge.type === "fixed_once" && charge.onceMonth !== month) continue;
-      const date = parseISODate(month);
-      const due = dueDate(date.getUTCFullYear(), date.getUTCMonth() + 1, charge.day);
-      if (due < range.start || due > range.end) continue;
-      cents += charge.amountCents;
-      if (charge.categoryId) {
-        byCategory.set(charge.categoryId, (byCategory.get(charge.categoryId) ?? 0) + charge.amountCents);
-      }
+    const occurrences = dueDatesInRange(charge, range).length;
+    cents += charge.amountCents * occurrences;
+    if (charge.categoryId && occurrences > 0) {
+      byCategory.set(charge.categoryId, (byCategory.get(charge.categoryId) ?? 0) + charge.amountCents * occurrences);
     }
   }
   return { cents, byCategory };
@@ -110,11 +120,8 @@ export function upcomingFixedCharges(
   const result: UpcomingCharge[] = [];
   for (const charge of charges) {
     if (!charge.active || charge.type === "variable" || charge.amountCents <= 0) continue;
-    for (const month of monthsTouched(range)) {
-      if (charge.type === "fixed_once" && charge.onceMonth !== month) continue;
-      const date = parseISODate(month);
-      const due = dueDate(date.getUTCFullYear(), date.getUTCMonth() + 1, charge.day);
-      if (due < range.start || due > range.end || due <= today) continue;
+    for (const due of dueDatesInRange(charge, range)) {
+      if (due <= today) continue;
       if (chargeAlreadyPosted(charge, due, posted)) continue;
       result.push({ label: charge.label?.trim() || "Planned expense", amountCents: charge.amountCents, due });
     }

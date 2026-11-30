@@ -181,7 +181,11 @@ export default function AnalyticsPage() {
       })),
     range,
   );
-  const planned = fixedPlannedCents(charges, range);
+  const payday = paydays.get(monthKey) ?? range.start;
+  const nextPayday = [...paydays.values()].filter((date) => date > payday).sort()[0];
+  const periodEnd = monthStart === "calendar" ? range.end : nextPayday ? shiftDate(nextPayday, -1) : range.end;
+  const periodStart = monthStart === "calendar" ? range.start : payday;
+  const planned = fixedPlannedCents(charges, { start: periodStart, end: periodEnd });
   const plannedTotal = allowance.cents + planned.cents;
   const variableAllowances = useMemo(() => {
     const amounts = new Map<string, number>();
@@ -233,10 +237,6 @@ export default function AnalyticsPage() {
   }
   if (!user) return null;
 
-  const payday = paydays.get(monthKey) ?? range.start;
-  const nextPayday = [...paydays.values()].filter((date) => date > payday).sort()[0];
-  const periodEnd = monthStart === "calendar" ? range.end : nextPayday ? shiftDate(nextPayday, -1) : range.end;
-  const periodStart = monthStart === "calendar" ? range.start : payday;
   const today = formatISODate(new Date());
   const days = Math.max(inclusiveDays(periodStart, periodEnd < today ? periodEnd : today), 1);
   const upcoming = upcomingFixedCharges(
