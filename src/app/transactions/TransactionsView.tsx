@@ -142,10 +142,8 @@ export function TransactionsView() {
   }, [user, authLoading, router]);
 
   const load = async (options?: { silent?: boolean }) => {
-    if (!user) {
-      setLoading(false);
-      return;
-    }
+    if (!user) return;
+    if (!options?.silent && transactions.length === 0) setLoading(true);
     try {
       const monthStart = await loadMonthStart(user.id);
       const bounds = month ? monthPeriodBounds(month, monthStart) : null;
