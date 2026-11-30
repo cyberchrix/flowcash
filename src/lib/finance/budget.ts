@@ -110,7 +110,7 @@ function shiftIsoDate(date: string, days: number): string {
   return formatISODate(parsed);
 }
 
-/** Fixed charges still due after today in the period, except those already on the statement. */
+/** Fixed charges still ahead, including one due today that has not been debited yet. */
 export function upcomingFixedCharges(
   charges: PlannedCharge[],
   range: DateRange,
@@ -121,7 +121,7 @@ export function upcomingFixedCharges(
   for (const charge of charges) {
     if (!charge.active || charge.type === "variable" || charge.amountCents <= 0) continue;
     for (const due of dueDatesInRange(charge, range)) {
-      if (due <= today) continue;
+      if (due < today) continue;
       if (chargeAlreadyPosted(charge, due, posted)) continue;
       result.push({ label: charge.label?.trim() || "Planned expense", amountCents: charge.amountCents, due });
     }

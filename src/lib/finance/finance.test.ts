@@ -80,7 +80,10 @@ describe("recurring charges", () => {
     const credit = { categoryId: "credit", amountCents: 28895, type: "fixed_recurring" as const, active: true, day: 30, onceMonth: null, label: "Crédit conso" };
     const period = { start: "2026-11-26", end: "2026-12-31" };
     expect(upcomingFixedCharges([credit], period, "2026-11-29", []).map((item) => item.due)).toEqual(["2026-11-30"]);
-    expect(upcomingFixedCharges([credit], period, "2026-11-30", [])).toEqual([]);
+    expect(upcomingFixedCharges([credit], period, "2026-11-30", []).map((item) => item.due)).toEqual(["2026-11-30"]);
+    expect(upcomingFixedCharges([credit], period, "2026-11-30", [
+      expense({ date: "2026-11-30", amountCents: -28895, merchant: "Crédit conso", categoryId: "credit" }),
+    ])).toEqual([]);
     expect(fixedPlannedCents([credit], period).cents).toBe(28895);
   });
 });
