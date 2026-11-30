@@ -437,6 +437,16 @@ export function TransactionsView() {
 
   const newRows = preview?.filter((row) => !row.duplicate) ?? [];
   const activeFilters = (month ? 1 : 0) + (categoryId ? 1 : 0);
+  const selectedCategory = categories.find((category) => category.id === categoryId);
+  const categoryFilterLabel = categoryId === UNCATEGORIZED
+    ? t("uncategorized")
+    : selectedCategory
+      ? locale === "fr" ? selectedCategory.name : categoryDisplayName(selectedCategory)
+      : "";
+  const appliedFilters = [
+    month ? { key: "month", label: formatMonthLabel(month, locale), clear: () => setMonth("") } : null,
+    categoryId && categoryFilterLabel ? { key: "category", label: categoryFilterLabel, clear: () => setCategoryId("") } : null,
+  ].flatMap((filter) => filter ? [filter] : []);
 
   return (
     <div className="relative mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent">
@@ -547,6 +557,23 @@ export function TransactionsView() {
             )}
           </button>
         </div>
+        {appliedFilters.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {appliedFilters.map((filter) => (
+              <span key={filter.key} className="inline-flex max-w-full items-center gap-1 rounded-full bg-flow-primary/15 py-1 pl-3 pr-1 text-sm text-gray-900 dark:text-white">
+                <span className="truncate">{filter.label}</span>
+                <button
+                  type="button"
+                  onClick={filter.clear}
+                  aria-label={t("removeFilter", { name: filter.label })}
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-base leading-none text-gray-500"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
 
         {keywordFormOpen && (
         <section className="rounded-[28px] border border-gray-200 bg-white px-4 py-4 dark:border-transparent dark:bg-white/2">

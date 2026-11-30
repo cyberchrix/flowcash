@@ -80,6 +80,7 @@ export const messages = {
     noFilterResults: "No transactions for this filter.",
     everyCategorized: "Every transaction has a category.",
     activeFilters: "{count} filters active",
+    removeFilter: "Remove {name}",
   },
   fr: {
     analytics: "Synthèse",
@@ -160,6 +161,7 @@ export const messages = {
     noFilterResults: "Aucune opération pour ce filtre.",
     everyCategorized: "Toutes les opérations ont une catégorie.",
     activeFilters: "{count} filtres actifs",
+    removeFilter: "Retirer {name}",
   },
 } as const;
 
