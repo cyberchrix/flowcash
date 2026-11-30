@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { CheckCircleIcon, ChevronLeftIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { formatCents, ProgressBar } from "@/components/finance/PeriodControls";
@@ -150,7 +151,7 @@ export function CategoryBudgetView() {
   };
 
   if (authLoading || loading) {
-    return <div className="mx-auto flex min-h-screen max-w-md items-center justify-center text-gray-500">Loading...</div>;
+    return <LoadingScreen />;
   }
   if (!user) return null;
 

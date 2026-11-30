@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
 import { PeriodControls } from "@/components/finance/PeriodControls";
@@ -234,7 +235,7 @@ export default function AnalyticsPage() {
   const months = Array.from({ length: 6 }, (_, index) => shiftAnchor("month", anchor, index - 5, 1));
 
   if (authLoading || loading) {
-    return <div className="mx-auto flex min-h-screen max-w-md items-center justify-center text-gray-500">Loading...</div>;
+    return <LoadingScreen />;
   }
   if (!user) return null;
 

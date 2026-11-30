@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdjustmentsHorizontalIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { BottomNav } from "@/components/BottomNav";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { useLocale } from "@/contexts/LocaleContext";
 import { formatMoney, formatMonthLabel, formatTransactionDate, Locale } from "@/lib/i18n/messages";
@@ -426,11 +427,7 @@ export function TransactionsView() {
   };
 
   if (authLoading || loading) {
-    return (
-      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-5 bg-flowBg dark:bg-transparent">
-        <div className="text-gray-500 dark:text-gray-400">Loading...</div>
-      </div>
-    );
+    return <LoadingScreen />;
   }
 
   if (!user) return null;

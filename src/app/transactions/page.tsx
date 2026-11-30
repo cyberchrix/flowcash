@@ -1,14 +1,11 @@
 import { Suspense } from "react";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { TransactionsView } from "./TransactionsView";
 
 export const dynamic = "force-dynamic";
 
 function TransactionsFallback() {
-  return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-5 bg-flowBg dark:bg-transparent">
-      <div className="text-gray-500 dark:text-gray-400">Loading...</div>
-    </div>
-  );
+  return <LoadingScreen />;
 }
 
 export default function TransactionsPage() {

@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 export const dynamic = 'force-dynamic';
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { useAuth } from "@/hooks/useAuth";
 import Image from "next/image";
 import { motion } from "framer-motion";
@@ -29,11 +30,7 @@ export default function AuthPage() {
   }, [user, authLoading, router]);
 
   if (authLoading) {
-    return (
-      <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-5 bg-flowBg">
-        <div className="text-flowTextMuted">Chargement...</div>
-      </div>
-    );
+    return <LoadingScreen />;
   }
 
   if (user) {

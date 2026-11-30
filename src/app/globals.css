@@ -78,6 +78,16 @@ body {
   }
 }
 
+@keyframes availo-logo-fade {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 /* === FlowCash donut animation === */
 
 .flow-donut-svg {

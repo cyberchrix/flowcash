@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { formatCents, PeriodControls, ProgressBar } from "@/components/finance/PeriodControls";
@@ -290,7 +291,7 @@ export default function BudgetPage() {
   };
 
   if (authLoading || loading) {
-    return <div className="mx-auto flex min-h-screen max-w-md items-center justify-center text-gray-500">Loading...</div>;
+    return <LoadingScreen />;
   }
   if (!user) return null;
 
