@@ -19,7 +19,7 @@ export function LoadingScreen() {
         width={64}
         height={71}
         priority
-        className="h-auto w-16 animate-[availo-logo-fade_1.8s_ease-in-out_infinite]"
+        className="h-auto w-16"
       />
     </div>
   );
