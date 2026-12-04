@@ -135,11 +135,22 @@ export function TransactionsView() {
   const [editing, setEditing] = useState<TransactionListItem | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [importHint, setImportHint] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
   }, [user, authLoading, router]);
+
+  useEffect(() => {
+    if (window.localStorage.getItem("availo.import-hint") === "done") return;
+    setImportHint(true);
+  }, []);
+
+  const dismissImportHint = () => {
+    window.localStorage.setItem("availo.import-hint", "done");
+    setImportHint(false);
+  };
 
   const load = async (options?: { silent?: boolean }) => {
     if (!user) return;
@@ -333,6 +344,7 @@ export function TransactionsView() {
         router.replace(params.size ? `/transactions?${params}` : "/transactions");
       }
       if (!hadMonth) await load({ silent: true });
+      dismissImportHint();
       const span = importedMonths.length
         ? `, ${formatMonthLabel(importedMonths[0], locale)} to ${formatMonthLabel(importedMonths[importedMonths.length - 1], locale)}`
         : "";
@@ -452,20 +464,32 @@ export function TransactionsView() {
         <Image src="/availo-icon.png" alt="Availo" width={32} height={32} priority />
         <span className="h-5 w-px bg-white/20" aria-hidden="true" />
         <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight text-gray-900 dark:text-white">{t("transactions")}</h1>
-        <label className="flex h-9 cursor-pointer items-center rounded-full bg-flow-primary px-4 text-sm font-semibold text-white">
-          {t("importAction")}
-          <input
-            type="file"
-            accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            disabled={reading || saving}
-            className="sr-only"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) handleFile(file);
-              event.target.value = "";
-            }}
-          />
-        </label>
+        <div className="relative">
+          <label className={`relative flex h-9 cursor-pointer items-center rounded-full bg-flow-primary px-4 text-sm font-semibold text-white ${importHint ? "import-pulse" : ""}`}>
+            {t("importAction")}
+            <input
+              type="file"
+              accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              disabled={reading || saving}
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) handleFile(file);
+                event.target.value = "";
+              }}
+            />
+          </label>
+          {importHint && (
+            <button
+              type="button"
+              onClick={dismissImportHint}
+              className="import-hint absolute right-0 top-[calc(100%+0.7rem)] z-20 w-56 rounded-2xl bg-white px-3 py-2.5 text-left text-xs leading-snug text-gray-800 shadow-lg dark:bg-[#262A35] dark:text-white"
+            >
+              <span className="absolute -top-1.5 right-5 h-3 w-3 rotate-45 bg-white dark:bg-[#262A35]" aria-hidden="true" />
+              <span className="relative">{t("importHint")}</span>
+            </button>
+          )}
+        </div>
         <button
           type="button"
           aria-label={t("moreActions")}
