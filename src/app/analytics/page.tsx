@@ -404,7 +404,7 @@ export default function AnalyticsPage() {
                         <CategoryIcon name={label} className="h-6 w-6" />
                       </button>
                     </CategoryRing>
-                    <p className="-mt-3 text-sm font-bold tabular-nums" style={{ color: slice.category.color }}>{locale === "fr" ? `${share} %` : `${share}%`}</p>
+                    <p className="mt-2 text-sm font-bold tabular-nums" style={{ color: slice.category.color }}>{locale === "fr" ? `${share} %` : `${share}%`}</p>
                     <p className="mt-1 truncate text-xs text-gray-500">{label}</p>
                     <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{money(slice.amount)}</p>
                   </Link>
