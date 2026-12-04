@@ -5,7 +5,7 @@ import { projectedSalaryLeftCents, spendingPace } from "./pace";
 import { daysInMonth, isLeapYear, weekRange } from "./period";
 import { allocationFits, expenseStatus, planSummary, suggestLinks } from "./reconcile";
 import { fundedMonth, monthPeriodBounds, paydayByFundedMonth, salaryFetchStart, salaryPeriodMonth, transactionInPeriod } from "./salaryPeriod";
-import { categoryAverageDelta, categoryAverageMonths, spendingCents, subscriptionCandidates, totalsFor } from "./spending";
+import { categoryAverageDelta, categoryAverageMonths, savingsByMonth, spendingCents, subscriptionCandidates, totalsFor } from "./spending";
 import { SpendingTransaction } from "./spending";
 
 const expense = (partial: Partial<SpendingTransaction>): SpendingTransaction => ({
@@ -133,6 +133,22 @@ describe("periods and money", () => {
     expect(totals.netSpend).toBe(1500);
     expect(totals.income).toBe(3000);
     expect(totals.cashFlow).toBe(1500);
+  });
+
+  it("adds up finished months and leaves the current one out of savings", () => {
+    const history = [
+      expense({ id: "a", date: "2026-06-10", kind: "income", amountCents: 1000 }),
+      expense({ id: "b", date: "2026-06-11", amountCents: -400 }),
+      expense({ id: "c", date: "2026-07-10", kind: "income", amountCents: 1000 }),
+      expense({ id: "d", date: "2026-07-11", amountCents: -3000 }),
+      expense({ id: "e", date: "2026-08-10", kind: "income", amountCents: 500 }),
+      expense({ id: "f", date: "2026-08-02", kind: "transfer", amountCents: -9000 }),
+    ];
+    const result = savingsByMonth(history, "EUR", ["2026-06", "2026-07", "2026-08"], (date) => date.slice(0, 7), "2026-08");
+    expect(result.rows.map((row) => row.cents)).toEqual([600, -2000, 500]);
+    expect(result.totalCents).toBe(-1400);
+    expect(result.from).toBe("2026-06");
+    expect(result.to).toBe("2026-07");
   });
 });
 

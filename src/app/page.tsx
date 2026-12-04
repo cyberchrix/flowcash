@@ -9,6 +9,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
 import { ColumnBar, CategoryRing, ShareBar } from "@/components/finance/ShareBar";
+import { SavingsChart } from "@/components/finance/SavingsChart";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { PeriodControls } from "@/components/finance/PeriodControls";
 import { useAuth } from "@/hooks/useAuth";
@@ -28,7 +29,7 @@ import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
 import { MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
-import { categoryAverageMonths, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
+import { categoryAverageMonths, savingsByMonth, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
 import { bankParentIds, incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
@@ -270,6 +271,8 @@ export default function AnalyticsPage() {
   }, new Map<string, typeof upcoming>())];
   const chartMax = Math.max(...months.map((item) => totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === item.slice(0, 7)), currency).netSpend), 1);
   const unfinished = today >= periodStart && today < periodEnd;
+  const savingsMonthKeys = Array.from({ length: 7 }, (_, index) => shiftAnchor("month", anchor, index - 6, 1).slice(0, 7));
+  const savings = savingsByMonth(history, currency, savingsMonthKeys, (date) => transactionMonth(date, paydays, monthStart), unfinished ? monthKey : null);
   const openBalance = () => {
     const decimal = locale === "fr" ? "," : ".";
     setBalanceDraft(`${beforePayday < 0 ? "-" : ""}${(Math.abs(beforePayday) / 100).toFixed(2).replace(".", decimal)}`);
@@ -570,6 +573,26 @@ export default function AnalyticsPage() {
           </div>
           <p className="mt-3 text-sm text-gray-500">{t("recorded", { month: formatMonthLabel(monthKey, locale), amount: money(totals.netSpend) })}</p>
           {unfinished && <p className="mt-1 text-[11px] text-gray-500">{t("unfinished")}</p>}
+        </section>}
+
+        {widgetOrder.includes("savings") && <section className={`${card} lg:col-span-2`} style={{ order: widgetOrder.indexOf("savings") }}>
+          <h2 className={cardTitle}>{t("savings")}</h2>
+          <div className="mt-4 flex items-center gap-3">
+            <div className="w-[7.5rem] shrink-0 sm:w-44">
+              <p className={`text-[22px] font-bold leading-none tracking-tight tabular-nums sm:text-[28px] ${savings.totalCents < 0 ? "text-red-400" : "text-[#34D399]"}`}>{money(savings.totalCents)}</p>
+              <p className="mt-2 text-sm leading-snug text-gray-500">
+                {savings.from && savings.to
+                  ? t(savings.from === savings.to ? "savedIn" : "savedBetween", {
+                    start: formatShortMonth(savings.from, locale),
+                    end: formatShortMonth(savings.to, locale),
+                  })
+                  : t("unfinished")}
+              </p>
+            </div>
+            <div className="money min-w-0 flex-1">
+              <SavingsChart points={savings.rows} labels={savings.rows.map((row) => formatShortMonth(row.month, locale))} />
+            </div>
+          </div>
         </section>}
 
         {widgetOrder.includes("merchants") && <section className={card} style={{ order: widgetOrder.indexOf("merchants") }}>

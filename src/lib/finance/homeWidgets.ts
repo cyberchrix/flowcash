@@ -5,6 +5,7 @@ export const HOME_WIDGETS = [
   "transactions",
   "upcoming",
   "chart",
+  "savings",
   "merchants",
   "figures",
 ] as const;

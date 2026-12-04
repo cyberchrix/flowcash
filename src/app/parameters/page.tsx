@@ -58,6 +58,7 @@ const TILE_LABEL = {
   transactions: "latestOperations",
   upcoming: "upcoming",
   chart: "sixMonths",
+  savings: "savings",
   merchants: "topMerchants",
   figures: "moreFigures",
 } as const;

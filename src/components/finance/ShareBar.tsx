@@ -12,7 +12,7 @@ function scrollParent(node: HTMLElement) {
   return null;
 }
 
-function useGrowsOnScroll(nodeRef: { current: HTMLElement | null }, replayKey: number) {
+export function useGrowsOnScroll(nodeRef: { current: HTMLElement | null }, replayKey: number) {
   const [grown, setGrown] = useState(false);
 
   useEffect(() => {

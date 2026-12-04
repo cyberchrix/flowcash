@@ -19,6 +19,28 @@ export function incomeCents(transaction: SpendingTransaction): number {
   return transaction.kind === "income" ? transaction.amountCents : 0;
 }
 
+/** Monthly cash left after spending. The partial month stays on the chart and out of the total. */
+export function savingsByMonth(
+  transactions: SpendingTransaction[],
+  currency: string,
+  months: string[],
+  monthOf: (date: string) => string,
+  partialMonth: string | null,
+) {
+  const rows = months.map((month) => ({
+    month,
+    cents: totalsFor(transactions.filter((row) => monthOf(row.date) === month), currency).cashFlow,
+    partial: month === partialMonth,
+  }));
+  const complete = rows.filter((row) => !row.partial);
+  return {
+    rows,
+    totalCents: complete.reduce((sum, row) => sum + row.cents, 0),
+    from: complete[0]?.month ?? null,
+    to: complete[complete.length - 1]?.month ?? null,
+  };
+}
+
 export function totalsFor(transactions: SpendingTransaction[], currency: string) {
   const rows = transactions.filter((transaction) => transaction.currency === currency);
   const spent = rows.reduce((sum, transaction) => sum + Math.max(spendingCents(transaction), 0), 0);
