@@ -13,6 +13,7 @@ import { formatMoney, formatMonthLabel, formatTransactionDate, Locale } from "@/
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { useAuth } from "@/hooks/useAuth";
+import { isGuestUser } from "@/lib/guest/session";
 import { useToast } from "@/contexts/ToastContext";
 import { getCategories } from "@/lib/supabase/categories";
 import {
@@ -157,6 +158,8 @@ export function TransactionsView() {
   const [editing, setEditing] = useState<TransactionListItem | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bankBusy, setBankBusy] = useState(false);
+  const bridgeAnnounced = useRef(false);
   const [importHint, setImportHint] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const loadId = useRef(0);
@@ -261,6 +264,55 @@ export function TransactionsView() {
       if (id === loadId.current) showError(error instanceof Error ? error.message : "Error loading transactions");
     } finally {
       if (id === loadId.current) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const bridge = searchParams.get("bridge");
+    if (bridge == null || bridgeAnnounced.current) return;
+    bridgeAnnounced.current = true;
+    const count = Number(bridge);
+    showSuccess(Number.isFinite(count) && count > 0 ? t("bridgeImported", { count }) : t("bridgeNone"));
+    router.replace("/transactions");
+  }, [searchParams, router, showSuccess, t]);
+
+  const connectBank = async () => {
+    setMenuOpen(false);
+    if (!user || isGuestUser(user.id)) {
+      showError(t("bridgeGuest"));
+      return;
+    }
+    setBankBusy(true);
+    try {
+      const response = await fetch("/api/bridge/connect", { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || t("bridgeFailed"));
+      window.location.assign(body.url);
+    } catch (error) {
+      showError(error instanceof Error ? error.message : t("bridgeFailed"));
+      setBankBusy(false);
+    }
+  };
+
+  const refreshBank = async () => {
+    setMenuOpen(false);
+    if (!user || isGuestUser(user.id)) {
+      showError(t("bridgeGuest"));
+      return;
+    }
+    setBankBusy(true);
+    showSuccess(t("bridgeReading"));
+    try {
+      const response = await fetch("/api/bridge/sync", { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || t("bridgeFailed"));
+      const count = Number(body.imported ?? 0);
+      showSuccess(count > 0 ? t("bridgeImported", { count }) : t("bridgeNone"));
+      await load();
+    } catch (error) {
+      showError(error instanceof Error ? error.message : t("bridgeFailed"));
+    } finally {
+      setBankBusy(false);
     }
   };
 
@@ -558,6 +610,22 @@ export function TransactionsView() {
               </button>
               {menuOpen && (
                 <div className="absolute right-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-gray-200 bg-white py-1 shadow-lg dark:border-white/10 dark:bg-[#262A35]">
+                  <button
+                    type="button"
+                    disabled={bankBusy}
+                    onClick={connectBank}
+                    className="block w-full px-4 py-3 text-left text-sm text-gray-900 disabled:opacity-40 dark:text-white"
+                  >
+                    {t("connectBank")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bankBusy}
+                    onClick={refreshBank}
+                    className="block w-full px-4 py-3 text-left text-sm text-gray-900 disabled:opacity-40 dark:text-white"
+                  >
+                    {t("refreshBank")}
+                  </button>
                   <button
                     type="button"
                     aria-pressed={keywordFormOpen}
