@@ -397,6 +397,7 @@ export interface Database {
           theme?: string;
           month_start?: string;
           category_view?: string;
+          home_widgets?: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -409,6 +410,7 @@ export interface Database {
           theme?: string;
           month_start?: string;
           category_view?: string;
+          home_widgets?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -421,6 +423,7 @@ export interface Database {
           theme?: string;
           month_start?: string;
           category_view?: string;
+          home_widgets?: string | null;
           created_at?: string;
           updated_at?: string;
         };

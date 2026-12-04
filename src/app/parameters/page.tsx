@@ -6,7 +6,8 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
-import { CategoryView, getUserSettings, loadCategoryView, loadMonthStart, saveCategoryView, saveMonthStart, updateUserSettings } from "@/lib/supabase/settings";
+import { CategoryView, getUserSettings, loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, saveMonthStart, storedHomeWidgets, updateUserSettings } from "@/lib/supabase/settings";
+import { HOME_WIDGETS, HomeWidget } from "@/lib/finance/homeWidgets";
 import { MonthStart } from "@/lib/finance/salaryPeriod";
 import { getCategories, createCategory, deleteCategory, updateCategory } from "@/lib/supabase/categories";
 import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
@@ -57,6 +58,7 @@ export default function ParametersPage() {
   const [salaryNet, setSalaryNet] = useState("");
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const [categoryView, setCategoryView] = useState<CategoryView>("bars");
+  const [widgets, setWidgets] = useState<Set<HomeWidget>>(() => storedHomeWidgets());
   const [taxWithholdingRate, setTaxWithholdingRate] = useState("");
   const [selectedCurrency, setSelectedCurrency] = useState(currencies[0]);
   const [loading, setLoading] = useState(true);
@@ -92,6 +94,7 @@ export default function ParametersPage() {
           setSalaryNet(settings.salary_net.toString());
           setMonthStart(await loadMonthStart(user.id));
           setCategoryView(await loadCategoryView(user.id));
+          setWidgets(await loadHomeWidgets(user.id));
           setTaxWithholdingRate(settings.tax_withholding_rate?.toString() || "");
           const currency = currencies.find(c => c.code === settings.currency) || currencies[0];
           setSelectedCurrency(currency);
@@ -688,6 +691,51 @@ export default function ParametersPage() {
               </button>
             </div>
           </form>
+        </div>
+
+        <div
+          className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
+          style={{ boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)" }}
+        >
+          <h2 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">{t("homeWidgets")}</h2>
+          <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("homeWidgetsHint")}</p>
+          <div className="space-y-2">
+            {HOME_WIDGETS.map((id) => {
+              const label = t(({
+                forecast: "forecastLeft",
+                spending: "monthSpending",
+                categories: "topCategories",
+                transactions: "transactions",
+                upcoming: "upcoming",
+                chart: "sixMonths",
+                merchants: "topMerchants",
+                figures: "moreFigures",
+              } as const)[id]);
+              const shown = widgets.has(id);
+              return (
+                <div key={id} className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-4 py-3 dark:border-transparent dark:bg-white/2">
+                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{label}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={shown}
+                    aria-label={label}
+                    onClick={() => {
+                      const next = new Set(widgets);
+                      if (shown) next.delete(id);
+                      else next.add(id);
+                      setWidgets(next);
+                      if (!user) return;
+                      void saveHomeWidgets(user.id, next).catch((error: unknown) => showError(error instanceof Error ? error.message : t("homeWidgets")));
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${shown ? "bg-flow-primary" : "bg-gray-300 dark:bg-white/20"}`}
+                  >
+                    <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${shown ? "translate-x-5" : "translate-x-0.5"}`} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* Section Notifications */}
