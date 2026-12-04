@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdjustmentsHorizontalIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
@@ -67,6 +67,24 @@ const BUILT_IN_CATEGORIES = [
 ];
 
 const UNCATEGORIZED = "uncategorized";
+
+type TransactionsCache = {
+  userId: string;
+  month: string;
+  categoryId: string;
+  transactions: TransactionListItem[];
+  categories: CategoryOption[];
+  rules: { pattern: string; categoryName: string; amountCents: number | null }[];
+  uncategorizedCount: number;
+};
+
+let transactionsCache: TransactionsCache | null = null;
+
+function cachedTransactions(userId: string, month: string, categoryId: string) {
+  if (!transactionsCache) return null;
+  if (transactionsCache.userId !== userId || transactionsCache.month !== month || transactionsCache.categoryId !== categoryId) return null;
+  return transactionsCache;
+}
 
 const KIND_LABEL: Record<TransactionKind, string> = {
   expense: "Expense",
@@ -141,6 +159,18 @@ export function TransactionsView() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [importHint, setImportHint] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const loadId = useRef(0);
+
+  useLayoutEffect(() => {
+    if (!user) return;
+    const cached = cachedTransactions(user.id, month, categoryId);
+    if (!cached) return;
+    setCategories(cached.categories);
+    setTransactions(cached.transactions);
+    setUncategorizedCount(cached.uncategorizedCount);
+    setRules(cached.rules);
+    setLoading(false);
+  }, [user, month, categoryId]);
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
@@ -158,7 +188,9 @@ export function TransactionsView() {
 
   const load = async (options?: { silent?: boolean }) => {
     if (!user) return;
-    if (!options?.silent && transactions.length === 0) setLoading(true);
+    const id = ++loadId.current;
+    const cached = cachedTransactions(user.id, month, categoryId);
+    if (!options?.silent && !cached && transactions.length === 0) setLoading(true);
     try {
       const monthStart = await loadMonthStart(user.id);
       const bounds = month ? monthPeriodBounds(month, monthStart) : null;
@@ -174,26 +206,40 @@ export function TransactionsView() {
         getCategorizationRules(user.id),
         countUncategorizedTransactions(user.id),
       ]);
-      setCategories(categoryRows.map((category) => ({
+      if (id !== loadId.current) return;
+      const categoriesNext = categoryRows.map((category) => ({
         id: category.id,
         name: category.name,
         nameEn: category.name_en ?? null,
         nameFr: category.name_fr ?? null,
         color: category.color,
         parentId: category.parent_id ?? null,
-      })));
-      setTransactions(month ? inFundedMonth(transactionRows, categoryRows, month, categoryId, monthStart) : transactionRows);
-      setUncategorizedCount(missingCategory);
-      setRules(ruleRows.map((rule) => ({
+      }));
+      const transactionsNext = month ? inFundedMonth(transactionRows, categoryRows, month, categoryId, monthStart) : transactionRows;
+      const rulesNext = ruleRows.map((rule) => ({
         pattern: rule.pattern,
         categoryName: rule.categoryName,
         amountCents: rule.amountCents,
-      })));
+      }));
+      setCategories(categoriesNext);
+      setTransactions(transactionsNext);
+      setUncategorizedCount(missingCategory);
+      setRules(rulesNext);
+      transactionsCache = {
+        userId: user.id,
+        month,
+        categoryId,
+        transactions: transactionsNext,
+        categories: categoriesNext,
+        rules: rulesNext,
+        uncategorizedCount: missingCategory,
+      };
       setLoading(false);
       const [model, synced] = await Promise.all([
         categorizeWithModel(),
         ensureTransactionSync(user.id),
       ]);
+      if (id !== loadId.current) return;
       if (!options?.silent && model.updated > 0) {
         showSuccess(`${model.updated} transaction${model.updated === 1 ? "" : "s"} categorized`);
       }
@@ -202,14 +248,19 @@ export function TransactionsView() {
           getTransactions(user.id, transactionFilters),
           countUncategorizedTransactions(user.id),
         ]);
-        setTransactions(month ? inFundedMonth(freshRows, categoryRows, month, categoryId, monthStart) : freshRows);
+        if (id !== loadId.current) return;
+        const freshTransactions = month ? inFundedMonth(freshRows, categoryRows, month, categoryId, monthStart) : freshRows;
+        setTransactions(freshTransactions);
         setUncategorizedCount(freshMissing);
+        if (transactionsCache && transactionsCache.userId === user.id && transactionsCache.month === month && transactionsCache.categoryId === categoryId) {
+          transactionsCache = { ...transactionsCache, transactions: freshTransactions, uncategorizedCount: freshMissing };
+        }
       }
     } catch (error) {
       console.error(error);
-      showError(error instanceof Error ? error.message : "Error loading transactions");
+      if (id === loadId.current) showError(error instanceof Error ? error.message : "Error loading transactions");
     } finally {
-      setLoading(false);
+      if (id === loadId.current) setLoading(false);
     }
   };
 
@@ -371,6 +422,7 @@ export function TransactionsView() {
     setClearing(true);
     try {
       const removed = await clearAllTransactions(user.id);
+      transactionsCache = null;
       setTransactions([]);
       setPreview(null);
       setConfirmClear(false);
@@ -534,7 +586,7 @@ export function TransactionsView() {
           </>
         }
       />
-      <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 ${importHint ? "pt-32" : "pt-16"}`}>
+      <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 ${importHint ? "pt-[calc(var(--availo-header)+4rem)]" : "pt-[var(--availo-header)]"}`}>
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
           <p className="text-sm font-semibold text-gray-900 dark:text-white">{month ? formatMonthLabel(month, locale) : t("allDates")}</p>
           <p className="mt-3 text-sm text-gray-500">{t("netFlow")}</p>

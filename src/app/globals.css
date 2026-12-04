@@ -9,6 +9,7 @@
 :root {
   color-scheme: dark;
   background-color: #191A1F;
+  --availo-header: 4rem;
 }
 
 html:not(.dark) {

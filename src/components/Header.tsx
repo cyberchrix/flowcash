@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -27,6 +28,12 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   const { discreet, toggleDiscreet } = useDiscreet();
   const pathname = usePathname();
   const pageTitle = title ?? (pathname.startsWith("/budget/") ? t("budget") : PAGE_TITLE[pathname] ? t(PAGE_TITLE[pathname]) : "");
+
+  const demo = Boolean(user && isGuestUser(user.id));
+
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--availo-header", demo ? "6.25rem" : "4rem");
+  }, [demo]);
 
   const goHome = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (pathname !== "/analytics" && pathname !== "/") return;
@@ -148,7 +155,13 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   );
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 py-2 pt-3 backdrop-blur-md dark:bg-transparent lg:left-60">
+    <>
+      {demo && (
+        <div className="fixed top-0 right-0 left-0 z-[60] flex h-9 items-center justify-center bg-[#6D4AFF] px-4 text-sm font-medium text-white">
+          {t("demoBanner")}
+        </div>
+      )}
+      <header className={`fixed right-0 left-0 z-50 bg-white/80 py-2 pt-3 backdrop-blur-md dark:bg-transparent lg:left-60 ${demo ? "top-9" : "top-0"}`}>
       <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4 lg:mx-0 lg:max-w-6xl">
         <Link href="/" onClick={goHome} className="shrink-0 hover:opacity-90 transition-opacity lg:hidden" title={t("analytics")}>
           <Image src="/availo-icon.png" alt="Availo" width={32} height={32} priority />
@@ -171,6 +184,7 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
         <div className="shrink-0">{avatar}</div>
       </div>
     </header>
+    </>
   );
 }
 

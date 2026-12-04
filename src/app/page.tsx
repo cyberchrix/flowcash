@@ -297,7 +297,7 @@ export default function AnalyticsPage() {
         />
       } />
       <main
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-16 lg:grid lg:grid-cols-2 lg:content-start"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-[var(--availo-header)] lg:grid lg:grid-cols-2 lg:content-start"
         onPointerDown={(event) => {
           if (balanceOpen || averageCategoryId || event.pointerType !== "touch") return;
           swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
