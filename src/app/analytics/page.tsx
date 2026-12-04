@@ -431,19 +431,29 @@ export default function AnalyticsPage() {
             <p className="shrink-0 rounded-full bg-[#6D4AFF] px-3 py-1.5 text-[13px] font-semibold leading-none text-white">{money(upcomingTotal)}</p>
           </div>
           <div className="mt-4 space-y-2">
-            {visibleDates.map(([due, chargesOnDay]) => (
-              <div key={due} className="flex items-center gap-3 rounded-[18px] bg-gray-100 px-3 py-3 dark:bg-[#23262F]">
-                <span className="w-12 shrink-0 text-[13px] leading-5 text-gray-500">{formatDayMonth(due, locale)}</span>
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  {chargesOnDay.map((charge) => (
-                    <div key={`${charge.label}-${charge.amountCents}`} className="flex items-baseline justify-between gap-3 text-[15px] leading-5">
-                      <span className="min-w-0 truncate text-gray-900 dark:text-white">{charge.label}</span>
-                      <span className="shrink-0 tabular-nums text-gray-900 dark:text-white">{money(charge.amountCents)}</span>
-                    </div>
-                  ))}
+            {visibleDates.map(([due, chargesOnDay]) => {
+              const dayTotal = chargesOnDay.reduce((sum, charge) => sum + charge.amountCents, 0);
+              return (
+                <div key={due} className="flex items-center gap-3 rounded-[18px] bg-gray-100 px-3 py-3 dark:bg-[#23262F]">
+                  <span className="w-12 shrink-0 text-[13px] leading-5 text-gray-500">{formatDayMonth(due, locale)}</span>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    {chargesOnDay.map((charge) => (
+                      <div key={`${charge.label}-${charge.amountCents}`} className="flex items-baseline justify-between gap-3 text-[15px] leading-5">
+                        <span className="min-w-0 truncate text-gray-900 dark:text-white">{charge.label}</span>
+                        <span className="shrink-0 tabular-nums text-gray-900 dark:text-white">{money(charge.amountCents)}</span>
+                      </div>
+                    ))}
+                    {chargesOnDay.length > 1 && (
+                      <div className="mt-1 flex justify-end border-t border-gray-300/80 pt-1.5 dark:border-white/10">
+                        <span className="rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-medium tabular-nums leading-4 text-gray-500 dark:bg-white/10 dark:text-gray-300">
+                          {money(dayTotal)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {upcomingDates.length === 0 && <p className="text-sm text-gray-500">{t("noPayments")}</p>}
           </div>
           {upcomingDates.length > 3 && (
