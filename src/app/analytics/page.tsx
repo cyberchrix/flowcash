@@ -8,7 +8,8 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
-import { ColumnBar, ShareBar } from "@/components/finance/ShareBar";
+import { ColumnBar, CategoryRing, ShareBar } from "@/components/finance/ShareBar";
+import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { PeriodControls } from "@/components/finance/PeriodControls";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
@@ -17,7 +18,7 @@ import { getCategories } from "@/lib/supabase/categories";
 import { getCategoryBudgets } from "@/lib/supabase/budgets";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
-import { loadMonthStart } from "@/lib/supabase/settings";
+import { loadCategoryView, loadMonthStart } from "@/lib/supabase/settings";
 import { ensureTransactionSync, getTransactions } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharges } from "@/lib/finance/budget";
@@ -61,6 +62,7 @@ export default function AnalyticsPage() {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
+  const [categoryView, setCategoryView] = useState<"bars" | "rings">("bars");
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
   const wheelX = useRef(0);
   const swipeLock = useRef(0);
@@ -93,6 +95,7 @@ export default function AnalyticsPage() {
     const load = async () => {
       if (!user) return;
       setMonthStart(await loadMonthStart(user.id));
+      setCategoryView(await loadCategoryView(user.id));
       const historyStart = ["2000-01-01", salaryFetchStart(range, unit), salaryFetchStart(previousRange, unit)].sort()[0];
       const [categoryRows, rows, budgetRows, expenseRows, openingRows] = await Promise.all([
         getCategories(user.id),
@@ -250,7 +253,7 @@ export default function AnalyticsPage() {
 
   const money = (cents: number) => formatMoney(cents, locale);
   const budgetPercent = plannedTotal > 0 ? Math.round((totals.netSpend / plannedTotal) * 100) : null;
-  const topCategories = categoriesOpen ? slices : slices.slice(0, 5);
+  const topCategories = categoriesOpen ? slices : slices.slice(0, categoryView === "rings" ? 3 : 5);
   const upcomingDates = [...upcoming.reduce((groups, charge) => {
     const list = groups.get(charge.due) ?? [];
     list.push(charge);
@@ -376,43 +379,76 @@ export default function AnalyticsPage() {
         </section>
 
         <section className={card}>
-          <h2 className={cardTitle}>{t("topCategories")}</h2>
-          <div className="mt-3 space-y-3">
-            {topCategories.map((slice, index) => {
-              const share = totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0;
-              const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
-              const variableAllowance = variableAllowances.get(slice.category.id);
-              const variableLeft = variableAllowance == null ? null : variableAllowance - slice.amount;
-              return (
-                <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${monthKey}`} className="block">
-                  <div className="flex items-center gap-2 text-sm">
-                    <button
-                      type="button"
-                      aria-label={t("monthlyAverage", { amount: label })}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setAverageCategoryId(slice.category.id);
-                      }}
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: slice.category.color }}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-gray-900 dark:text-white">{label}</span>
-                    <span className="tabular-nums text-gray-900 dark:text-white">{money(slice.amount)}</span>
-                    <span className="w-10 text-right text-xs text-gray-500">{locale === "fr" ? `${share} %` : `${share}%`}</span>
-                  </div>
-                  <ShareBar share={share} color={slice.category.color} delay={index * 90} />
-                  {variableLeft != null && (
-                    <p className={`mt-1 text-[11px] ${variableLeft < 0 ? "text-red-400" : "text-gray-400"}`}>
-                      {money(Math.abs(variableLeft))} {variableLeft < 0 ? t("over") : t("left")}
-                    </p>
-                  )}
-                </Link>
-              );
-            })}
-            {topCategories.length === 0 && <p className="text-sm text-gray-500">{t("noTransactions")}</p>}
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className={cardTitle}>{t("topCategories")}</h2>
+            {categoryView === "rings" && <p className="shrink-0 text-xs text-gray-500">{t("sinceDate", { date: formatDayMonth(periodStart, locale) })}</p>}
           </div>
-          {slices.length > 5 && (
+          {categoryView === "rings" ? (
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              {topCategories.map((slice, index) => {
+                const share = totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0;
+                const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
+                return (
+                  <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${monthKey}`} className="min-w-0 text-center">
+                    <CategoryRing share={share} color={slice.category.color} delay={index * 90}>
+                      <button
+                        type="button"
+                        aria-label={t("monthlyAverage", { amount: label })}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setAverageCategoryId(slice.category.id);
+                        }}
+                        className="flex items-center justify-center"
+                      >
+                        <CategoryIcon name={label} className="h-6 w-6" />
+                      </button>
+                    </CategoryRing>
+                    <p className="-mt-3 text-sm font-bold tabular-nums" style={{ color: slice.category.color }}>{locale === "fr" ? `${share} %` : `${share}%`}</p>
+                    <p className="mt-1 truncate text-xs text-gray-500">{label}</p>
+                    <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{money(slice.amount)}</p>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {topCategories.map((slice, index) => {
+                const share = totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0;
+                const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
+                const variableAllowance = variableAllowances.get(slice.category.id);
+                const variableLeft = variableAllowance == null ? null : variableAllowance - slice.amount;
+                return (
+                  <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${monthKey}`} className="block">
+                    <div className="flex items-center gap-2 text-sm">
+                      <button
+                        type="button"
+                        aria-label={t("monthlyAverage", { amount: label })}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setAverageCategoryId(slice.category.id);
+                        }}
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: slice.category.color }}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-gray-900 dark:text-white">{label}</span>
+                      <span className="tabular-nums text-gray-900 dark:text-white">{money(slice.amount)}</span>
+                      <span className="w-10 text-right text-xs text-gray-500">{locale === "fr" ? `${share} %` : `${share}%`}</span>
+                    </div>
+                    <ShareBar share={share} color={slice.category.color} delay={index * 90} />
+                    {variableLeft != null && (
+                      <p className={`mt-1 text-[11px] ${variableLeft < 0 ? "text-red-400" : "text-gray-400"}`}>
+                        {money(Math.abs(variableLeft))} {variableLeft < 0 ? t("over") : t("left")}
+                      </p>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+          {topCategories.length === 0 && <p className="mt-3 text-sm text-gray-500">{t("noTransactions")}</p>}
+          {slices.length > (categoryView === "rings" ? 3 : 5) && (
             <button type="button" onClick={() => setCategoriesOpen((open) => !open)} className="mt-4 text-[15px] font-medium text-flow-primary">
               {categoriesOpen ? t("showFewer") : `${t("viewAllCategories")} ›`}
             </button>

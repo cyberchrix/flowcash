@@ -60,6 +60,36 @@ export async function saveMonthStart(userId: string, monthStart: "salary" | "cal
   }
 }
 
+export type CategoryView = "bars" | "rings";
+
+export function storedCategoryView(): CategoryView {
+  if (typeof window === "undefined") return "bars";
+  return window.localStorage.getItem("availo.category-view") === "rings" ? "rings" : "bars";
+}
+
+export async function saveCategoryView(userId: string, view: CategoryView) {
+  if (typeof window !== "undefined") window.localStorage.setItem("availo.category-view", view);
+  if (isGuestUser(userId)) {
+    guestUpdateSettings({ category_view: view });
+    return;
+  }
+  ensureSupabaseConfigured();
+  const { error } = await supabase.from("user_settings").update({ category_view: view }).eq("user_id", userId);
+  if (error && !/category_view|schema cache|column/i.test(error.message)) {
+    throw new Error(`Error saving the category view: ${error.message}`);
+  }
+}
+
+export async function loadCategoryView(userId: string): Promise<CategoryView> {
+  const settings = await getUserSettings(userId);
+  const saved = (settings as { category_view?: string } | null)?.category_view;
+  if (saved === "bars" || saved === "rings") {
+    if (typeof window !== "undefined") window.localStorage.setItem("availo.category-view", saved);
+    return saved;
+  }
+  return storedCategoryView();
+}
+
 export function storedMonthStart(): "salary" | "calendar" {
   if (typeof window === "undefined") return "salary";
   return window.localStorage.getItem("availo.month-start") === "calendar" ? "calendar" : "salary";

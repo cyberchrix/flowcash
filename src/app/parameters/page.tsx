@@ -6,7 +6,7 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
-import { getUserSettings, loadMonthStart, saveMonthStart, updateUserSettings } from "@/lib/supabase/settings";
+import { CategoryView, getUserSettings, loadCategoryView, loadMonthStart, saveCategoryView, saveMonthStart, updateUserSettings } from "@/lib/supabase/settings";
 import { MonthStart } from "@/lib/finance/salaryPeriod";
 import { getCategories, createCategory, deleteCategory, updateCategory } from "@/lib/supabase/categories";
 import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
@@ -56,6 +56,7 @@ export default function ParametersPage() {
   const router = useRouter();
   const [salaryNet, setSalaryNet] = useState("");
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
+  const [categoryView, setCategoryView] = useState<CategoryView>("bars");
   const [taxWithholdingRate, setTaxWithholdingRate] = useState("");
   const [selectedCurrency, setSelectedCurrency] = useState(currencies[0]);
   const [loading, setLoading] = useState(true);
@@ -90,6 +91,7 @@ export default function ParametersPage() {
         if (settings) {
           setSalaryNet(settings.salary_net.toString());
           setMonthStart(await loadMonthStart(user.id));
+          setCategoryView(await loadCategoryView(user.id));
           setTaxWithholdingRate(settings.tax_withholding_rate?.toString() || "");
           const currency = currencies.find(c => c.code === settings.currency) || currencies[0];
           setSelectedCurrency(currency);
@@ -620,6 +622,31 @@ export default function ParametersPage() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t("categoryView")}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ["bars", t("categoryViewBars")],
+                  ["rings", t("categoryViewRings")],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => {
+                      setCategoryView(value);
+                      if (!user) return;
+                      void saveCategoryView(user.id, value).catch((error: unknown) => showError(error instanceof Error ? error.message : t("categoryView")));
+                    }}
+                    className={`rounded-lg px-3 py-2 text-sm font-medium ${categoryView === value ? "bg-flow-primary text-white" : "bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-100"}`}
+                    aria-pressed={categoryView === value}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("categoryViewHint")}</p>
             </div>
 
             <div>

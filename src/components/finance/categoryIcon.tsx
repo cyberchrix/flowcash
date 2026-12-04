@@ -55,6 +55,7 @@ const ICONS: [string, ComponentType<{ className?: string }>][] = [
   ["WITHDRAWAL", BuildingLibraryIcon],
   ["RETRAIT", BuildingLibraryIcon],
   ["HOUSING", HomeIcon],
+  ["LODGING", HomeIcon],
   ["HOME", HomeIcon],
   ["LOGEMENT", HomeIcon],
   ["MAISON", HomeIcon],
