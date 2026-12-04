@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdjustmentsHorizontalIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { BottomNav } from "@/components/BottomNav";
+import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { useLocale } from "@/contexts/LocaleContext";
@@ -460,73 +460,77 @@ export function TransactionsView() {
       {menuOpen && (
         <button type="button" aria-label={t("close")} className="absolute inset-0 z-30" onClick={() => setMenuOpen(false)} />
       )}
-      <header className="relative z-40 flex items-center gap-2 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <Image src="/availo-icon.png" alt="Availo" width={32} height={32} priority />
-        <span className="h-5 w-px bg-white/20" aria-hidden="true" />
-        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight text-gray-900 dark:text-white">{t("transactions")}</h1>
-        <div className="relative">
-          <label className={`relative flex h-9 cursor-pointer items-center rounded-full bg-flow-primary px-4 text-sm font-semibold text-white ${importHint ? "import-pulse" : ""}`}>
-            {t("importAction")}
-            <input
-              type="file"
-              accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              disabled={reading || saving}
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) handleFile(file);
-                event.target.value = "";
-              }}
-            />
-          </label>
-          {importHint && (
-            <button
-              type="button"
-              onClick={dismissImportHint}
-              className="import-hint absolute right-0 top-[calc(100%+0.7rem)] z-20 w-56 rounded-2xl bg-white px-3 py-2.5 text-left text-xs leading-snug text-gray-800 shadow-lg dark:bg-[#262A35] dark:text-white"
-            >
-              <span className="absolute -top-1.5 right-5 h-3 w-3 rotate-45 bg-white dark:bg-[#262A35]" aria-hidden="true" />
-              <span className="relative">{t("importHint")}</span>
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          aria-label={t("moreActions")}
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((open) => !open)}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-gray-900 dark:text-white"
-        >
-          <EllipsisVerticalIcon className="h-5 w-5" />
-        </button>
-        {menuOpen && (
-          <div className="absolute right-0 top-full z-50 w-64 overflow-hidden rounded-2xl border border-gray-200 bg-white py-1 shadow-lg dark:border-white/10 dark:bg-[#262A35]">
-            <button
-              type="button"
-              aria-pressed={keywordFormOpen}
-              onClick={() => {
-                setKeywordFormOpen((open) => !open);
-                setMenuOpen(false);
-              }}
-              className="block w-full px-4 py-3 text-left text-sm text-gray-900 dark:text-white"
-            >
-              {t("keywordsAction")}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                setConfirmClear(true);
-              }}
-              disabled={clearing}
-              className="block w-full border-t border-gray-200 px-4 py-3 text-left text-sm text-red-400 disabled:opacity-40 dark:border-white/10"
-            >
-              {t("clear")}
-            </button>
-          </div>
-        )}
-      </header>
-      <main className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4">
+      <Header
+        title={t("transactions")}
+        trailing={
+          <>
+            <div className="relative">
+              <label className={`relative flex h-9 cursor-pointer items-center rounded-full bg-flow-primary px-4 text-sm font-semibold text-white ${importHint ? "import-pulse" : ""}`}>
+                {t("importAction")}
+                <input
+                  type="file"
+                  accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  disabled={reading || saving}
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) handleFile(file);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              {importHint && (
+                <button
+                  type="button"
+                  onClick={dismissImportHint}
+                  className="import-hint absolute right-0 top-[calc(100%+0.7rem)] z-20 w-56 rounded-2xl border border-gray-200 bg-white px-3 py-2.5 text-left text-xs leading-snug text-gray-800 shadow-lg dark:border-white/15 dark:bg-[#323848] dark:text-white"
+                >
+                  <span className="absolute -top-1.5 right-5 h-3 w-3 rotate-45 border-l border-t border-gray-200 bg-white dark:border-white/15 dark:bg-[#323848]" aria-hidden="true" />
+                  <span className="relative">{t("importHint")}</span>
+                </button>
+              )}
+            </div>
+            <div className="relative">
+              <button
+                type="button"
+                aria-label={t("moreActions")}
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((open) => !open)}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-gray-900 dark:text-white"
+              >
+                <EllipsisVerticalIcon className="h-5 w-5" />
+              </button>
+              {menuOpen && (
+                <div className="absolute right-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-gray-200 bg-white py-1 shadow-lg dark:border-white/10 dark:bg-[#262A35]">
+                  <button
+                    type="button"
+                    aria-pressed={keywordFormOpen}
+                    onClick={() => {
+                      setKeywordFormOpen((open) => !open);
+                      setMenuOpen(false);
+                    }}
+                    className="block w-full px-4 py-3 text-left text-sm text-gray-900 dark:text-white"
+                  >
+                    {t("keywordsAction")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmClear(true);
+                    }}
+                    disabled={clearing}
+                    className="block w-full border-t border-gray-200 px-4 py-3 text-left text-sm text-red-400 disabled:opacity-40 dark:border-white/10"
+                  >
+                    {t("clear")}
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        }
+      />
+      <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 ${importHint ? "pt-32" : "pt-16"}`}>
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
           <p className="text-sm font-semibold text-gray-900 dark:text-white">{month ? formatMonthLabel(month, locale) : t("allDates")}</p>
           <p className="mt-3 text-sm text-gray-500">{t("netFlow")}</p>

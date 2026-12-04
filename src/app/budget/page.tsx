@@ -345,8 +345,7 @@ export default function BudgetPage() {
   return (
     <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent">
       <Header />
-      <main className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 pt-20">
-        <h1 className="text-center text-lg font-semibold tracking-wide text-flow-primary">MY BUDGET</h1>
+      <main className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 pt-16">
         <PeriodControls
           label={formatPeriodLabel(unit, anchor, 1)}
           unit={unit}

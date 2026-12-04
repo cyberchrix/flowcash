@@ -337,7 +337,7 @@ export default function ExpensesPage() {
       <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden px-5 bg-flowBg dark:bg-transparent">
       <Header />
 
-      <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-20 pb-4">
+      <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-16 pb-4">
         <div className="grid grid-cols-2 rounded-full bg-white p-1 dark:bg-white/5">
           {(["summary", "detail"] as const).map((key) => (
             <button

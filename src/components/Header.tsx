@@ -2,14 +2,34 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { UserIcon } from "@heroicons/react/24/solid";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
+import { MessageKey } from "@/lib/i18n/messages";
 
-export function Header({ center }: { center?: React.ReactNode }) {
+const PAGE_TITLE: Record<string, MessageKey> = {
+  "/expenses": "expenses",
+  "/account": "myAccount",
+  "/parameters": "parameters",
+  "/budget": "budget",
+  "/history": "history",
+  "/calendar": "calendar",
+  "/add-expense": "addExpense",
+};
+
+export function Header({ title, center, trailing }: { title?: string; center?: React.ReactNode; trailing?: React.ReactNode }) {
   const { user } = useAuth();
   const { t } = useLocale();
+  const pathname = usePathname();
+  const pageTitle = title ?? (pathname.startsWith("/budget/") ? t("budget") : PAGE_TITLE[pathname] ? t(PAGE_TITLE[pathname]) : "");
+
+  const goHome = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (pathname !== "/analytics" && pathname !== "/") return;
+    event.preventDefault();
+    document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   // Obtenir le provider d'authentification
   const getProvider = () => {
@@ -125,23 +145,17 @@ export function Header({ center }: { center?: React.ReactNode }) {
   );
 
   return (
-    <header className={`fixed top-0 left-0 right-0 z-50 py-2 pt-3 backdrop-blur-md bg-white/80 dark:bg-transparent ${center ? "" : "flex items-center justify-center"}`}>
-      {center ? (
-        <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4">
-          <Link href="/analytics" className="shrink-0 hover:opacity-90 transition-opacity" title="Analytics">
-            <Image src="/availo-icon.png" alt="Availo" width={32} height={32} priority />
-          </Link>
-          <div className="min-w-0 flex-1">{center}</div>
-          <div className="shrink-0">{avatar}</div>
+    <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 py-2 pt-3 backdrop-blur-md dark:bg-transparent">
+      <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4">
+        <Link href="/analytics" onClick={goHome} className="shrink-0 hover:opacity-90 transition-opacity" title={t("analytics")}>
+          <Image src="/availo-icon.png" alt="Availo" width={32} height={32} priority />
+        </Link>
+        <div className="min-w-0 flex-1">
+          {center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
         </div>
-      ) : (
-        <>
-          <Link href="/analytics" className="hover:opacity-90 transition-opacity" title="Analytics">
-            <Image src="/availo-icon.png" alt="Availo Icon" width={40} height={40} priority />
-          </Link>
-          <div className="absolute right-4">{avatar}</div>
-        </>
-      )}
+        {trailing}
+        <div className="shrink-0">{avatar}</div>
+      </div>
     </header>
   );
 }

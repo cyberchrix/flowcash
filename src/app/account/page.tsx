@@ -105,7 +105,7 @@ export default function AccountPage() {
       <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden px-5 bg-flowBg dark:bg-transparent">
       <Header />
 
-      <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-20 pb-4">
+      <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-16 pb-4">
         {/* Section Informations du compte */}
         <div
           className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"

@@ -173,7 +173,7 @@ export function CategoryBudgetView() {
   return (
     <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent">
       <Header />
-      <main className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pt-20">
+      <main className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-4 pt-16">
         <Link href="/budget" className="inline-flex items-center gap-1 text-sm font-medium text-flow-primary">
           <ChevronLeftIcon className="h-4 w-4" />
           Budget
