@@ -25,6 +25,8 @@ export type PlannedExpense = {
   dateToleranceDays: number;
   currency: string;
   onceMonth: string | null;
+  /** Variable envelope: actual is the category spend, not one debit. */
+  variable?: boolean;
 };
 
 export type LinkDraft = {
@@ -54,6 +56,111 @@ export function plannedOccurrence(expense: PlannedExpense, month: string) {
 
 function daysApart(a: string, b: string): number {
   return Math.abs(Math.round((parseISODate(a).getTime() - parseISODate(b).getTime()) / 86_400_000));
+}
+
+function fold(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function postedDebit(expense: PlannedExpense, due: string, transactions: SpendingTransaction[], claimed: Set<string>) {
+  const label = fold(expense.matchPattern ?? "");
+  const tolerance = Math.max(100, Math.round(expense.amountCents * 0.05));
+  let best: SpendingTransaction | null = null;
+  let bestScore = Infinity;
+  for (const transaction of transactions) {
+    if (claimed.has(transaction.id) || transaction.kind !== "expense" || transaction.amountCents >= 0) continue;
+    if (transaction.currency !== expense.currency) continue;
+    const amount = Math.abs(transaction.amountCents);
+    if (Math.abs(amount - expense.amountCents) > tolerance) continue;
+    const merchant = fold(transaction.merchant);
+    const byName = label.length >= 4 && merchant.includes(label);
+    const byCategory = Boolean(
+      expense.categoryId && transaction.categoryId === expense.categoryId && daysApart(transaction.date, due) <= 7,
+    );
+    if (!byName && !byCategory) continue;
+    const score = daysApart(transaction.date, due) + (byName ? 0 : 3);
+    if (score < bestScore) {
+      best = transaction;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function firstDue(expense: PlannedExpense, range: { start: string; end: string }): string | null {
+  if (expense.type === "fixed_once") {
+    const occurrence = plannedOccurrence(expense, expense.onceMonth ?? `${range.start.slice(0, 7)}-01`);
+    if (!occurrence || occurrence.expectedDate < range.start || occurrence.expectedDate > range.end) return null;
+    return occurrence.expectedDate;
+  }
+  const dates: string[] = [];
+  let cursor = range.start.slice(0, 7);
+  const endMonth = range.end.slice(0, 7);
+  while (cursor <= endMonth) {
+    const occurrence = plannedOccurrence({ ...expense, type: "fixed_recurring" }, `${cursor}-01`);
+    if (occurrence && occurrence.expectedDate >= range.start && occurrence.expectedDate <= range.end) dates.push(occurrence.expectedDate);
+    const [year, month] = cursor.split("-").map(Number);
+    const nextYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    cursor = `${nextYear}-${String(nextMonth).padStart(2, "0")}`;
+  }
+  return dates[0] ?? null;
+}
+
+/** Planned amounts on this screen, and the debits that actually match them. */
+export function planSummary(
+  expenses: PlannedExpense[],
+  transactions: SpendingTransaction[],
+  range: { start: string; end: string },
+) {
+  const claimed = new Set<string>();
+  const variableCategories = new Set<string>();
+  const byExpense: Record<string, number> = {};
+  let planned = 0;
+  let actual = 0;
+  let fixedPlanned = 0;
+  let fixedActual = 0;
+  let variablePlanned = 0;
+  let variableActual = 0;
+
+  for (const expense of expenses) {
+    if (!expense.active) continue;
+    const variable = expense.variable || expense.type === "variable";
+    const due = variable ? null : firstDue(expense, range);
+    if (!variable && !due) continue;
+    planned += expense.amountCents;
+    if (variable) variablePlanned += expense.amountCents;
+    else fixedPlanned += expense.amountCents;
+    if (variable) {
+      const key = expense.categoryId ?? expense.id;
+      if (variableCategories.has(key)) {
+        byExpense[expense.id] = 0;
+        continue;
+      }
+      variableCategories.add(key);
+      const cents = transactions
+        .filter((transaction) => transaction.kind === "expense" && transaction.categoryId === expense.categoryId)
+        .reduce((sum, transaction) => sum + Math.max(-transaction.amountCents, 0), 0);
+      byExpense[expense.id] = cents;
+      actual += cents;
+      variableActual += cents;
+      continue;
+    }
+    const match = postedDebit(expense, due!, transactions, claimed);
+    const cents = match ? Math.abs(match.amountCents) : 0;
+    if (match) claimed.add(match.id);
+    byExpense[expense.id] = cents;
+    actual += cents;
+    fixedActual += cents;
+  }
+
+  return {
+    planned,
+    actual,
+    byExpense,
+    fixed: { planned: fixedPlanned, actual: fixedActual },
+    variable: { planned: variablePlanned, actual: variableActual },
+  };
 }
 
 export function suggestLinks(

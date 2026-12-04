@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
@@ -9,16 +9,18 @@ import { useAuth } from "@/hooks/useAuth";
 import { getExpenses, deleteExpense, updateExpense } from "@/lib/supabase/expenses";
 import { getCategories } from "@/lib/supabase/categories";
 import { Category } from "@/types";
-import { TrashIcon, PencilIcon, CheckIcon, XMarkIcon, ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, ChevronDownIcon, ChevronUpIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { TrashIcon, PencilIcon, CheckIcon, XMarkIcon, ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, ChevronDownIcon, ChevronUpIcon, PlusIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { useModal } from "@/contexts/ModalContext";
 import { Database } from "@/types/database";
 import { dayToDateString, getDayOfMonth, ordinal, formatDayOfMonth } from "@/lib/date";
 import { useToast } from "@/contexts/ToastContext";
 import { ReconciliationSummary } from "@/components/expenses/ReconciliationSummary";
+import { ExpenseOverview } from "@/components/expenses/ExpenseOverview";
 import { formatCents } from "@/components/finance/PeriodControls";
 import { expenseCategoryChoices } from "@/lib/transactions/bankCategories";
-import { categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { categoryDisplayName, isVariableSpendCategory } from "@/lib/transactions/categoryNames";
 import { isIncomeCategory } from "@/lib/transactions/suggestCategory";
+import { useLocale } from "@/contexts/LocaleContext";
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic';
@@ -32,8 +34,11 @@ type Expense = Database["public"]["Tables"]["expenses"]["Row"] & {
 export default function ExpensesPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const view = searchParams.get("view") === "detail" ? "detail" : "summary";
   const { showSuccess, showError } = useToast();
   const { openAddExpenseModal } = useModal();
+  const { t } = useLocale();
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,6 +56,7 @@ export default function ExpensesPage() {
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set());
   const [categoryFiltersOpen, setCategoryFiltersOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [actuals, setActuals] = useState<Record<string, { cents: number; status: string }>>({});
 
   const loadExpenses = async () => {
@@ -311,7 +317,11 @@ export default function ExpensesPage() {
     }).format(amount);
   };
 
-  if (authLoading || loading) {
+  const selectView = (next: "summary" | "detail") => {
+    router.replace(next === "detail" ? "/expenses?view=detail" : "/expenses", { scroll: false });
+  };
+
+  if (authLoading || (view === "detail" && loading)) {
     return <LoadingScreen />;
   }
 
@@ -328,6 +338,23 @@ export default function ExpensesPage() {
       <Header />
 
       <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-20 pb-4">
+        <div className="grid grid-cols-2 rounded-full bg-white p-1 dark:bg-white/5">
+          {(["summary", "detail"] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => selectView(key)}
+              className={`rounded-full px-3 py-2 text-sm font-medium ${
+                view === key ? "bg-flow-primary text-white" : "text-gray-500 dark:text-gray-400"
+              }`}
+            >
+              {t(key === "summary" ? "overview" : "detail")}
+            </button>
+          ))}
+        </div>
+        {view === "summary" ? (
+          <ExpenseOverview />
+        ) : (
         <div
           className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
           style={{
@@ -360,6 +387,16 @@ export default function ExpensesPage() {
 
           {expenses.length > 0 && (
             <>
+              <div className="relative mb-4">
+                <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t("searchExpenses")}
+                  aria-label={t("searchExpenses")}
+                  className="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-9 pr-3 text-base text-gray-900 dark:border-white/10 dark:bg-[#17191F] dark:text-white"
+                />
+              </div>
               {/* Nuage de catégories pour filtrage */}
               <div className="mb-4">
                 <button
@@ -439,9 +476,17 @@ export default function ExpensesPage() {
           ) : (
             (() => {
               // Filtrer les dépenses par catégories sélectionnées
+              const needle = query.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
               const filteredExpenses = expenses.filter((expense) => {
                 const categoryName = expense.categories?.name || "Other";
-                return selectedCategories.has(categoryName);
+                if (!selectedCategories.has(categoryName)) return false;
+                if (!needle) return true;
+                const haystack = [expense.label, categoryName, expense.match_pattern ?? ""]
+                  .join(" ")
+                  .normalize("NFD")
+                  .replace(/\p{M}/gu, "")
+                  .toLowerCase();
+                return haystack.includes(needle);
               });
 
               // Trier les dépenses (actives d'abord, puis désactivées)
@@ -458,78 +503,61 @@ export default function ExpensesPage() {
                 return sortOrder === "desc" ? amountB - amountA : amountA - amountB;
               });
 
-              // Grouper par catégorie si demandé
-              if (groupByCategory) {
-                const grouped = sortedExpenses.reduce((acc, expense) => {
+              const expenseIsVariable = (expense: Expense) =>
+                expense.expense_type === "variable" || isVariableSpendCategory({ name: expense.categories?.name ?? "" });
+              const sections = [
+                { key: "fixed", label: t("fixedExpenses"), items: sortedExpenses.filter((expense) => !expenseIsVariable(expense)) },
+                { key: "variable", label: t("variableExpenses"), items: sortedExpenses.filter((expense) => expenseIsVariable(expense)) },
+              ].filter((section) => section.items.length > 0);
+
+              if (sections.length === 0) {
+                return (
+                  <div className="text-center py-8">
+                    <p className="text-gray-500 dark:text-gray-400 text-sm">
+                      {needle ? t("noSearchResults") : "No expenses match the selected categories"}
+                    </p>
+                  </div>
+                );
+              }
+
+              const renderSectionItems = (items: Expense[]) => {
+                if (!groupByCategory) {
+                  return <div className="space-y-3">{items.map((expense) => renderExpenseItem(expense))}</div>;
+                }
+
+                const grouped = items.reduce((acc, expense) => {
                   const categoryName = expense.categories?.name || "Other";
-                  if (!acc[categoryName]) {
-                    acc[categoryName] = [];
-                  }
+                  if (!acc[categoryName]) acc[categoryName] = [];
                   acc[categoryName].push(expense);
                   return acc;
                 }, {} as Record<string, Expense[]>);
 
-                // Trier les catégories par montant total (selon sortOrder) - seulement les dépenses actives
                 const sortedCategories = Object.entries(grouped).sort((a, b) => {
-                  const totalA = a[1].reduce((sum, exp) => {
-                    const isActive = exp.active !== false;
-                    return isActive ? sum + Number(exp.amount) : sum;
-                  }, 0);
-                  const totalB = b[1].reduce((sum, exp) => {
-                    const isActive = exp.active !== false;
-                    return isActive ? sum + Number(exp.amount) : sum;
-                  }, 0);
-                  return sortOrder === "desc" ? totalB - totalA : totalA - totalB;
+                  const total = (rows: Expense[]) => rows.reduce((sum, exp) => exp.active !== false ? sum + Number(exp.amount) : sum, 0);
+                  const delta = total(a[1]) - total(b[1]);
+                  return sortOrder === "desc" ? -delta : delta;
                 });
-
-                const toggleCategory = (categoryName: string) => {
-                  setExpandedCategories((prev) => {
-                    const newSet = new Set(prev);
-                    if (newSet.has(categoryName)) {
-                      newSet.delete(categoryName);
-                    } else {
-                      newSet.add(categoryName);
-                    }
-                    return newSet;
-                  });
-                };
-
-                if (sortedCategories.length === 0) {
-                  return (
-                    <div className="text-center py-8">
-                      <p className="text-gray-500 dark:text-gray-400 text-sm">
-                        No expenses match the selected categories
-                      </p>
-                    </div>
-                  );
-                }
 
                 return (
                   <div className="space-y-6">
                     {sortedCategories.map(([categoryName, categoryExpenses]) => {
                       const categoryColor = categoryExpenses[0]?.categories?.color || "#A1A1A1";
-                      // Ne compter que les dépenses actives dans le total
-                      const totalAmount = categoryExpenses.reduce(
-                        (sum, exp) => {
-                          const isActive = exp.active !== false;
-                          return isActive ? sum + Number(exp.amount) : sum;
-                        },
-                        0
-                      );
+                      const totalAmount = categoryExpenses.reduce((sum, exp) => exp.active !== false ? sum + Number(exp.amount) : sum, 0);
                       const currency = categoryExpenses[0]?.currency || "EUR";
-                      const isExpanded = expandedCategories.has(categoryName);
-
+                      const isExpanded = needle ? true : expandedCategories.has(categoryName);
                       return (
                         <div key={categoryName} className="space-y-3">
                           <button
-                            onClick={() => toggleCategory(categoryName)}
+                            onClick={() => setExpandedCategories((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(categoryName)) next.delete(categoryName);
+                              else next.add(categoryName);
+                              return next;
+                            })}
                             className="w-full flex items-center justify-between pb-2 border-b border-gray-200 dark:border-gray-700 hover:opacity-80 transition-opacity"
                           >
                             <div className="flex items-center gap-2">
-                              <span
-                                className="h-3 w-3 rounded-full"
-                                style={{ backgroundColor: categoryColor }}
-                              />
+                              <span className="h-3 w-3 rounded-full" style={{ backgroundColor: categoryColor }} />
                               <span className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase">
                                 {categoryDisplayName({ name: categoryName })}
                               </span>
@@ -555,27 +583,22 @@ export default function ExpensesPage() {
                     })}
                   </div>
                 );
-              }
+              };
 
-              // Sinon afficher toutes les dépenses triées
-              if (sortedExpenses.length === 0) {
-                return (
-                  <div className="text-center py-8">
-                    <p className="text-gray-500 dark:text-gray-400 text-sm">
-                      No expenses match the selected categories
-                    </p>
-                  </div>
-                );
-              }
-              
               return (
-                <div className="space-y-3">
-                  {sortedExpenses.map((expense) => renderExpenseItem(expense))}
+                <div className="space-y-8">
+                  {sections.map((section) => (
+                    <section key={section.key} className="space-y-4">
+                      <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{section.label}</h2>
+                      {renderSectionItems(section.items)}
+                    </section>
+                  ))}
                 </div>
               );
             })()
           )}
         </div>
+        )}
       </main>
 
       <BottomNav />

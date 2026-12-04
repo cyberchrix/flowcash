@@ -86,6 +86,12 @@ export function categoryDisplayName(category: NamedCategory) {
   return categoryEnglishName(category.name) ?? category.name;
 }
 
+const VARIABLE_SPEND_NAMES = new Set(["Groceries", "Restaurants", "Tobacco", "Fuel"]);
+
+export function isVariableSpendCategory(category: NamedCategory) {
+  return VARIABLE_SPEND_NAMES.has(categoryDisplayName(category));
+}
+
 export function categoryBankLabel(category: NamedCategory) {
   const stored = (category.nameFr ?? category.name_fr)?.trim();
   if (stored) return stored;

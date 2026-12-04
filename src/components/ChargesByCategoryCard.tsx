@@ -206,7 +206,7 @@ export function ChargesByCategoryCard({
 
   return (
     <section
-      onClick={() => router.push("/expenses")}
+      onClick={() => router.push("/expenses?view=detail")}
       className="rounded-[28px] relative cursor-pointer transition-colors h-full"
       style={{
         boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)",

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { HomeIcon, BanknotesIcon, ChartBarIcon, ChartPieIcon, EllipsisHorizontalIcon, Cog6ToothIcon } from "@heroicons/react/24/outline";
+import { BanknotesIcon, ChartBarIcon, ChartPieIcon, EllipsisHorizontalIcon, Cog6ToothIcon } from "@heroicons/react/24/outline";
 import { useLocale } from "@/contexts/LocaleContext";
 
 interface NavItemProps {
@@ -37,7 +37,7 @@ export function BottomNav() {
   const { t } = useLocale();
   const isAnalyticsActive = pathname === "/" || pathname === "/analytics";
   const isTransactionsActive = pathname === "/transactions";
-  const moreRoutes = ["/overview", "/expenses", "/history", "/calendar", "/parameters"];
+  const moreRoutes = ["/expenses", "/history", "/calendar", "/parameters"];
   const isMoreActive = moreRoutes.includes(pathname);
   const [moreOpen, setMoreOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -106,7 +106,6 @@ export function BottomNav() {
               {[
                 ["/expenses", t("expenses"), ChartBarIcon],
                 ["/parameters", t("parameters"), Cog6ToothIcon],
-                ["/overview", t("overview"), HomeIcon],
               ].map(([href, label, Icon]) => (
                 <Link key={String(href)} href={String(href)} onClick={() => setMoreOpen(false)} className="flex items-center gap-2 rounded-xl px-2 py-2 text-sm text-gray-800 dark:text-gray-100">
                   <Icon className="h-4 w-4" />

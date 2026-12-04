@@ -3,7 +3,7 @@ import { budgetStatus, fixedPlannedCents, proratedAllowance, upcomingFixedCharge
 import { percentChange } from "./insights";
 import { projectedSalaryLeftCents, spendingPace } from "./pace";
 import { daysInMonth, isLeapYear, weekRange } from "./period";
-import { allocationFits, expenseStatus, suggestLinks } from "./reconcile";
+import { allocationFits, expenseStatus, planSummary, suggestLinks } from "./reconcile";
 import { fundedMonth, monthPeriodBounds, paydayByFundedMonth, salaryFetchStart, salaryPeriodMonth, transactionInPeriod } from "./salaryPeriod";
 import { categoryAverageDelta, categoryAverageMonths, spendingCents, subscriptionCandidates, totalsFor } from "./spending";
 import { SpendingTransaction } from "./spending";
@@ -280,5 +280,23 @@ describe("reconciliation", () => {
       expense({ id: "a", date: "2026-03-05", amountCents: -80000, merchant: "LOYER", categoryId: "housing" }),
     ], "2026-03-01", new Set(["a"]));
     expect(again).toHaveLength(0);
+  });
+
+  it("sums the plan from its own debits, not every transaction of the month", () => {
+    const summary = planSummary(
+      [rent, { ...rent, id: "groceries", amountCents: 40000, categoryId: "groceries", matchPattern: "COURSES", variable: true }],
+      [
+        expense({ id: "rent-paid", date: "2026-03-05", amountCents: -80000, merchant: "LOYER MARS", categoryId: "housing" }),
+        expense({ id: "lidl", date: "2026-03-08", amountCents: -2500, merchant: "LIDL", categoryId: "groceries" }),
+        expense({ id: "other", date: "2026-03-09", amountCents: -9000, merchant: "AMAZON", categoryId: "shopping" }),
+      ],
+      { start: "2026-03-01", end: "2026-03-31" },
+    );
+    expect(summary.planned).toBe(120000);
+    expect(summary.actual).toBe(82500);
+    expect(summary.byExpense.rent).toBe(80000);
+    expect(summary.byExpense.groceries).toBe(2500);
+    expect(summary.fixed).toEqual({ planned: 80000, actual: 80000 });
+    expect(summary.variable).toEqual({ planned: 40000, actual: 2500 });
   });
 });
