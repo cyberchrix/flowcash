@@ -23,7 +23,6 @@ import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharg
 import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
-import { projectedSalaryLeftCents } from "@/lib/finance/pace";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
 import { MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { categoryAverageMonths, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
@@ -199,11 +198,17 @@ export default function AnalyticsPage() {
   }, [charges]);
   const openingMap = useMemo(() => new Map(Object.entries(openings)), [openings]);
   const beforePayday = openingBalanceCents(monthKey, flows, openingMap);
-  const projectedLeft = projectedSalaryLeftCents(
-    salaryLeftCents(monthKey, flows, openingMap),
-    plannedTotal,
-    totals.netSpend,
+  const today = formatISODate(new Date());
+  const upcoming = upcomingFixedCharges(
+    charges,
+    { start: periodStart, end: periodEnd },
+    today,
+    transactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
   );
+  const upcomingTotal = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
+  // Already posted spending is in the salary left. Only charges that have not
+  // hit the statement yet stay reserved, so a new expense lowers the forecast.
+  const projectedLeft = salaryLeftCents(monthKey, flows, openingMap) - upcomingTotal;
   const change = percentChange(totals.netSpend, previousTotals.netSpend);
   const byCategory = spendByCategory(transactions, currency);
   const monthOf = useMemo(() => (date: string) => transactionMonth(date, paydays, monthStart), [paydays, monthStart]);
@@ -239,18 +244,10 @@ export default function AnalyticsPage() {
   }
   if (!user) return null;
 
-  const today = formatISODate(new Date());
   const days = Math.max(inclusiveDays(periodStart, periodEnd < today ? periodEnd : today), 1);
-  const upcoming = upcomingFixedCharges(
-    charges,
-    { start: periodStart, end: periodEnd },
-    today,
-    transactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
-  );
   const averageCategory = categories.find((category) => category.id === averageCategoryId);
 
   const money = (cents: number) => formatMoney(cents, locale);
-  const reservedCents = Math.max(totals.netSpend, plannedTotal);
   const budgetPercent = plannedTotal > 0 ? Math.round((totals.netSpend / plannedTotal) * 100) : null;
   const topCategories = categoriesOpen ? slices : slices.slice(0, 5);
   const upcomingDates = [...upcoming.reduce((groups, charge) => {
@@ -260,7 +257,6 @@ export default function AnalyticsPage() {
     return groups;
   }, new Map<string, typeof upcoming>())];
   const visibleDates = upcomingOpen ? upcomingDates : upcomingDates.slice(0, 3);
-  const upcomingTotal = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
   const chartMax = Math.max(...months.map((item) => totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === item.slice(0, 7)), currency).netSpend), 1);
   const unfinished = today >= periodStart && today < periodEnd;
   const openBalance = () => {
@@ -350,9 +346,15 @@ export default function AnalyticsPage() {
               </div>
             )}
             <div className="flex items-center justify-between gap-3">
-              <span className="text-gray-500">{totals.netSpend > plannedTotal ? t("spent") : t("plannedExpenses")}</span>
-              <span className="tabular-nums text-gray-900 dark:text-white">{money(reservedCents)}</span>
+              <span className="text-gray-500">{t("spent")}</span>
+              <span className="tabular-nums text-gray-900 dark:text-white">{money(totals.netSpend)}</span>
             </div>
+            {upcomingTotal > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-gray-500">{t("upcoming")}</span>
+                <span className="tabular-nums text-gray-900 dark:text-white">{money(upcomingTotal)}</span>
+              </div>
+            )}
           </div>
         </section>
 
