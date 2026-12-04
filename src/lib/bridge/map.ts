@@ -50,7 +50,7 @@ export function bridgeToRows(transactions: BridgeTransaction[], accounts: Bridge
       accountLabel: (account?.name || "").trim(),
       operationLabel: (transaction.clean_description || "").trim(),
       fullLabel: (transaction.provider_description || transaction.clean_description || "Opération").trim(),
-      bankCategory: kindFor(operationType, cents) === "transfer" ? "transfer" : operationType,
+      bankCategory: kindFor(operationType, cents) === "transfer" ? "transfer" : "",
       bankSubcategory: "",
       amountCents: cents,
       currency: (transaction.currency_code || "EUR").trim() || "EUR",

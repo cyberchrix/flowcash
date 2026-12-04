@@ -6,6 +6,8 @@ describe("usableBankCategory", () => {
     expect(usableBankCategory("Vie quotidienne")).toBe("Vie quotidienne");
     expect(usableBankCategory("Non catégorisée")).toBeNull();
     expect(usableBankCategory("  ")).toBeNull();
+    expect(usableBankCategory("card")).toBeNull();
+    expect(usableBankCategory("transfer")).toBeNull();
   });
 });
 

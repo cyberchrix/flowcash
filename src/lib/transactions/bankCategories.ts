@@ -17,10 +17,16 @@ export function bankColor(name: string) {
   return PALETTE[hash % PALETTE.length];
 }
 
+const OPERATION_TYPES = new Set([
+  "CARD", "TRANSFER", "CHECK", "WITHDRAWAL", "DEPOSIT", "DIRECT DEBIT",
+  "DEFERRED DEBIT", "UNKNOWN", "ORDER", "LOAN", "SUMMARY CARD",
+]);
+
 export function usableBankCategory(name: string | null | undefined) {
   const trimmed = (name ?? "").trim().slice(0, 120);
   const normalized = normalizeMerchant(trimmed);
   if (!normalized || normalized === "NON CATEGORISEE" || normalized === "NON CATEGORISE") return null;
+  if (OPERATION_TYPES.has(normalized)) return null;
   return trimmed;
 }
 

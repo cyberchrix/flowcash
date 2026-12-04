@@ -562,6 +562,7 @@ export async function applyBankCategories(userId: string) {
 
   const groups = new Map<string, string[]>();
   for (const row of rows) {
+    if (row.category_id) continue;
     const keyword = matchingUserRule(row.text, row.amount_cents, rules);
     if (keyword && keyword.priority >= 100) continue;
     const parentName = usableBankCategory(row.bank_category);
@@ -723,15 +724,24 @@ export async function updateTransactionCategory(
     updated += ids.length;
   }
 
-  if (!categoryId || keyword === null) return { pattern: null, updated };
+  if (!categoryId) return { pattern: null, updated };
   const { data } = await supabase
     .from("transactions")
-    .select("full_label, normalized_merchant")
+    .select("full_label, normalized_merchant, amount_cents")
     .eq("id", transactionId)
     .eq("user_id", userId)
     .single();
   const label = `${data?.normalized_merchant ?? ""} ${data?.full_label ?? ""}`;
-  const pattern = keyword ? normalizeMerchant(keyword) : merchantKeyword(label);
+  if (keyword === null) {
+    const match = matchingUserRule(normalizeMerchant(label), Number(data?.amount_cents ?? 0), await getCategorizationRules(userId));
+    if (match?.categoryId && match.priority >= 100 && match.categoryId !== categoryId) {
+      await rememberKeyword(userId, match.pattern, categoryId, match.kind ?? null, match.amountCents ?? null);
+      await applyKeywordRules(userId);
+    }
+    transactionSync.set(userId, { at: Date.now() });
+    return { pattern: null, updated };
+  }
+  const pattern = normalizeMerchant(keyword);
   if (pattern.length < 3 || (keyword && !normalizeMerchant(label).includes(pattern))) return { pattern: null, updated };
   await rememberKeyword(userId, pattern, categoryId);
   await applyKeywordRules(userId);
