@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 export const dynamic = 'force-dynamic';
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { enterGuest } from "@/lib/guest/session";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { useAuth } from "@/hooks/useAuth";
 import Image from "next/image";
@@ -303,6 +304,18 @@ export default function AuthPage() {
               {loading ? "Chargement..." : isLogin ? "Se connecter" : "S'inscrire"}
             </button>
           </form>
+
+          <button
+            type="button"
+            onClick={() => {
+              enterGuest();
+              window.location.assign("/analytics");
+            }}
+            className="mt-4 w-full rounded-lg border border-gray-300 px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-white/10 dark:text-white dark:hover:bg-white/5"
+          >
+            Continuer en invité
+          </button>
+          <p className="mt-2 text-center text-xs text-gray-500">Des données fictives, sans rien enregistrer sur votre compte.</p>
 
           <div className="mt-6 text-center">
             <button

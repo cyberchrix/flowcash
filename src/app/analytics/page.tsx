@@ -8,6 +8,7 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
+import { ColumnBar, ShareBar } from "@/components/finance/ShareBar";
 import { PeriodControls } from "@/components/finance/PeriodControls";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
@@ -377,7 +378,7 @@ export default function AnalyticsPage() {
         <section className={card}>
           <h2 className={cardTitle}>{t("topCategories")}</h2>
           <div className="mt-3 space-y-3">
-            {topCategories.map((slice) => {
+            {topCategories.map((slice, index) => {
               const share = totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0;
               const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
               const variableAllowance = variableAllowances.get(slice.category.id);
@@ -400,9 +401,7 @@ export default function AnalyticsPage() {
                     <span className="tabular-nums text-gray-900 dark:text-white">{money(slice.amount)}</span>
                     <span className="w-10 text-right text-xs text-gray-500">{locale === "fr" ? `${share} %` : `${share}%`}</span>
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-white/10">
-                    <div className="h-full rounded-full" style={{ width: `${share}%`, backgroundColor: slice.category.color }} />
-                  </div>
+                  <ShareBar share={share} color={slice.category.color} delay={index * 90} />
                   {variableLeft != null && (
                     <p className={`mt-1 text-[11px] ${variableLeft < 0 ? "text-red-400" : "text-gray-400"}`}>
                       {money(Math.abs(variableLeft))} {variableLeft < 0 ? t("over") : t("left")}
@@ -466,15 +465,13 @@ export default function AnalyticsPage() {
         <section className={card}>
           <h2 className={cardTitle}>{t("sixMonths")}</h2>
           <div className="mt-4 flex h-28 items-end gap-2">
-            {months.map((monthAnchor) => {
+            {months.map((monthAnchor, index) => {
               const key = monthAnchor.slice(0, 7);
               const amount = totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === key), currency).netSpend;
               const selected = key === monthKey;
               return (
                 <div key={monthAnchor} className="flex flex-1 flex-col items-center gap-1">
-                  <div className="flex h-24 w-full items-end">
-                    <div className="w-full rounded-t-md" style={{ height: `${Math.max((amount / chartMax) * 100, amount > 0 ? 8 : 4)}%`, backgroundColor: selected ? "#FF2D8A" : "#A855F7" }} title={money(amount)} />
-                  </div>
+                  <ColumnBar height={Math.max((amount / chartMax) * 100, amount > 0 ? 8 : 4)} color={selected ? "#FF2D8A" : "#A855F7"} delay={index * 70} title={money(amount)} />
                   <span className="text-[10px] capitalize text-gray-500">{formatShortMonth(key, locale)}</span>
                 </div>
               );

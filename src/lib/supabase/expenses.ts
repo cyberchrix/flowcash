@@ -1,10 +1,13 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
+import { isGuestSession, isGuestUser } from "@/lib/guest/session";
+import { guestCreateExpense, guestDeleteExpense, guestExpenses, guestExpensesByCategory, guestUpdateExpense } from "@/lib/guest/data";
 
 type Expense = Database["public"]["Tables"]["expenses"]["Row"];
 type ExpenseInsert = Database["public"]["Tables"]["expenses"]["Insert"];
 
 export async function getExpenses(userId: string) {
+  if (isGuestUser(userId)) return guestExpenses();
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("expenses")
@@ -20,6 +23,7 @@ export async function getExpenses(userId: string) {
 }
 
 export async function createExpense(expense: ExpenseInsert) {
+  if (isGuestUser(expense.user_id)) return guestCreateExpense(expense);
   ensureSupabaseConfigured();
   // Par défaut, les dépenses sont actives
   const expenseWithActive = { ...expense, active: expense.active ?? true };
@@ -40,6 +44,7 @@ export async function updateExpense(
   expenseId: string,
   updates: Database["public"]["Tables"]["expenses"]["Update"]
 ) {
+  if (isGuestSession()) return guestUpdateExpense(expenseId, updates);
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("expenses")
@@ -56,6 +61,10 @@ export async function updateExpense(
 }
 
 export async function deleteExpense(expenseId: string) {
+  if (isGuestSession()) {
+    guestDeleteExpense(expenseId);
+    return;
+  }
   ensureSupabaseConfigured();
   const { error } = await supabase
     .from("expenses")
@@ -68,6 +77,7 @@ export async function deleteExpense(expenseId: string) {
 }
 
 export async function getExpensesByCategory(userId: string) {
+  if (isGuestUser(userId)) return guestExpensesByCategory();
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("expenses")

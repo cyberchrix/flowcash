@@ -1,5 +1,7 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
+import { isGuestUser } from "@/lib/guest/session";
+import { guestBudgets, guestDeleteBudget, guestSaveBudget } from "@/lib/guest/data";
 
 export type CategoryBudget = Database["public"]["Tables"]["category_budgets"]["Row"];
 
@@ -15,6 +17,7 @@ async function assertCategoryOwner(userId: string, categoryId: string) {
 }
 
 export async function getCategoryBudgets(userId: string, currency = "EUR") {
+  if (isGuestUser(userId)) return guestBudgets().filter((budget) => budget.currency === currency);
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("category_budgets")
@@ -35,6 +38,10 @@ export async function saveCategoryBudget(input: {
   active?: boolean;
   forecast?: "variable" | "fixed";
 }) {
+  if (isGuestUser(input.userId)) {
+    guestSaveBudget(input);
+    return;
+  }
   await assertCategoryOwner(input.userId, input.categoryId);
   ensureSupabaseConfigured();
   const { error } = await supabase.from("category_budgets").upsert(
@@ -53,6 +60,10 @@ export async function saveCategoryBudget(input: {
 }
 
 export async function deleteCategoryBudget(userId: string, budgetId: string) {
+  if (isGuestUser(userId)) {
+    guestDeleteBudget(budgetId);
+    return;
+  }
   ensureSupabaseConfigured();
   const { error } = await supabase
     .from("category_budgets")

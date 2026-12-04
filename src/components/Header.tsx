@@ -2,7 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { UserIcon } from "@heroicons/react/24/solid";
 import { useAuth } from "@/hooks/useAuth";
+import { isGuestUser } from "@/lib/guest/session";
 
 export function Header({ center }: { center?: React.ReactNode }) {
   const { user } = useAuth();
@@ -86,12 +88,16 @@ export function Header({ center }: { center?: React.ReactNode }) {
   const avatar = user ? (
     <Link
       href="/account"
-      className="flex h-8 w-8 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"
-      style={getBorderStyle()}
-      title="My account"
+      className="flex h-9 w-9 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"
+      style={isGuestUser(user.id) ? undefined : getBorderStyle()}
+      title={isGuestUser(user.id) ? "Compte invité" : "My account"}
     >
-      <div className={getInnerClassName()}>
-        {avatarUrl && (provider === "google" || provider === "facebook") ? (
+      <div className={isGuestUser(user.id) ? "h-full w-full" : getInnerClassName()}>
+        {isGuestUser(user.id) ? (
+          <div className="flex h-full w-full items-center justify-center rounded-full bg-[#6D4AFF] ring-2 ring-white dark:ring-[#C4B5FD]">
+            <UserIcon className="h-5 w-5 text-white" />
+          </div>
+        ) : avatarUrl && (provider === "google" || provider === "facebook") ? (
           <img
             src={avatarUrl}
             alt={user.email || "User"}

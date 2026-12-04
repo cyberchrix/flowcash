@@ -7,6 +7,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/lib/supabase";
+import { GUEST_USER_ID, leaveGuest } from "@/lib/guest/session";
 import { ArrowRightOnRectangleIcon, TrashIcon } from "@heroicons/react/24/outline";
 
 // Force dynamic rendering
@@ -33,14 +34,13 @@ export default function AccountPage() {
   }, [user, authLoading, router]);
 
   const handleLogout = async () => {
+    leaveGuest();
     try {
       await supabase.auth.signOut();
-      router.push("/auth");
-      router.refresh();
     } catch (err) {
       console.error("Error logging out:", err);
-      setError("Erreur lors de la déconnexion");
     }
+    window.location.assign("/auth");
   };
 
   const handleDeleteAccount = async () => {
@@ -126,6 +126,11 @@ export default function AccountPage() {
               </div>
             </div>
 
+            {user.id === GUEST_USER_ID ? (
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                Compte invité. Les opérations, dépenses et soldes sont fictifs et restent sur cet appareil.
+              </p>
+            ) : (
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">
                 Identifiant
@@ -134,6 +139,7 @@ export default function AccountPage() {
                 {user.id}
               </div>
             </div>
+            )}
           </div>
         </div>
 
@@ -148,7 +154,9 @@ export default function AccountPage() {
             Déconnexion
           </h2>
           <p className="text-sm text-gray-600 mb-4">
-            Déconnectez-vous de votre compte. Vous pourrez vous reconnecter à tout moment.
+            {user.id === GUEST_USER_ID
+              ? "Quitter le compte invité. Vos données fictives restent sur cet appareil."
+              : "Déconnectez-vous de votre compte. Vous pourrez vous reconnecter à tout moment."}
           </p>
 
           <button
@@ -160,7 +168,7 @@ export default function AccountPage() {
           </button>
         </div>
 
-        {/* Section Suppression de compte */}
+        {user.id !== GUEST_USER_ID && (
         <div
           className="rounded-[28px] bg-white border border-red-200 px-6 py-5"
           style={{
@@ -237,6 +245,7 @@ export default function AccountPage() {
             </div>
           )}
         </div>
+        )}
       </main>
 
       <BottomNav />

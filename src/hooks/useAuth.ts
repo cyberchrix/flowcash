@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { guestUser, isGuestSession } from "@/lib/guest/session";
 
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
@@ -10,6 +11,14 @@ export function useAuth() {
 
   useEffect(() => {
     let mounted = true;
+
+    if (isGuestSession()) {
+      setUser(guestUser());
+      setLoading(false);
+      return () => {
+        mounted = false;
+      };
+    }
     
     // Get initial session first (fastest method)
     supabase.auth.getSession().then(({ data: { session }, error }) => {

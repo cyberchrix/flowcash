@@ -1,5 +1,7 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
+import { isGuestUser } from "@/lib/guest/session";
+import { guestClearTransactions, guestTransactions, guestUpdateTransactionCategory } from "@/lib/guest/data";
 import { createCategory, findCategoryByName, getCategories } from "./categories";
 import { matchingUserRule } from "@/lib/transactions/categorize";
 import { DEFAULT_KEYWORDS } from "@/lib/transactions/defaultKeywords";
@@ -133,6 +135,7 @@ async function rememberKeyword(
 }
 
 export async function getCategorizationRules(userId: string) {
+  if (isGuestUser(userId)) return [];
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("categorization_rules")
@@ -160,7 +163,7 @@ export async function getCategorizationRules(userId: string) {
 
 export async function countFingerprints(userId: string, fingerprints: string[]) {
   const counts = new Map<string, number>();
-  if (fingerprints.length === 0) return counts;
+  if (fingerprints.length === 0 || isGuestUser(userId)) return counts;
 
   ensureSupabaseConfigured();
   const unique = [...new Set(fingerprints)];
@@ -217,6 +220,9 @@ export async function saveBankImport(
   filename: string,
   rows: SavedTransactionInput[]
 ) {
+  if (isGuestUser(userId)) {
+    throw new Error("L'import bancaire n'est pas disponible sur le compte invité.");
+  }
   ensureSupabaseConfigured();
   const imported = rows.filter((row) => !row.duplicate);
   let duplicateCount = rows.length - imported.length;
@@ -316,6 +322,7 @@ export async function saveBankImport(
 }
 
 export async function clearAllTransactions(userId: string) {
+  if (isGuestUser(userId)) return guestClearTransactions();
   ensureSupabaseConfigured();
   let removed = 0;
 
@@ -596,6 +603,7 @@ export function invalidateTransactionSync(userId?: string) {
 }
 
 export async function ensureTransactionSync(userId: string): Promise<number> {
+  if (isGuestUser(userId)) return 0;
   const current = transactionSync.get(userId);
   if (current?.pending) return current.pending;
   if (current && Date.now() - current.at < SYNC_TTL_MS) {
@@ -619,6 +627,7 @@ export async function ensureTransactionSync(userId: string): Promise<number> {
 }
 
 export async function countUncategorizedTransactions(userId: string) {
+  if (isGuestUser(userId)) return guestTransactions({ uncategorized: true }).length;
   ensureSupabaseConfigured();
   const { count, error } = await supabase
     .from("transactions")
@@ -633,6 +642,7 @@ export async function getTransactions(
   userId: string,
   filters: { month?: string; categoryId?: string; start?: string; end?: string; uncategorized?: boolean }
 ) {
+  if (isGuestUser(userId)) return guestTransactions(filters);
   ensureSupabaseConfigured();
   const pageSize = 1000;
   const rows: TransactionListItem[] = [];
@@ -682,6 +692,10 @@ export async function updateTransactionCategory(
   categoryId: string | null,
   keyword?: string | null,
 ) {
+  if (isGuestUser(userId)) {
+    guestUpdateTransactionCategory(transactionId, categoryId);
+    return { pattern: null, updated: 1 };
+  }
   await assertCategoryOwner(userId, categoryId);
   ensureSupabaseConfigured();
   const { error } = await supabase
@@ -746,6 +760,7 @@ export async function saveKeywordRule(
   categoryName: string,
   amountCents: number | null = null
 ) {
+  if (isGuestUser(userId)) return normalizeMerchant(keyword);
   const pattern = normalizeMerchant(keyword);
   if (pattern.length < 3) {
     throw new Error("Use a keyword of at least 3 letters.");
@@ -762,6 +777,7 @@ export async function saveKeywordRule(
 }
 
 export async function deleteKeywordRule(userId: string, pattern: string, amountCents: number | null = null) {
+  if (isGuestUser(userId)) return;
   ensureSupabaseConfigured();
   let query = supabase
     .from("categorization_rules")

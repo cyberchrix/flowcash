@@ -1,5 +1,7 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
+import { isGuestUser } from "@/lib/guest/session";
+import { guestSaveSnapshot, guestSnapshots } from "@/lib/guest/data";
 
 type Snapshot = Database["public"]["Tables"]["monthly_snapshots"]["Row"];
 
@@ -11,6 +13,7 @@ function currentMonthKey(): string {
 }
 
 export async function getSnapshots(userId: string): Promise<Snapshot[]> {
+  if (isGuestUser(userId)) return guestSnapshots();
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("monthly_snapshots")
@@ -33,6 +36,10 @@ export async function upsertCurrentMonthSnapshot(
   values: { netIncome: number; totalExpenses: number; available: number }
 ): Promise<void> {
   if (!userId) return;
+  if (isGuestUser(userId)) {
+    guestSaveSnapshot(values);
+    return;
+  }
 
   try {
     ensureSupabaseConfigured();

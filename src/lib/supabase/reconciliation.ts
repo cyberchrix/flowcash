@@ -1,5 +1,6 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { LinkDraft, PlannedExpense, plannedOccurrence } from "@/lib/finance/reconcile";
+import { isGuestUser } from "@/lib/guest/session";
 
 export async function saveConfirmedLinks(
   userId: string,
@@ -7,6 +8,7 @@ export async function saveConfirmedLinks(
   expenses: PlannedExpense[],
   links: LinkDraft[]
 ) {
+  if (isGuestUser(userId)) return;
   ensureSupabaseConfigured();
   for (const expense of expenses) {
     const occurrence = plannedOccurrence(expense, month);

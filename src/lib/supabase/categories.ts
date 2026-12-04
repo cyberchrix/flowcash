@@ -1,5 +1,7 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
+import { isGuestSession, isGuestUser } from "@/lib/guest/session";
+import { guestCategories, guestCreateCategory, guestDeleteCategory, guestUpdateCategory } from "@/lib/guest/data";
 import { categoryEnglishName } from "@/lib/transactions/categoryNames";
 
 type Category = Database["public"]["Tables"]["categories"]["Row"];
@@ -31,6 +33,7 @@ export function findCategoryByName<T extends { name: string; name_en?: string | 
 }
 
 export async function getCategories(userId: string) {
+  if (isGuestUser(userId)) return guestCategories();
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("categories")
@@ -65,6 +68,7 @@ async function ensureCategoryTranslations(categories: Category[]) {
 }
 
 export async function createCategory(category: CategoryInsert) {
+  if (isGuestUser(category.user_id)) return guestCreateCategory(category);
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("categories")
@@ -80,6 +84,7 @@ export async function createCategory(category: CategoryInsert) {
 }
 
 export async function updateCategory(categoryId: string, updates: CategoryUpdate) {
+  if (isGuestSession()) return guestUpdateCategory(categoryId, updates);
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("categories")
@@ -96,6 +101,10 @@ export async function updateCategory(categoryId: string, updates: CategoryUpdate
 }
 
 export async function deleteCategory(categoryId: string) {
+  if (isGuestSession()) {
+    guestDeleteCategory(categoryId);
+    return;
+  }
   ensureSupabaseConfigured();
   const { error } = await supabase
     .from("categories")

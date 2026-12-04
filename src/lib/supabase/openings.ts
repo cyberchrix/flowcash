@@ -1,4 +1,6 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
+import { isGuestUser } from "@/lib/guest/session";
+import { guestDeleteOpening, guestOpenings, guestSaveOpening } from "@/lib/guest/data";
 
 export type MonthOpening = { month: string; amountCents: number };
 
@@ -7,6 +9,7 @@ function missingTable(message: string) {
 }
 
 export async function getMonthOpenings(userId: string): Promise<MonthOpening[]> {
+  if (isGuestUser(userId)) return guestOpenings();
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("month_opening_balances")
@@ -23,6 +26,10 @@ export async function getMonthOpenings(userId: string): Promise<MonthOpening[]> 
 }
 
 export async function saveMonthOpening(userId: string, month: string, amountCents: number) {
+  if (isGuestUser(userId)) {
+    guestSaveOpening(month, amountCents);
+    return;
+  }
   ensureSupabaseConfigured();
   const { error } = await supabase.from("month_opening_balances").upsert(
     { user_id: userId, month: `${month}-01`, amount_cents: amountCents },
@@ -37,6 +44,10 @@ export async function saveMonthOpening(userId: string, month: string, amountCent
 }
 
 export async function deleteMonthOpening(userId: string, month: string) {
+  if (isGuestUser(userId)) {
+    guestDeleteOpening(month);
+    return;
+  }
   ensureSupabaseConfigured();
   const { error } = await supabase
     .from("month_opening_balances")

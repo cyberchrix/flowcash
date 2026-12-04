@@ -1,11 +1,14 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
+import { isGuestUser } from "@/lib/guest/session";
+import { guestSettings, guestUpdateSettings } from "@/lib/guest/data";
 
 type UserSettings = Database["public"]["Tables"]["user_settings"]["Row"];
 type UserSettingsInsert = Database["public"]["Tables"]["user_settings"]["Insert"];
 type UserSettingsUpdate = Database["public"]["Tables"]["user_settings"]["Update"];
 
 export async function getUserSettings(userId: string) {
+  if (isGuestUser(userId)) return guestSettings();
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("user_settings")
@@ -47,6 +50,10 @@ export async function createUserSettings(settings: UserSettingsInsert) {
 export async function saveMonthStart(userId: string, monthStart: "salary" | "calendar") {
   ensureSupabaseConfigured();
   if (typeof window !== "undefined") window.localStorage.setItem("availo.month-start", monthStart);
+  if (isGuestUser(userId)) {
+    guestUpdateSettings({ month_start: monthStart });
+    return;
+  }
   const { error } = await supabase.from("user_settings").update({ month_start: monthStart }).eq("user_id", userId);
   if (error && !/month_start|schema cache|column/i.test(error.message)) {
     throw new Error(`Error saving month start: ${error.message}`);
@@ -72,6 +79,7 @@ export async function updateUserSettings(
   userId: string,
   settings: UserSettingsUpdate
 ) {
+  if (isGuestUser(userId)) return guestUpdateSettings(settings);
   ensureSupabaseConfigured();
   const { data, error } = await supabase
     .from("user_settings")
