@@ -15,6 +15,7 @@ import { upsertCurrentMonthSnapshot } from "@/lib/supabase/snapshots";
 import { Category } from "@/types";
 import { Database } from "@/types/database";
 import { useToast } from "@/contexts/ToastContext";
+import { maskAmount } from "@/lib/discreet";
 
 type Expense = Database["public"]["Tables"]["expenses"]["Row"];
 
@@ -125,7 +126,7 @@ export function ExpenseOverview() {
       const calculatedNetIncome = taxWithholdingRate ? newSalary * (1 - taxWithholdingRate / 100) : newSalary;
       setNetIncome(calculatedNetIncome);
 
-      showSuccess(`Net income updated to ${calculatedNetIncome.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
+      showSuccess(`Net income updated to ${maskAmount(`${calculatedNetIncome.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`)}`);
     } catch (err) {
       console.error("Error updating salary:", err);
       showError(err instanceof Error ? err.message : "Error updating net income");

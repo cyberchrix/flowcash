@@ -2,7 +2,7 @@ import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
 import { isGuestUser } from "@/lib/guest/session";
 import { guestSettings, guestUpdateSettings } from "@/lib/guest/data";
-import { hiddenWidgetsJson, HomeWidget, visibleWidgets } from "@/lib/finance/homeWidgets";
+import { HomeLayout, HomeWidget, homeLayout, homeLayoutJson, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 
 type UserSettings = Database["public"]["Tables"]["user_settings"]["Row"];
 type UserSettingsInsert = Database["public"]["Tables"]["user_settings"]["Insert"];
@@ -93,33 +93,37 @@ export async function loadCategoryView(userId: string): Promise<CategoryView> {
 
 const HOME_WIDGETS_KEY = "availo.home-widgets";
 
-export function storedHomeWidgets(): Set<HomeWidget> {
-  if (typeof window === "undefined") return visibleWidgets(null);
-  return visibleWidgets(window.localStorage.getItem(HOME_WIDGETS_KEY));
+export function storedHomeLayout(): HomeLayout {
+  if (typeof window === "undefined") return homeLayout(null);
+  return homeLayout(window.localStorage.getItem(HOME_WIDGETS_KEY));
 }
 
-export async function saveHomeWidgets(userId: string, visible: Set<HomeWidget>) {
-  const hidden = hiddenWidgetsJson(visible);
-  if (typeof window !== "undefined") window.localStorage.setItem(HOME_WIDGETS_KEY, hidden);
+export function storedHomeWidgets(): HomeWidget[] {
+  return visibleHomeWidgets(storedHomeLayout());
+}
+
+export async function saveHomeWidgets(userId: string, layout: HomeLayout) {
+  const saved = homeLayoutJson(layout);
+  if (typeof window !== "undefined") window.localStorage.setItem(HOME_WIDGETS_KEY, saved);
   if (isGuestUser(userId)) {
-    guestUpdateSettings({ home_widgets: hidden });
+    guestUpdateSettings({ home_widgets: saved });
     return;
   }
   ensureSupabaseConfigured();
-  const { error } = await supabase.from("user_settings").update({ home_widgets: hidden }).eq("user_id", userId);
+  const { error } = await supabase.from("user_settings").update({ home_widgets: saved }).eq("user_id", userId);
   if (error && !/home_widgets|schema cache|column/i.test(error.message)) {
     throw new Error(`Error saving home widgets: ${error.message}`);
   }
 }
 
-export async function loadHomeWidgets(userId: string): Promise<Set<HomeWidget>> {
+export async function loadHomeWidgets(userId: string): Promise<HomeLayout> {
   const settings = await getUserSettings(userId);
   const saved = (settings as { home_widgets?: string | null } | null)?.home_widgets;
   if (typeof saved === "string") {
     if (typeof window !== "undefined") window.localStorage.setItem(HOME_WIDGETS_KEY, saved);
-    return visibleWidgets(saved);
+    return homeLayout(saved);
   }
-  return storedHomeWidgets();
+  return homeLayout(typeof window === "undefined" ? null : window.localStorage.getItem(HOME_WIDGETS_KEY));
 }
 
 export function storedMonthStart(): "salary" | "calendar" {

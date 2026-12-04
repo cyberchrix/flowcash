@@ -10,6 +10,8 @@ import { getSnapshots } from "@/lib/supabase/snapshots";
 import { getUserSettings } from "@/lib/supabase/settings";
 import { ArrowUpIcon, ArrowDownIcon } from "@heroicons/react/24/outline";
 import { Database } from "@/types/database";
+import { useDiscreet } from "@/hooks/useDiscreet";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 
 // Force dynamic rendering
 export const dynamic = "force-dynamic";
@@ -23,6 +25,7 @@ export default function HistoryPage() {
   const [currency, setCurrency] = useState("EUR");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  useDiscreet();
 
   useEffect(() => {
     const load = async () => {
@@ -54,13 +57,15 @@ export default function HistoryPage() {
     }
   }, [user, authLoading, router]);
 
-  const formatCurrency = (value: number) =>
-    new Intl.NumberFormat("en-US", {
+  const formatCurrency = (value: number) => {
+    if (discreetAmounts()) return HIDDEN_AMOUNT;
+    return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
     }).format(value);
+  };
 
   const formatMonth = (month: string) => {
     const [year, m] = month.split("-").map(Number);

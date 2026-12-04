@@ -9,6 +9,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { getDayOfMonth, ordinal } from "@/lib/date";
 import { Database } from "@/types/database";
+import { useDiscreet } from "@/hooks/useDiscreet";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 
 // Force dynamic rendering
 export const dynamic = "force-dynamic";
@@ -23,6 +25,7 @@ export default function CalendarPage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  useDiscreet();
 
   useEffect(() => {
     const loadExpenses = async () => {
@@ -50,13 +53,15 @@ export default function CalendarPage() {
     }
   }, [user, authLoading, router]);
 
-  const formatCurrency = (amount: number, currency: string) =>
-    new Intl.NumberFormat("en-US", {
+  const formatCurrency = (amount: number, currency: string) => {
+    if (discreetAmounts()) return HIDDEN_AMOUNT;
+    return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(amount);
+  };
 
   if (authLoading || loading) {
     return <LoadingScreen />;

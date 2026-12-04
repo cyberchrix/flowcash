@@ -21,6 +21,8 @@ import { expenseCategoryChoices } from "@/lib/transactions/bankCategories";
 import { categoryDisplayName, isVariableSpendCategory } from "@/lib/transactions/categoryNames";
 import { isIncomeCategory } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
+import { useDiscreet } from "@/hooks/useDiscreet";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic';
@@ -39,6 +41,7 @@ export default function ExpensesPage() {
   const { showSuccess, showError } = useToast();
   const { openAddExpenseModal } = useModal();
   const { t } = useLocale();
+  useDiscreet();
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -309,6 +312,7 @@ export default function ExpensesPage() {
   };
 
   const formatCurrency = (amount: number, currency: string) => {
+    if (discreetAmounts()) return HIDDEN_AMOUNT;
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: currency,
@@ -563,7 +567,7 @@ export default function ExpensesPage() {
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                              <span className="money text-xs font-medium text-gray-700 dark:text-gray-300">
                                 {formatCurrency(totalAmount, currency)}
                               </span>
                               {isExpanded ? (
@@ -736,7 +740,7 @@ export default function ExpensesPage() {
               </>
             ) : (
               <>
-                <span className={`text-base font-semibold ${isActive ? "text-flow-primary" : "text-gray-400 dark:text-gray-500"}`}>
+                <span className={`money text-base font-semibold ${isActive ? "text-flow-primary" : "text-gray-400 dark:text-gray-500"}`}>
                   {formatCurrency(
                     Number(expense.amount),
                     expense.currency

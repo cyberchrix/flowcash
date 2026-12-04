@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { getDayOfMonth, ordinal } from "@/lib/date";
 import { Database } from "@/types/database";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 
 type Expense = Database["public"]["Tables"]["expenses"]["Row"];
 
@@ -36,7 +37,7 @@ export function ExpensesHistogram({
   const hasData = totals.some((t) => t > 0);
 
   const formatAmount = (value: number) =>
-    new Intl.NumberFormat("en-US", {
+    discreetAmounts() ? HIDDEN_AMOUNT : new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
       notation: "compact",
@@ -44,7 +45,7 @@ export function ExpensesHistogram({
     }).format(value);
 
   const formatFull = (value: number) =>
-    new Intl.NumberFormat("en-US", {
+    discreetAmounts() ? HIDDEN_AMOUNT : new Intl.NumberFormat("en-US", {
       style: "currency",
       currency,
       minimumFractionDigits: 2,

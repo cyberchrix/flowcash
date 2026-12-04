@@ -1,3 +1,5 @@
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
+
 export type Locale = "en" | "fr";
 
 export const messages = {
@@ -36,11 +38,15 @@ export const messages = {
     categoryViewRings: "Rings",
     categoryViewHint: "How the top categories appear on the home screen.",
     homeWidgets: "Home tiles",
-    homeWidgetsHint: "Choose which tiles appear on the home screen for this account.",
+    homeWidgetsHint: "Drag a tile to change its order. The switch shows or hides it.",
+    dragTile: "Drag to reorder",
+    hideAmounts: "Hide amounts",
+    showAmounts: "Show amounts",
     noWidgets: "No tiles on the home screen. You can turn them back on in Parameters.",
     sinceDate: "Since {date}",
     viewAllCategories: "View all categories",
     viewTransactions: "View {count} transactions",
+    latestOperations: "Latest transactions",
     viewTransaction: "View 1 transaction",
     noTransactions: "No transactions this month",
     upcoming: "Upcoming payments",
@@ -161,11 +167,15 @@ export const messages = {
     categoryViewRings: "Anneaux",
     categoryViewHint: "Affichage des principales dépenses sur l'accueil.",
     homeWidgets: "Tuiles de l'accueil",
-    homeWidgetsHint: "Choisissez les tuiles affichées sur l'accueil pour ce compte.",
+    homeWidgetsHint: "Glissez une tuile pour changer son ordre. L'interrupteur l'affiche ou la masque.",
+    dragTile: "Glisser pour changer l'ordre",
+    hideAmounts: "Masquer les montants",
+    showAmounts: "Afficher les montants",
     noWidgets: "Aucune tuile sur l'accueil. Vous pouvez les réafficher dans Paramètres.",
     sinceDate: "Depuis le {date}",
     viewAllCategories: "Toutes les catégories",
     viewTransactions: "Voir les {count} opérations",
+    latestOperations: "Dernières opérations",
     viewTransaction: "Voir l'opération",
     noTransactions: "Aucune opération ce mois-ci",
     upcoming: "Échéances à venir",
@@ -265,6 +275,7 @@ export function translate(locale: Locale, key: MessageKey, values?: Record<strin
 }
 
 export function formatMoney(cents: number, locale: Locale) {
+  if (discreetAmounts()) return HIDDEN_AMOUNT;
   return new Intl.NumberFormat(locale === "fr" ? "fr-FR" : "en-US", {
     style: "currency",
     currency: "EUR",

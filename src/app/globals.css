@@ -418,3 +418,10 @@ body {
   border: 2px solid white !important;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3) !important;
 }
+
+html[data-discreet="1"] .tabular-nums,
+html[data-discreet="1"] .money {
+  filter: blur(6px);
+  user-select: none;
+  -webkit-user-select: none;
+}

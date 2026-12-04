@@ -10,6 +10,8 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { useLocale } from "@/contexts/LocaleContext";
 import { formatMoney, formatMonthLabel, formatTransactionDate, Locale } from "@/lib/i18n/messages";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
+import { useDiscreet } from "@/hooks/useDiscreet";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { getCategories } from "@/lib/supabase/categories";
@@ -96,6 +98,7 @@ function inFundedMonth(
 }
 
 function signedMoney(cents: number, locale: Locale) {
+  if (discreetAmounts()) return HIDDEN_AMOUNT;
   const text = formatMoney(Math.abs(cents), locale);
   if (cents > 0) return `+${text}`;
   if (cents < 0) return `−${text}`;
@@ -109,6 +112,7 @@ function fold(value: string) {
 export function TransactionsView() {
   const { user, loading: authLoading } = useAuth();
   const { locale, t } = useLocale();
+  useDiscreet();
   const { showSuccess, showError } = useToast();
   const router = useRouter();
   const [categories, setCategories] = useState<CategoryOption[]>([]);
@@ -729,7 +733,7 @@ export function TransactionsView() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                      <p className="money text-sm font-semibold text-gray-900 dark:text-white">
                         {signedMoney(row.amountCents, locale)}
                       </p>
                       <p className="text-[10px] uppercase text-gray-400">{KIND_LABEL[row.kind]}</p>

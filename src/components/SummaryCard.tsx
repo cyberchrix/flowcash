@@ -8,6 +8,7 @@ import {
   CalculatorIcon,
   ArrowTrendingUpIcon,
 } from "@heroicons/react/24/outline";
+import { maskAmount, discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 
 interface SummaryCardProps {
   salaryNet: number;
@@ -415,6 +416,10 @@ export function SummaryCard({
                 : "rgba(239, 68, 68, 0.8)", // rouge doux transparent
             }}
           >
+            {discreetAmounts() ? (
+              <span className="money text-3xl" style={{ textShadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 0.5px 1px rgba(0, 0, 0, 0.6)" }}>{HIDDEN_AMOUNT}</span>
+            ) : (
+              <>
             <span 
               className="text-3xl"
               style={{ textShadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 0.5px 1px rgba(0, 0, 0, 0.6)" }}
@@ -431,6 +436,8 @@ export function SummaryCard({
               })}{" "}
               €
             </span>
+              </>
+            )}
           </div>
 
           {/* Net Income et Total Expenses en dessous */}
@@ -478,7 +485,7 @@ export function SummaryCard({
                   style={{ textShadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 0.5px 1px rgba(0, 0, 0, 0.6)" }}
                   title={onSalaryUpdate ? "Click to edit" : undefined}
                 >
-                  {Math.round(animatedSalaryNet).toLocaleString("fr-FR")} €
+                  {maskAmount(`${Math.round(animatedSalaryNet).toLocaleString("fr-FR")} €`)}
                 </div>
               )}
             </div>
@@ -491,11 +498,10 @@ export function SummaryCard({
                 className="mt-1 text-xl font-bold text-white"
                 style={{ textShadow: "0 1px 2px rgba(0, 0, 0, 0.4), 0 0.5px 1px rgba(0, 0, 0, 0.6)" }}
               >
-                {animatedTotalExpenses.toLocaleString("fr-FR", {
+                {maskAmount(`${animatedTotalExpenses.toLocaleString("fr-FR", {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
-                })}{" "}
-                €
+                })} €`)}
               </div>
             </div>
           </div>

@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Category } from "@/types";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { maskAmount } from "@/lib/discreet";
 
 interface ChargesByCategoryCardProps {
   categories: Category[];
@@ -347,11 +348,10 @@ export function ChargesByCategoryCard({
               </div>
               <div className="text-xs space-y-0.5 ml-4">
                 <div className="font-medium">
-                  {hoveredSegment.amount.toLocaleString("fr-FR", {
+                  {maskAmount(`${hoveredSegment.amount.toLocaleString("fr-FR", {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,
-                  })}{" "}
-                  {getCurrencySymbol(currency)}
+                  })} ${getCurrencySymbol(currency)}`)}
                 </div>
                 <div className="text-gray-400">
                   {hoveredSegment.percent.toFixed(1)}%
@@ -366,11 +366,10 @@ export function ChargesByCategoryCard({
           >
             <span className="text-[10px] text-gray-700 dark:text-gray-400 mb-0">TOTAL:</span>
             <span className="text-base font-black text-gray-900 dark:text-gray-100 -mt-0.5">
-              {animatedTotal.toLocaleString("fr-FR", {
+              {maskAmount(`${animatedTotal.toLocaleString("fr-FR", {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
-              })}
-              <span className="ml-0.5">{getCurrencySymbol(currency)}</span>
+              })} ${getCurrencySymbol(currency)}`)}
             </span>
           </div>
         </div>

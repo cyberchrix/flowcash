@@ -1,20 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
-import { CategoryView, getUserSettings, loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, saveMonthStart, storedHomeWidgets, updateUserSettings } from "@/lib/supabase/settings";
-import { HOME_WIDGETS, HomeWidget } from "@/lib/finance/homeWidgets";
+import { CategoryView, getUserSettings, loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, saveMonthStart, storedHomeLayout, updateUserSettings } from "@/lib/supabase/settings";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
+import { HomeLayout, HomeWidget } from "@/lib/finance/homeWidgets";
 import { MonthStart } from "@/lib/finance/salaryPeriod";
 import { getCategories, createCategory, deleteCategory, updateCategory } from "@/lib/supabase/categories";
-import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon, Bars3Icon } from "@heroicons/react/24/outline";
 import { ColorPicker } from "@/components/ColorPicker";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useToast } from "@/contexts/ToastContext";
 import { useLocale } from "@/contexts/LocaleContext";
+import { useDiscreet } from "@/hooks/useDiscreet";
 import {
   isPushSupported,
   getPushSubscription,
@@ -49,16 +51,188 @@ function categoryForest(categories: CategoryItem[]) {
   return byParent;
 }
 
+const TILE_LABEL = {
+  forecast: "forecastLeft",
+  spending: "monthSpending",
+  categories: "topCategories",
+  transactions: "latestOperations",
+  upcoming: "upcoming",
+  chart: "sixMonths",
+  merchants: "topMerchants",
+  figures: "moreFigures",
+} as const;
+
+function reorderTiles(order: HomeWidget[], from: number, to: number): HomeWidget[] {
+  if (from === to) return order;
+  const next = [...order];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
+
+type TileDrag = {
+  pointerId: number;
+  index: number;
+  over: number;
+  startY: number;
+  offsetY: number;
+  pointerY: number;
+  listTop: number;
+  rowHeight: number;
+  lifted: boolean;
+};
+
+function TileOrder({ layout, onChange }: { layout: HomeLayout; onChange: (next: HomeLayout) => void }) {
+  const { t } = useLocale();
+  const [order, setOrder] = useState(layout.order);
+  const [drag, setDrag] = useState<TileDrag | null>(null);
+  const orderRef = useRef(order);
+  const layoutRef = useRef(layout);
+  const listRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<TileDrag | null>(null);
+  orderRef.current = order;
+  layoutRef.current = layout;
+
+  const updateDrag = (next: TileDrag | null) => {
+    dragRef.current = next;
+    setDrag(next);
+  };
+
+  useEffect(() => {
+    if (!dragRef.current) setOrder(layout.order);
+  }, [layout.order]);
+
+  const finishRef = useRef(() => {});
+  finishRef.current = () => {
+    const current = dragRef.current;
+    if (!current) return;
+    updateDrag(null);
+    if (!current.lifted || current.over === current.index) return;
+    const next = reorderTiles(orderRef.current, current.index, current.over);
+    setOrder(next);
+    onChange({ order: next, hidden: layoutRef.current.hidden });
+  };
+
+  useEffect(() => {
+    if (!drag) return;
+    const end = (event: PointerEvent) => {
+      if (dragRef.current?.pointerId !== event.pointerId) return;
+      finishRef.current();
+    };
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  }, [drag?.pointerId]);
+
+  const step = (drag?.rowHeight ?? 0) + 8;
+
+  return (
+    <div ref={listRef} className="relative flex flex-col gap-2" style={drag?.lifted ? { paddingBottom: step } : undefined}>
+      {order.map((id, index) => {
+        const label = t(TILE_LABEL[id]);
+        const shown = !layout.hidden.includes(id);
+        const lifted = drag?.lifted === true && drag.index === index;
+        const natural = drag?.lifted && index > drag.index ? index - 1 : index;
+        const slotShift = drag?.lifted && !lifted && natural >= drag.over ? 1 : 0;
+        return (
+          <div
+            key={id}
+            className={`flex touch-none items-center gap-1 rounded-lg border border-gray-200 bg-white py-1 pr-2 dark:border-transparent dark:bg-white/2 ${lifted ? "z-50 cursor-grabbing shadow-xl ring-1 ring-black/10 dark:bg-[#2C303A] dark:ring-white/10" : "cursor-grab"}`}
+            style={lifted
+              ? { position: "absolute", top: drag.pointerY - drag.offsetY - drag.listTop, left: 0, right: 0, zIndex: 50, transform: "scale(1.02)" }
+              : slotShift ? { transform: `translateY(${slotShift * step}px)`, transition: "transform 160ms ease" } : undefined}
+            onPointerDown={(event) => {
+              if (event.button !== 0 || dragRef.current || !listRef.current) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              updateDrag({
+                pointerId: event.pointerId,
+                index,
+                over: index,
+                startY: event.clientY,
+                offsetY: event.clientY - rect.top,
+                pointerY: event.clientY,
+                listTop: listRef.current.getBoundingClientRect().top,
+                rowHeight: rect.height,
+                lifted: false,
+              });
+              try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* The pointer can already be gone. */ }
+            }}
+            onPointerMove={(event) => {
+              const current = dragRef.current;
+              if (!current || current.pointerId !== event.pointerId || !listRef.current) return;
+              const lifted = current.lifted || Math.abs(event.clientY - current.startY) > 4;
+              const listTop = listRef.current.getBoundingClientRect().top;
+              const rowStep = current.rowHeight + 8;
+              const center = event.clientY - current.offsetY + current.rowHeight / 2;
+              const over = Math.max(0, Math.min(orderRef.current.length - 1, Math.floor((center - listTop) / rowStep)));
+              updateDrag({ ...current, pointerY: event.clientY, listTop, lifted, over: lifted ? over : current.index });
+            }}
+            onPointerUp={(event) => {
+              if (dragRef.current?.pointerId === event.pointerId) finishRef.current();
+            }}
+            onPointerCancel={(event) => {
+              if (dragRef.current?.pointerId === event.pointerId) finishRef.current();
+            }}
+            onLostPointerCapture={(event) => {
+              if (dragRef.current?.pointerId === event.pointerId) finishRef.current();
+            }}
+            onContextMenu={(event) => event.preventDefault()}
+          >
+            <button
+              type="button"
+              aria-label={t("dragTile")}
+              aria-grabbed={lifted}
+              className="rounded-md p-2 text-gray-400 dark:text-gray-300"
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                event.preventDefault();
+                const nextIndex = index + (event.key === "ArrowUp" ? -1 : 1);
+                if (nextIndex < 0 || nextIndex >= order.length) return;
+                const next = reorderTiles(order, index, nextIndex);
+                setOrder(next);
+                onChange({ order: next, hidden: layout.hidden });
+              }}
+            >
+              <Bars3Icon className="h-5 w-5" />
+            </button>
+            <span className="min-w-0 flex-1 select-none text-sm font-medium text-gray-900 dark:text-gray-100">{label}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={shown}
+              aria-label={label}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => {
+                const hidden = shown
+                  ? [...layout.hidden, id]
+                  : layout.hidden.filter((hiddenId) => hiddenId !== id);
+                onChange({ order, hidden });
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 touch-manipulation items-center rounded-full transition-colors ${shown ? "bg-flow-primary" : "bg-gray-300 dark:bg-white/20"}`}
+            >
+              <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${shown ? "translate-x-5" : "translate-x-0.5"}`} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function ParametersPage() {
   const { user, loading: authLoading } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { showSuccess, showError } = useToast();
   const { locale, setLocale, t } = useLocale();
+  useDiscreet();
   const router = useRouter();
   const [salaryNet, setSalaryNet] = useState("");
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const [categoryView, setCategoryView] = useState<CategoryView>("bars");
-  const [widgets, setWidgets] = useState<Set<HomeWidget>>(() => storedHomeWidgets());
+  const [widgetLayout, setWidgetLayout] = useState<HomeLayout>(() => storedHomeLayout());
   const [taxWithholdingRate, setTaxWithholdingRate] = useState("");
   const [selectedCurrency, setSelectedCurrency] = useState(currencies[0]);
   const [loading, setLoading] = useState(true);
@@ -94,7 +268,7 @@ export default function ParametersPage() {
           setSalaryNet(settings.salary_net.toString());
           setMonthStart(await loadMonthStart(user.id));
           setCategoryView(await loadCategoryView(user.id));
-          setWidgets(await loadHomeWidgets(user.id));
+          setWidgetLayout(await loadHomeWidgets(user.id));
           setTaxWithholdingRate(settings.tax_withholding_rate?.toString() || "");
           const currency = currencies.find(c => c.code === settings.currency) || currencies[0];
           setSelectedCurrency(currency);
@@ -557,7 +731,7 @@ export default function ParametersPage() {
                   onChange={(e) => setSalaryNet(e.target.value)}
                   placeholder="0.00"
                   required
-                  className="flex-1 min-w-0 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
+                  className="money flex-1 min-w-0 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
                 />
                 <select
                   value={selectedCurrency.code}
@@ -598,13 +772,17 @@ export default function ParametersPage() {
                 <div className="mt-2 p-3 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">
                   <p className="text-sm text-blue-800 dark:text-blue-200">
                     <strong>Calculated Net Income:</strong>{" "}
-                    {(
-                      parseFloat(salaryNet) * (1 - parseFloat(taxWithholdingRate) / 100)
-                    ).toLocaleString("en-US", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}{" "}
-                    {selectedCurrency.symbol}
+                    {discreetAmounts() ? HIDDEN_AMOUNT : (
+                      <>
+                        {(
+                          parseFloat(salaryNet) * (1 - parseFloat(taxWithholdingRate) / 100)
+                        ).toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{" "}
+                        {selectedCurrency.symbol}
+                      </>
+                    )}
                   </p>
                 </div>
               )}
@@ -699,43 +877,14 @@ export default function ParametersPage() {
         >
           <h2 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">{t("homeWidgets")}</h2>
           <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("homeWidgetsHint")}</p>
-          <div className="space-y-2">
-            {HOME_WIDGETS.map((id) => {
-              const label = t(({
-                forecast: "forecastLeft",
-                spending: "monthSpending",
-                categories: "topCategories",
-                transactions: "transactions",
-                upcoming: "upcoming",
-                chart: "sixMonths",
-                merchants: "topMerchants",
-                figures: "moreFigures",
-              } as const)[id]);
-              const shown = widgets.has(id);
-              return (
-                <div key={id} className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-4 py-3 dark:border-transparent dark:bg-white/2">
-                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{label}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={shown}
-                    aria-label={label}
-                    onClick={() => {
-                      const next = new Set(widgets);
-                      if (shown) next.delete(id);
-                      else next.add(id);
-                      setWidgets(next);
-                      if (!user) return;
-                      void saveHomeWidgets(user.id, next).catch((error: unknown) => showError(error instanceof Error ? error.message : t("homeWidgets")));
-                    }}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${shown ? "bg-flow-primary" : "bg-gray-300 dark:bg-white/20"}`}
-                  >
-                    <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${shown ? "translate-x-5" : "translate-x-0.5"}`} />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          <TileOrder
+            layout={widgetLayout}
+            onChange={(next) => {
+              setWidgetLayout(next);
+              if (!user) return;
+              void saveHomeWidgets(user.id, next).catch((error: unknown) => showError(error instanceof Error ? error.message : t("homeWidgets")));
+            }}
+          />
         </div>
 
         {/* Section Notifications */}

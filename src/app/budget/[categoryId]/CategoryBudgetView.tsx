@@ -9,6 +9,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { formatCents, ProgressBar } from "@/components/finance/PeriodControls";
+import { useDiscreet } from "@/hooks/useDiscreet";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { getDayOfMonth } from "@/lib/date";
@@ -42,6 +43,7 @@ export function CategoryBudgetView() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  useDiscreet();
   const month = searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
   const [category, setCategory] = useState<{ id: string; name: string; nameEn: string | null; color: string } | null>(null);
   const [plannedCents, setPlannedCents] = useState(0);

@@ -6,6 +6,7 @@ import { Category } from "@/types";
 import { CalculatorIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { isIncomeCategory } from "@/lib/transactions/suggestCategory";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 
 interface SimulatedExpense {
   id: string;
@@ -46,6 +47,7 @@ export function ExpenseSimulator({
   const remaining = netIncome - totalExpenses;
 
   const formatCurrency = (amount: number) => {
+    if (discreetAmounts()) return HIDDEN_AMOUNT;
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: currency,

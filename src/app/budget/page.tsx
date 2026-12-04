@@ -10,6 +10,7 @@ import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { formatCents, PeriodControls, ProgressBar } from "@/components/finance/PeriodControls";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
+import { useDiscreet } from "@/hooks/useDiscreet";
 import { getDayOfMonth } from "@/lib/date";
 import { getCategories } from "@/lib/supabase/categories";
 import { getExpenses } from "@/lib/supabase/expenses";
@@ -18,6 +19,7 @@ import { ensureTransactionSync, getTransactions } from "@/lib/supabase/transacti
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { bankParentIds, categoryRoot, incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 import { displayMerchant, isIncomeCategory } from "@/lib/transactions/suggestCategory";
 import { MonthStart, paydayByFundedMonth, salaryFetchStart, transactionInPeriod, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { loadMonthStart } from "@/lib/supabase/settings";
@@ -58,6 +60,7 @@ export default function BudgetPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const { showSuccess, showError } = useToast();
+  useDiscreet();
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [transactions, setTransactions] = useState<SpendingTransaction[]>([]);
   const [todayRows, setTodayRows] = useState<TodayRow[]>([]);
@@ -307,8 +310,8 @@ export default function BudgetPage() {
   const incomeCents = periodTotals.income;
   const projectedLeft = projectedSalaryLeftCents(salaryLeftAmount, budgetCents, spent);
   const projectedOver = projectedLeft < 0;
-  const euros = (cents: number) => `${(Math.abs(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-  const signedEuros = (cents: number) => `${cents < 0 ? "-" : ""}${(Math.abs(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+  const euros = (cents: number) => discreetAmounts() ? HIDDEN_AMOUNT : `${(Math.abs(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+  const signedEuros = (cents: number) => discreetAmounts() ? HIDDEN_AMOUNT : `${cents < 0 ? "-" : ""}${(Math.abs(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
   const commitOpening = async (value: string) => {
     if (skipOpeningSave.current) {
       skipOpeningSave.current = false;

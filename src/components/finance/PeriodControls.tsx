@@ -5,10 +5,12 @@ import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import { PeriodUnit } from "@/lib/finance/period";
 import { useLocale } from "@/contexts/LocaleContext";
 import { formatShortMonth } from "@/lib/i18n/messages";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 
 const UNITS: PeriodUnit[] = ["day", "week", "month", "year"];
 
 export function formatCents(cents: number, currency = "EUR") {
+  if (discreetAmounts()) return HIDDEN_AMOUNT;
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
 }
 

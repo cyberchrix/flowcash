@@ -19,7 +19,7 @@ import { getCategoryBudgets } from "@/lib/supabase/budgets";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
 import { loadCategoryView, loadHomeWidgets, loadMonthStart, storedHomeWidgets } from "@/lib/supabase/settings";
-import { HomeWidget } from "@/lib/finance/homeWidgets";
+import { HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 import { ensureTransactionSync, getTransactions } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharges } from "@/lib/finance/budget";
@@ -33,6 +33,8 @@ import { bankParentIds, incomeCategoryIds } from "@/lib/transactions/bankCategor
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
+import { useDiscreet } from "@/hooks/useDiscreet";
+import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 import { formatDayMonth, formatMoney, formatMonthLabel, formatShortMonth } from "@/lib/i18n/messages";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +51,7 @@ export default function AnalyticsPage() {
   const { user, loading: authLoading } = useAuth();
   const { showError } = useToast();
   const { locale, t } = useLocale();
+  useDiscreet();
   const router = useRouter();
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
@@ -64,7 +67,7 @@ export default function AnalyticsPage() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const [categoryView, setCategoryView] = useState<"bars" | "rings">("bars");
-  const [widgets, setWidgets] = useState<Set<HomeWidget>>(() => storedHomeWidgets());
+  const [widgetOrder, setWidgetOrder] = useState<HomeWidget[]>(() => storedHomeWidgets());
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
   const wheelX = useRef(0);
   const swipeLock = useRef(0);
@@ -98,7 +101,7 @@ export default function AnalyticsPage() {
       if (!user) return;
       setMonthStart(await loadMonthStart(user.id));
       setCategoryView(await loadCategoryView(user.id));
-      setWidgets(await loadHomeWidgets(user.id));
+      setWidgetOrder(visibleHomeWidgets(await loadHomeWidgets(user.id)));
       const historyStart = ["2000-01-01", salaryFetchStart(range, unit), salaryFetchStart(previousRange, unit)].sort()[0];
       const [categoryRows, rows, budgetRows, expenseRows, openingRows] = await Promise.all([
         getCategories(user.id),
@@ -231,6 +234,7 @@ export default function AnalyticsPage() {
     .filter((slice) => slice.amount > 0)
     .sort((a, b) => b.amount - a.amount);
 
+  const latestOperations = [...transactions].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 5);
   const merchants = useMemo(() => {
     const map = new Map<string, { total: number; count: number; categoryId: string | null }>();
     for (const transaction of transactions) {
@@ -290,7 +294,7 @@ export default function AnalyticsPage() {
         />
       } />
       <main
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-16"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-16"
         onPointerDown={(event) => {
           if (balanceOpen || averageCategoryId || (event.pointerType === "mouse" && event.button !== 0)) return;
           swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
@@ -336,7 +340,7 @@ export default function AnalyticsPage() {
           setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
-        {widgets.has("forecast") && <section className={card}>
+        {widgetOrder.includes("forecast") && <section className={card} style={{ order: widgetOrder.indexOf("forecast") }}>
           <p className={cardTitle}>{t("forecastLeft")}</p>
           <p className={`mt-2 text-[34px] font-bold leading-none tracking-tight ${projectedLeft < 0 ? "text-red-400" : "text-[#34D399]"}`}>
             <Odometer key={`${monthKey}-forecast`} value={money(projectedLeft)} />
@@ -365,7 +369,7 @@ export default function AnalyticsPage() {
           </div>
         </section>}
 
-        {widgets.has("spending") && <section className={card}>
+        {widgetOrder.includes("spending") && <section className={card} style={{ order: widgetOrder.indexOf("spending") }}>
           <p className={cardTitle}>{t("monthSpending")}</p>
           <p className="mt-2 text-[34px] font-bold leading-none tracking-tight text-gray-900 dark:text-white">
             <Odometer key={`${monthKey}-spent`} value={money(totals.netSpend)} />
@@ -381,7 +385,7 @@ export default function AnalyticsPage() {
           )}
         </section>}
 
-        {widgets.has("categories") && <section className={card}>
+        {widgetOrder.includes("categories") && <section className={card} style={{ order: widgetOrder.indexOf("categories") }}>
           <div className="flex items-baseline justify-between gap-3">
             <h2 className={cardTitle}>{t("topCategories")}</h2>
             {categoryView === "rings" && <p className="shrink-0 text-xs text-gray-500">{t("sinceDate", { date: formatDayMonth(periodStart, locale) })}</p>}
@@ -458,15 +462,45 @@ export default function AnalyticsPage() {
           )}
         </section>}
 
-        {widgets.has("transactions") && <Link href={`/transactions?month=${monthKey}`} className={`flex items-center justify-between rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F] ${cardTitle}`}>
-          <span>{totals.count === 1 ? t("viewTransaction") : totals.count === 0 ? t("noTransactions") : t("viewTransactions", { count: totals.count })}</span>
-          <span aria-hidden="true">›</span>
-        </Link>}
+        {widgetOrder.includes("transactions") && <section className={card} style={{ order: widgetOrder.indexOf("transactions") }}>
+          <h2 className={cardTitle}>{t("latestOperations")}</h2>
+          <div className="mt-2">
+            {latestOperations.map((transaction, index) => {
+              const category = categories.find((item) => item.id === transaction.categoryId);
+              const categoryName = category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : t("uncategorized");
+              const iconName = category ? `${category.name} ${categoryDisplayName(category)}` : "Other";
+              return (
+                <Link
+                  key={transaction.id}
+                  href={`/transactions?month=${monthKey}`}
+                  className={`flex items-center gap-3 py-2.5 ${index > 0 ? "border-t border-gray-200 dark:border-white/10" : ""}`}
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: category?.color ?? "#6B7280" }}>
+                    <CategoryIcon name={iconName} className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">{transaction.name || transaction.merchant}</span>
+                    <span className="block truncate text-xs text-gray-500">{categoryName} · {formatDayMonth(transaction.date, locale)}</span>
+                  </span>
+                  <span className={`shrink-0 text-sm font-semibold tabular-nums ${transaction.amountCents > 0 ? "text-[#34D399]" : "text-gray-900 dark:text-white"}`}>
+                    {discreetAmounts() ? HIDDEN_AMOUNT : transaction.amountCents > 0 ? `+${money(transaction.amountCents)}` : transaction.amountCents < 0 ? `−${money(Math.abs(transaction.amountCents))}` : money(0)}
+                  </span>
+                </Link>
+              );
+            })}
+            {latestOperations.length === 0 && <p className="py-2 text-sm text-gray-500">{t("noTransactions")}</p>}
+          </div>
+          {transactions.length > latestOperations.length && (
+            <Link href={`/transactions?month=${monthKey}`} className="mt-2 block text-[15px] font-medium text-flow-primary">
+              {t("viewTransactions", { count: transactions.length })} ›
+            </Link>
+          )}
+        </section>}
 
-        {widgets.has("upcoming") && <section className={card}>
+        {widgetOrder.includes("upcoming") && <section className={card} style={{ order: widgetOrder.indexOf("upcoming") }}>
           <div className="flex items-center justify-between gap-3">
             <h2 className={cardTitle}>{t("upcoming")}</h2>
-            <p className="shrink-0 rounded-full bg-[#6D4AFF] px-3 py-1.5 text-[13px] font-semibold leading-none text-white">{money(upcomingTotal)}</p>
+            <p className="money shrink-0 rounded-full bg-[#6D4AFF] px-3 py-1.5 text-[13px] font-semibold leading-none text-white">{money(upcomingTotal)}</p>
           </div>
           <div className="mt-4 space-y-2">
             {visibleDates.map(([due, chargesOnDay]) => {
@@ -501,7 +535,7 @@ export default function AnalyticsPage() {
           )}
         </section>}
 
-        {widgets.has("chart") && <section className={card}>
+        {widgetOrder.includes("chart") && <section className={card} style={{ order: widgetOrder.indexOf("chart") }}>
           <h2 className={cardTitle}>{t("sixMonths")}</h2>
           <div className="mt-4 flex h-28 items-end gap-2">
             {months.map((monthAnchor, index) => {
@@ -520,7 +554,7 @@ export default function AnalyticsPage() {
           {unfinished && <p className="mt-1 text-[11px] text-gray-500">{t("unfinished")}</p>}
         </section>}
 
-        {widgets.has("merchants") && <section className={card}>
+        {widgetOrder.includes("merchants") && <section className={card} style={{ order: widgetOrder.indexOf("merchants") }}>
           <h2 className={cardTitle}>{t("topMerchants")}</h2>
           <div className="mt-3 space-y-3">
             {merchants.slice(0, 3).map(([name, info]) => (
@@ -537,7 +571,7 @@ export default function AnalyticsPage() {
           </div>
         </section>}
 
-        {widgets.has("figures") && <section className={card}>
+        {widgetOrder.includes("figures") && <section className={card} style={{ order: widgetOrder.indexOf("figures") }}>
           <button type="button" onClick={() => setDetailsOpen((open) => !open)} className={`flex w-full items-center justify-between ${cardTitle}`} aria-expanded={detailsOpen}>
             {t("moreFigures")}
             <span aria-hidden="true">{detailsOpen ? "⌃" : "›"}</span>
@@ -562,7 +596,7 @@ export default function AnalyticsPage() {
             </div>
           )}
         </section>}
-        {widgets.size === 0 && <p className="px-1 text-sm text-gray-500">{t("noWidgets")}</p>}
+        {widgetOrder.length === 0 && <p className="px-1 text-sm text-gray-500">{t("noWidgets")}</p>}
       </main>
       <BottomNav />
       {balanceOpen && createPortal(

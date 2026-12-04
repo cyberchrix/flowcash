@@ -1,17 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { hiddenWidgetsJson, visibleWidgets } from "./homeWidgets";
+import { HOME_WIDGETS, homeLayout, homeLayoutJson, visibleHomeWidgets } from "./homeWidgets";
 
 describe("home widgets", () => {
-  it("shows every tile when nothing is saved", () => {
-    expect(visibleWidgets(null).size).toBe(8);
-    expect(visibleWidgets("not json").size).toBe(8);
+  it("shows every tile in the default order when nothing is saved", () => {
+    expect(visibleHomeWidgets(homeLayout(null))).toEqual([...HOME_WIDGETS]);
+    expect(visibleHomeWidgets(homeLayout("not json"))).toEqual([...HOME_WIDGETS]);
   });
 
-  it("hides only the tiles stored for the account", () => {
-    const visible = visibleWidgets(JSON.stringify(["forecast", "unknown", "chart"]));
-    expect(visible.has("forecast")).toBe(false);
-    expect(visible.has("chart")).toBe(false);
-    expect(visible.has("spending")).toBe(true);
-    expect(hiddenWidgetsJson(visible)).toBe(JSON.stringify(["forecast", "chart"]));
+  it("keeps hiding the tiles stored as a plain list", () => {
+    const visible = visibleHomeWidgets(homeLayout(JSON.stringify(["forecast", "unknown", "chart"])));
+    expect(visible.includes("forecast")).toBe(false);
+    expect(visible.includes("chart")).toBe(false);
+    expect(visible[0]).toBe("spending");
+  });
+
+  it("renders the saved order and appends a tile the account has never seen", () => {
+    const saved = homeLayoutJson({
+      order: ["transactions", "forecast"],
+      hidden: ["forecast"],
+    });
+    const layout = homeLayout(saved);
+    expect(visibleHomeWidgets(layout)[0]).toBe("transactions");
+    expect(visibleHomeWidgets(layout)).not.toContain("forecast");
+    expect(layout.order).toEqual(["transactions", "forecast", ...HOME_WIDGETS.filter((id) => id !== "transactions" && id !== "forecast")]);
   });
 });

@@ -4,9 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UserIcon } from "@heroicons/react/24/solid";
+import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
+import { useDiscreet } from "@/hooks/useDiscreet";
 import { MessageKey } from "@/lib/i18n/messages";
 
 const PAGE_TITLE: Record<string, MessageKey> = {
@@ -22,6 +24,7 @@ const PAGE_TITLE: Record<string, MessageKey> = {
 export function Header({ title, center, trailing }: { title?: string; center?: React.ReactNode; trailing?: React.ReactNode }) {
   const { user } = useAuth();
   const { t } = useLocale();
+  const { discreet, toggleDiscreet } = useDiscreet();
   const pathname = usePathname();
   const pageTitle = title ?? (pathname.startsWith("/budget/") ? t("budget") : PAGE_TITLE[pathname] ? t(PAGE_TITLE[pathname]) : "");
 
@@ -154,6 +157,17 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
           {center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
         </div>
         {trailing}
+        {user ? (
+          <button
+            type="button"
+            aria-pressed={discreet}
+            aria-label={t(discreet ? "showAmounts" : "hideAmounts")}
+            onClick={toggleDiscreet}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-700 hover:bg-black/5 dark:text-gray-200 dark:hover:bg-white/10"
+          >
+            {discreet ? <EyeSlashIcon className="h-5 w-5" /> : <EyeIcon className="h-5 w-5" />}
+          </button>
+        ) : null}
         <div className="shrink-0">{avatar}</div>
       </div>
     </header>
