@@ -4,7 +4,7 @@ export type Locale = "en" | "fr";
 
 export const messages = {
   en: {
-    analytics: "Analytics",
+    analytics: "Synthèse",
     transactions: "Transactions",
     more: "More",
     expenses: "Expenses",
@@ -114,6 +114,10 @@ export const messages = {
     identifier: "Identifier",
     signOutTitle: "Sign out",
     guestSignOutHint: "Leave the guest account. The fictional data stays on this device.",
+    demoLink: "Demo link",
+    demoLinkHint: "Anyone who opens this link gets Availo with fictional data, on their own device.",
+    copyLink: "Copy",
+    linkCopied: "Copied",
     signOutHint: "Sign out of your account. You can sign back in at any time.",
     signOut: "Sign out",
     dangerZone: "Danger zone",
@@ -243,6 +247,10 @@ export const messages = {
     identifier: "Identifiant",
     signOutTitle: "Déconnexion",
     guestSignOutHint: "Quitter le compte invité. Vos données fictives restent sur cet appareil.",
+    demoLink: "Lien de démo",
+    demoLinkHint: "La personne qui ouvre ce lien arrive sur Availo avec des données fictives, sur son appareil.",
+    copyLink: "Copier",
+    linkCopied: "Copié",
     signOutHint: "Déconnectez-vous de votre compte. Vous pourrez vous reconnecter à tout moment.",
     signOut: "Se déconnecter",
     dangerZone: "Zone de danger",

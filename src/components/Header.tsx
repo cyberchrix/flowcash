@@ -148,9 +148,9 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   );
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 py-2 pt-3 backdrop-blur-md dark:bg-transparent">
-      <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4">
-        <Link href="/analytics" onClick={goHome} className="shrink-0 hover:opacity-90 transition-opacity" title={t("analytics")}>
+    <header className="fixed top-0 left-0 right-0 z-50 bg-white/80 py-2 pt-3 backdrop-blur-md dark:bg-transparent lg:left-60">
+      <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4 lg:mx-0 lg:max-w-6xl">
+        <Link href="/" onClick={goHome} className="shrink-0 hover:opacity-90 transition-opacity lg:hidden" title={t("analytics")}>
           <Image src="/availo-icon.png" alt="Availo" width={32} height={32} priority />
         </Link>
         <div className="min-w-0 flex-1">

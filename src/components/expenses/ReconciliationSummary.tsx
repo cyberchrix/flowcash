@@ -139,7 +139,7 @@ export function ReconciliationSummary({
   };
 
   return (
-    <div className="mb-4 space-y-4">
+    <div className="mb-4 space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
       {row(t("fixedExpenses"), summary.fixed)}
       {row(t("variableExpenses"), summary.variable)}
     </div>

@@ -460,7 +460,7 @@ export function TransactionsView() {
   ].flatMap((filter) => filter ? [filter] : []);
 
   return (
-    <div className="relative mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent">
+    <div className="relative mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       {menuOpen && (
         <button type="button" aria-label={t("close")} className="absolute inset-0 z-30" onClick={() => setMenuOpen(false)} />
       )}

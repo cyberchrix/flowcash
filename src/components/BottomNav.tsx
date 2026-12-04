@@ -73,14 +73,14 @@ export function BottomNav() {
   }, []);
 
   return (
-    <nav className="z-50 flex shrink-0 justify-center bg-[#F5F7FA] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 dark:bg-[#191A1F]">
+    <nav className="z-50 flex shrink-0 justify-center bg-[#F5F7FA] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 dark:bg-[#191A1F] lg:hidden">
       <div className="w-full max-w-md mx-auto px-5">
         <div className={`grid w-full grid-cols-3 items-start rounded-3xl border border-gray-200 bg-white px-2 py-4 transition-all duration-300 dark:border-transparent dark:bg-[#262A35] ${
           hasOverflow || isScrolled ? "shadow-lg" : "shadow-flowNav"
         }`}>
         <div className="flex min-w-0 justify-center">
           <NavItem
-            href="/analytics"
+            href="/"
             icon={<ChartPieIcon className="h-6 w-6" />}
             label={t("analytics")}
             active={isAnalyticsActive}

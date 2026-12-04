@@ -13,6 +13,7 @@ import Image from "next/image";
 import { motion } from "framer-motion";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { UserIcon } from "@heroicons/react/24/solid";
+import { DemoLink } from "@/components/DemoLink";
 
 export default function AuthPage() {
   const { user, loading: authLoading } = useAuth();
@@ -27,7 +28,7 @@ export default function AuthPage() {
   // Rediriger vers home si déjà connecté
   useEffect(() => {
     if (!authLoading && user) {
-      router.push("/analytics");
+      router.push("/");
     }
   }, [user, authLoading, router]);
 
@@ -93,7 +94,7 @@ export default function AuthPage() {
 
         if (error) throw error;
 
-        router.push("/analytics");
+        router.push("/");
         router.refresh();
       } else {
         const { data, error } = await supabase.auth.signUp({
@@ -109,7 +110,7 @@ export default function AuthPage() {
         // Vérifier si l'inscription a réussi
         if (data.user) {
           // Après l'inscription, on se connecte automatiquement
-          router.push("/analytics");
+          router.push("/");
           router.refresh();
         } else {
           throw new Error("L'inscription a échoué. Vérifiez vos informations.");
@@ -188,7 +189,7 @@ export default function AuthPage() {
             type="button"
             onClick={() => {
               enterGuest();
-              window.location.assign("/analytics");
+              window.location.assign("/");
             }}
             className="mb-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[#6D4AFF] px-4 py-3.5 text-sm font-semibold text-white shadow-md hover:bg-[#6D4AFF]/90"
           >
@@ -196,6 +197,14 @@ export default function AuthPage() {
             Continuer en invité
           </button>
           <p className="mb-6 text-center text-xs text-gray-500">Des données fictives, sans rien enregistrer sur votre compte.</p>
+          <div className="mb-6">
+            <DemoLink
+              title="Lien de démo"
+              hint="Envoyez ce lien : la personne arrive directement sur le compte invité."
+              copyLabel="Copier"
+              copiedLabel="Copié"
+            />
+          </div>
 
           {error && (
             <div className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">

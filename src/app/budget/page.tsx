@@ -346,7 +346,7 @@ export default function BudgetPage() {
   };
 
   return (
-    <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent">
+    <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       <Header />
       <main className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 pt-16">
         <PeriodControls

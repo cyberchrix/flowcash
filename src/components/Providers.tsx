@@ -8,6 +8,7 @@ import { ToastProvider } from "@/contexts/ToastContext";
 import { GlobalModals } from "./GlobalModals";
 import { ScrollToTop } from "./ScrollToTop";
 import { BackgroundGradient } from "./BackgroundGradient";
+import { SideNav } from "./SideNav";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -18,6 +19,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <ModalProvider>
           <ToastProvider>
             <ScrollToTop />
+            <SideNav />
             {children}
             <GlobalModals />
           </ToastProvider>

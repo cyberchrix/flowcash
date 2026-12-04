@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { GUEST_USER_ID, leaveGuest } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
 import { ArrowRightOnRectangleIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { DemoLink } from "@/components/DemoLink";
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic';
@@ -102,7 +103,7 @@ export default function AccountPage() {
   return (
     <>
       <div id="page-top-anchor" className="absolute top-0 left-0 w-1 h-1 opacity-0 pointer-events-none" aria-hidden="true" />
-      <div className="mx-auto flex h-dvh max-w-md flex-col overflow-hidden px-5 bg-flowBg dark:bg-transparent">
+      <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-flowBg px-5 dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       <Header />
 
       <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-16 pb-4">
@@ -146,6 +147,13 @@ export default function AccountPage() {
             </div>
             )}
           </div>
+        </div>
+
+        <div
+          className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
+          style={{ boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)" }}
+        >
+          <DemoLink title={t("demoLink")} hint={t("demoLinkHint")} copyLabel={t("copyLink")} copiedLabel={t("linkCopied")} />
         </div>
 
         {/* Section Déconnexion */}
