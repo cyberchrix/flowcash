@@ -5,9 +5,11 @@ import Link from "next/link";
 import { UserIcon } from "@heroicons/react/24/solid";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
+import { useLocale } from "@/contexts/LocaleContext";
 
 export function Header({ center }: { center?: React.ReactNode }) {
   const { user } = useAuth();
+  const { t } = useLocale();
 
   // Obtenir le provider d'authentification
   const getProvider = () => {
@@ -90,7 +92,7 @@ export function Header({ center }: { center?: React.ReactNode }) {
       href="/account"
       className="flex h-9 w-9 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"
       style={isGuestUser(user.id) ? undefined : getBorderStyle()}
-      title={isGuestUser(user.id) ? "Compte invité" : "My account"}
+      title={t("myAccount")}
     >
       <div className={isGuestUser(user.id) ? "h-full w-full" : getInnerClassName()}>
         {isGuestUser(user.id) ? (

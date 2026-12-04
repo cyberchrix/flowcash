@@ -8,6 +8,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/lib/supabase";
 import { GUEST_USER_ID, leaveGuest } from "@/lib/guest/session";
+import { useLocale } from "@/contexts/LocaleContext";
 import { ArrowRightOnRectangleIcon, TrashIcon } from "@heroicons/react/24/outline";
 
 // Force dynamic rendering
@@ -15,6 +16,7 @@ export const dynamic = 'force-dynamic';
 
 export default function AccountPage() {
   const { user, loading: authLoading } = useAuth();
+  const { t } = useLocale();
   const router = useRouter();
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
@@ -44,8 +46,9 @@ export default function AccountPage() {
   };
 
   const handleDeleteAccount = async () => {
-    if (deleteConfirmText !== "SUPPRIMER") {
-      setError("Veuillez taper 'SUPPRIMER' en majuscules pour confirmer");
+    const confirmWord = t("deleteConfirmWord");
+    if (deleteConfirmText !== confirmWord) {
+      setError(t("typeDeleteError", { word: confirmWord }));
       return;
     }
 
@@ -66,7 +69,7 @@ export default function AccountPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Erreur lors de la suppression du compte");
+        throw new Error(data.error || t("deleteAccountFailed"));
       }
 
       // Déconnecter l'utilisateur
@@ -80,7 +83,7 @@ export default function AccountPage() {
       setError(
         err instanceof Error
           ? err.message
-          : "Erreur lors de la suppression du compte. Veuillez réessayer."
+          : t("deleteAccountError")
       );
       setDeletingAccount(false);
     }
@@ -93,6 +96,8 @@ export default function AccountPage() {
   if (!user) {
     return null; // Redirection en cours
   }
+
+  const confirmWord = t("deleteConfirmWord");
 
   return (
     <>
@@ -109,17 +114,17 @@ export default function AccountPage() {
           }}
         >
           <h1 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">
-            Mon compte
+            {t("myAccount")}
           </h1>
           <p className="text-sm text-flowTextMuted mb-6">
-            Gérez votre compte et vos préférences
+            {t("manageAccount")}
           </p>
 
           {/* Informations utilisateur */}
           <div className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">
-                Email
+                {t("emailLabel")}
               </label>
               <div className="text-sm font-medium text-gray-900 dark:text-white">
                 {user.email}
@@ -128,12 +133,12 @@ export default function AccountPage() {
 
             {user.id === GUEST_USER_ID ? (
               <p className="text-sm text-gray-600 dark:text-gray-300">
-                Compte invité. Les opérations, dépenses et soldes sont fictifs et restent sur cet appareil.
+                {t("guestAccountNote")}
               </p>
             ) : (
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">
-                Identifiant
+                {t("identifier")}
               </label>
               <div className="text-xs font-mono text-gray-600 dark:text-gray-400 break-all">
                 {user.id}
@@ -151,12 +156,10 @@ export default function AccountPage() {
           }}
         >
           <h2 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">
-            Déconnexion
+            {t("signOutTitle")}
           </h2>
           <p className="text-sm text-gray-600 mb-4">
-            {user.id === GUEST_USER_ID
-              ? "Quitter le compte invité. Vos données fictives restent sur cet appareil."
-              : "Déconnectez-vous de votre compte. Vous pourrez vous reconnecter à tout moment."}
+            {user.id === GUEST_USER_ID ? t("guestSignOutHint") : t("signOutHint")}
           </p>
 
           <button
@@ -164,7 +167,7 @@ export default function AccountPage() {
             className="w-full flex items-center justify-center gap-2 rounded-lg border-2 border-gray-300 dark:border-gray-600 bg-white dark:bg-transparent px-4 py-3 text-sm font-medium text-gray-700 dark:text-white hover:bg-gray-50 dark:hover:bg-white/10 transition-colors"
           >
             <ArrowRightOnRectangleIcon className="h-5 w-5" />
-            Se déconnecter
+            {t("signOut")}
           </button>
         </div>
 
@@ -176,10 +179,10 @@ export default function AccountPage() {
           }}
         >
           <h2 className="text-xs font-semibold text-red-600 uppercase mb-2">
-            Zone de danger
+            {t("dangerZone")}
           </h2>
           <p className="text-sm text-gray-600 mb-4">
-            La suppression de votre compte est irréversible. Toutes vos données (dépenses, catégories, paramètres) seront définitivement supprimées.
+            {t("deleteAccountWarning")}
           </p>
 
           {error && (
@@ -194,29 +197,29 @@ export default function AccountPage() {
               className="w-full flex items-center justify-center gap-2 rounded-lg border-2 border-red-500 dark:border-red-600 bg-white dark:bg-transparent px-4 py-3 text-sm font-medium text-red-600 dark:text-white hover:bg-red-50 dark:hover:bg-white/10 transition-colors"
             >
               <TrashIcon className="h-5 w-5" />
-              Supprimer mon compte
+              {t("deleteAccount")}
             </button>
           ) : (
             <div className="space-y-4">
               <div className="rounded-lg bg-red-50 border border-red-200 p-4">
                 <p className="text-sm text-red-800 font-medium mb-2">
-                  ⚠️ Attention : Cette action est irréversible
+                  {t("deleteIrreversible")}
                 </p>
                 <ul className="text-xs text-red-700 space-y-1 list-disc list-inside mb-4">
-                  <li>Toutes vos dépenses seront supprimées</li>
-                  <li>Toutes vos catégories seront supprimées</li>
-                  <li>Vos paramètres seront supprimés</li>
-                  <li>Votre compte sera définitivement supprimé</li>
+                  <li>{t("deleteExpenses")}</li>
+                  <li>{t("deleteCategories")}</li>
+                  <li>{t("deleteSettings")}</li>
+                  <li>{t("deleteAccountFinal")}</li>
                 </ul>
                 <div>
                   <label className="block text-sm font-medium text-red-800 mb-2">
-                    Tapez <strong>SUPPRIMER</strong> pour confirmer
+                    {t("typeToConfirm", { word: confirmWord })}
                   </label>
                   <input
                     type="text"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
-                    placeholder="SUPPRIMER"
+                    placeholder={confirmWord}
                     className="w-full rounded-lg border border-red-300 px-4 py-2 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20"
                   />
                 </div>
@@ -232,14 +235,14 @@ export default function AccountPage() {
                   disabled={deletingAccount}
                   className="flex-1 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                 >
-                  Annuler
+                  {t("cancel")}
                 </button>
                 <button
                   onClick={handleDeleteAccount}
-                  disabled={deletingAccount || deleteConfirmText !== "SUPPRIMER"}
+                  disabled={deletingAccount || deleteConfirmText !== confirmWord}
                   className="flex-1 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {deletingAccount ? "Suppression..." : "Supprimer définitivement"}
+                  {deletingAccount ? t("deletingAccount") : t("deleteForever")}
                 </button>
               </div>
             </div>
