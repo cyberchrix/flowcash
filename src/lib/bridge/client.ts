@@ -3,11 +3,16 @@ const BASE = "https://api.bridgeapi.io";
 
 type BridgeError = Error & { status?: number };
 
+function readEnv(name: string) {
+  const value = process.env[name];
+  return typeof value === "string" ? value.trim().replace(/^["']|["']$/g, "") : "";
+}
+
 function credentials() {
-  const id = process.env.BRIDGE_CLIENT_ID?.trim();
-  const secret = process.env.BRIDGE_CLIENT_SECRET?.trim();
+  const id = readEnv("BRIDGE_CLIENT_ID");
+  const secret = readEnv("BRIDGE_CLIENT_SECRET");
   if (!id || !secret) {
-    throw new Error("Les identifiants Bridge manquent dans .env.local.");
+    throw new Error("Les identifiants Bridge manquent sur le serveur. Ajoute BRIDGE_CLIENT_ID et BRIDGE_CLIENT_SECRET pour Production, puis redéploie.");
   }
   return { id, secret };
 }
