@@ -208,11 +208,60 @@ body {
   }
 }
 
+@property --balance-shine {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.balance-collapsing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--balance-shine),
+    transparent 0deg,
+    transparent 255deg,
+    rgba(196, 181, 253, 0.15) 300deg,
+    #ffffff 332deg,
+    #c4b5fd 348deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: balance-shine 0.9s linear forwards;
+  pointer-events: none;
+  z-index: 3;
+}
+
+@keyframes balance-shine {
+  0% {
+    --balance-shine: 0deg;
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    --balance-shine: 360deg;
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .import-hint,
   .import-pulse,
   .assistant-replying::before,
-  .assistant-thinking {
+  .assistant-thinking,
+  .balance-collapsing::after {
     animation: none;
   }
 

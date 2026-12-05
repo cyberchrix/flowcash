@@ -347,24 +347,26 @@ export default function AnalyticsPage() {
   }, [widgetOrder]);
   useLayoutEffect(() => {
     if (onCharts || !balanceCollapsed) return;
-    const align = () => {
-      const current = mainRef.current;
-      const bar = balanceStickyRef.current;
-      if (!current || !bar) return;
-      let nextTop = Infinity;
-      for (const child of current.children) {
-        if (child === bar) continue;
-        nextTop = Math.min(nextTop, child.getBoundingClientRect().top);
+    const bar = balanceStickyRef.current;
+    const main = mainRef.current;
+    if (!bar || !main) return;
+    let lastHeight = bar.getBoundingClientRect().height;
+    let frame = 0;
+    let stable = 0;
+    const follow = () => {
+      const height = bar.getBoundingClientRect().height;
+      const delta = lastHeight - height;
+      lastHeight = height;
+      if (delta > 0.5 && main.scrollTop > 0) {
+        balancingScroll.current = true;
+        main.scrollTop = Math.max(0, main.scrollTop - delta);
+        if (main.scrollTop <= 0) keepCollapsed.current = true;
+        balancingScroll.current = false;
       }
-      const gap = nextTop - bar.getBoundingClientRect().bottom;
-      if (gap >= -1) return;
-      balancingScroll.current = true;
-      current.scrollTop += gap;
-      if (current.scrollTop <= 0) keepCollapsed.current = true;
-      balancingScroll.current = false;
+      stable = Math.abs(delta) < 0.5 ? stable + 1 : 0;
+      if (stable < 4) frame = requestAnimationFrame(follow);
     };
-    align();
-    const frame = requestAnimationFrame(align);
+    frame = requestAnimationFrame(follow);
     return () => cancelAnimationFrame(frame);
   }, [balanceCollapsed, onCharts]);
 
@@ -610,7 +612,7 @@ export default function AnalyticsPage() {
         }}
       >
         {widgetOrder.includes("balance") && !onCharts && (
-          <div ref={balanceStickyRef} className={`sticky top-0 z-20 bg-[#F5F7FA] dark:bg-[#0B0C10] lg:col-span-2 ${balanceCollapsed ? "-mb-4" : "pb-4"}`} style={{ order: -1 }}>
+          <div ref={balanceStickyRef} className={`sticky top-0 z-20 bg-[#F5F7FA] transition-[margin,padding] duration-300 ease-out motion-reduce:transition-none dark:bg-[#0B0C10] lg:col-span-2 ${balanceCollapsed ? "py-3 -mb-4" : ""}`} style={{ order: -1 }}>
             <AccountBalanceCard
               balance={forecastBalance}
               periodKind={periodKind}

@@ -7,7 +7,7 @@ import { Odometer } from "@/components/finance/Odometer";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { AccountBalance, expectedChangeCents } from "@/lib/finance/accountBalance";
 
-const shell = "rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-[22px] dark:border-[#30323B] dark:bg-[#12141A]";
+const shell = "rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-3 dark:border-[#30323B] dark:bg-[#12141A]";
 const muted = "text-[15px] leading-none text-[#6B7280] dark:text-[#A6ADBE]";
 const line = "border-[#E6E8EE] dark:border-[#353842]";
 
@@ -56,7 +56,7 @@ export function AccountBalanceCard({
   }
   const glide = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.7 };
   return (
-    <section className={`relative ${collapsed ? "border-0 bg-transparent px-4 py-3" : shell}`}>
+    <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${collapsed ? "balance-collapsing !px-4 !py-3" : ""}`}>
       <div className={collapsed ? "flex items-center justify-center gap-2" : undefined}>
         <div className={collapsed ? "contents" : "flex items-center gap-2"}>
           <motion.p layout="position" transition={glide} className={muted}>{title}</motion.p>
@@ -71,7 +71,7 @@ export function AccountBalanceCard({
             {discreet ? <EyeSlashIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}
           </button>
         </div>
-        <motion.p layout="position" transition={glide} className={`font-bold leading-none tracking-tight ${balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"} ${collapsed ? "text-[17px]" : "mt-3 text-[42px]"}`}>
+        <motion.p layout="position" transition={glide} className={`font-bold leading-none tracking-tight transition-[font-size,margin] duration-300 ease-out motion-reduce:transition-none ${balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"} ${collapsed ? "text-[17px]" : "mt-2 text-[42px]"}`}>
           <Odometer value={money(balance.currentCents)} />
         </motion.p>
         {collapsed && showForecast && (
@@ -83,16 +83,16 @@ export function AccountBalanceCard({
           </>
         )}
       </div>
-      <div className={`grid ${collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
+      <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
       <div className="min-h-0 overflow-hidden">
       {showForecast && (
         <>
-          <div className={`mt-5 border-t ${line}`} />
-          <p className={`mt-5 ${muted}`}>{forecastLabel}</p>
-          <p className={`mt-3 text-[32px] font-bold leading-none tracking-tight ${tone(balance.forecastCents)}`}>
+          <div className={`mt-3 border-t ${line}`} />
+          <p className={`mt-3 ${muted}`}>{forecastLabel}</p>
+          <p className={`mt-2 text-[32px] font-bold leading-none tracking-tight ${tone(balance.forecastCents)}`}>
             <Odometer value={money(balance.forecastCents)} />
           </p>
-          <div className="mt-4 flex items-baseline justify-between gap-4">
+          <div className="mt-2 flex items-baseline justify-between gap-4">
             <span className="text-[15px] text-[#6B7280] dark:text-[#A6ADBE]">{t("expectedChange")}</span>
             <span className={`shrink-0 text-[15px] font-medium tabular-nums ${tone(change)}`}>{money(change)}</span>
           </div>
@@ -100,11 +100,11 @@ export function AccountBalanceCard({
       )}
       {showVariableNote && (
         <>
-          <div className={`mt-5 border-t ${line}`} />
-          <p className="mt-4 text-[13px] leading-snug text-[#6B7280] dark:text-[#A6ADBE]">{t("variableRemainingNote")}</p>
+          <div className={`mt-3 border-t ${line}`} />
+          <p className="mt-2 text-[13px] leading-snug text-[#6B7280] dark:text-[#A6ADBE]">{t("variableRemainingNote")}</p>
         </>
       )}
-      <button type="button" onClick={() => setOpen((value) => !value)} className="mt-4 inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold leading-none text-[#A78BFA]" aria-expanded={open} tabIndex={collapsed ? -1 : undefined}>
+      <button type="button" onClick={() => setOpen((value) => !value)} className="mt-2 inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold leading-none text-[#A78BFA]" aria-expanded={open} tabIndex={collapsed ? -1 : undefined}>
         {open ? t("hideCalculation") : t("showCalculation")}
         <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5">
           <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
