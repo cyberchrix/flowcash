@@ -13,9 +13,9 @@ export const metadata: Metadata = {
     title: "Availo",
   },
   icons: {
-    icon: "/availo-icon.png",
+    icon: "/favicon.png",
     apple: "/icon-192.png",
-    shortcut: "/availo-icon.png",
+    shortcut: "/favicon.png",
   },
 };
 

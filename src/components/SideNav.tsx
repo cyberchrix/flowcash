@@ -24,7 +24,7 @@ export function SideNav() {
   return (
     <aside className={`fixed bottom-0 left-0 z-40 hidden w-60 flex-col border-r border-gray-200 bg-[#F5F7FA] px-4 py-5 dark:border-white/10 dark:bg-[#191A1F] lg:flex ${demo ? "top-9" : "top-0"}`}>
       <Link href="/" className="flex items-center gap-2 px-2">
-        <img src="/availo-mark.svg" alt="Availo" className="h-5 w-auto" />
+        <img src="/availo-mark.svg" alt="Availo" className="h-6 w-auto" />
         <span className="text-base font-semibold tracking-tight text-gray-900 dark:text-white">Availo</span>
       </Link>
       <nav className="mt-8 flex flex-col gap-1">
