@@ -16,7 +16,7 @@ import { MonthLedgerCard } from "@/components/finance/MonthLedgerCard";
 import { ColumnBar, CategoryRing, ShareBar } from "@/components/finance/ShareBar";
 import { SavingsChart } from "@/components/finance/SavingsChart";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
-import { PeriodControls } from "@/components/finance/PeriodControls";
+import { ChartRange } from "@/components/finance/ChartRange";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { getDayOfMonth } from "@/lib/date";
@@ -60,6 +60,17 @@ function isVariableSpendCategory(category: { name: string; nameEn?: string | nul
   return name === "Groceries" || name === "Restaurants" || name === "Tobacco" || name === "Fuel";
 }
 
+function monthKeysBetween(start: string, end: string) {
+  const keys: string[] = [];
+  let cursor = start <= end ? start : end;
+  const last = start <= end ? end : start;
+  while (cursor <= last && keys.length < 36) {
+    keys.push(cursor);
+    cursor = shiftAnchor("month", `${cursor}-01`, 1, 1).slice(0, 7);
+  }
+  return keys;
+}
+
 export default function AnalyticsPage() {
   const { user, loading: authLoading } = useAuth();
   const { showError } = useToast();
@@ -87,6 +98,10 @@ export default function AnalyticsPage() {
   const [wideWidgets, setWideWidgets] = useState<HomeWidget[]>(() => initialBoard.wide);
   const [opsTab, setOpsTab] = useState<"posted" | "upcoming">("posted");
   const [spendFilter, setSpendFilter] = useState<string | null>(null);
+  const [chartRange, setChartRange] = useState<{ start: string; end: string } | null>(null);
+  const [chartYear, setChartYear] = useState<number | null>(null);
+  const [balanceMonth, setBalanceMonth] = useState("");
+  const [balanceBaseline, setBalanceBaseline] = useState(0);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
   const wheelX = useRef(0);
   const swipeLock = useRef(0);
@@ -114,6 +129,7 @@ export default function AnalyticsPage() {
   const range = rangeFor(unit, anchor, 1);
   const previousAnchor = shiftAnchor(unit, anchor, -1, 1);
   const previousRange = rangeFor(unit, previousAnchor, 1);
+  const fetchEnd = onCharts ? "2099-12-31" : range.end;
 
   useEffect(() => {
     const load = async () => {
@@ -127,7 +143,7 @@ export default function AnalyticsPage() {
       const historyStart = ["2000-01-01", salaryFetchStart(range, unit), salaryFetchStart(previousRange, unit)].sort()[0];
       const [categoryRows, rows, budgetRows, expenseRows, openingRows] = await Promise.all([
         getCategories(user.id),
-        getTransactions(user.id, { start: historyStart, end: range.end }),
+        getTransactions(user.id, { start: historyStart, end: fetchEnd }),
         getCategoryBudgets(user.id, currency),
         getExpenses(user.id),
         getMonthOpenings(user.id),
@@ -165,7 +181,7 @@ export default function AnalyticsPage() {
         ensureTransactionSync(user.id),
       ]);
       if (model.updated + synced > 0) {
-        const fresh = await getTransactions(user.id, { start: historyStart, end: range.end });
+        const fresh = await getTransactions(user.id, { start: historyStart, end: fetchEnd });
         setHistory(fresh.map((row) => ({
           id: row.id,
           date: row.transaction_date,
@@ -179,7 +195,7 @@ export default function AnalyticsPage() {
       }
     };
     load();
-  }, [user, onCharts, range.start, range.end, previousRange.start, previousRange.end]);
+  }, [user, onCharts, range.start, fetchEnd, previousRange.start, previousRange.end]);
 
   const salaryCategoryIds = useMemo(
     () => incomeCategoryIds(categories),
@@ -372,46 +388,178 @@ export default function AnalyticsPage() {
   const ledgerMonthKeys = Array.from({ length: 7 }, (_, index) => shiftAnchor("month", anchor, index - 6, 1).slice(0, 7));
   const ledger = monthLedger({ months: ledgerMonthKeys, transactions: history, currency, monthOf });
   const monthName = (key: string) => formatShortMonth(key, locale).replace(/\.$/, "");
-  const budgetPercent = plannedTotal > 0 ? Math.round((totals.netSpend / plannedTotal) * 100) : null;
-  const topCategories = categoriesOpen ? slices : slices.slice(0, categoryView === "rings" ? 3 : 5);
-  const categoryRows = categoriesOpen ? slices : slices.slice(0, 8);
-  const upcomingDates = [...upcoming.reduce((groups, charge) => {
-    const list = groups.get(charge.due) ?? [];
-    list.push(charge);
-    groups.set(charge.due, list);
-    return groups;
-  }, new Map<string, typeof upcoming>())];
   const chartMax = Math.max(...months.map((item) => totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === item.slice(0, 7)), currency).netSpend), 1);
   const unfinished = today >= periodStart && today < periodEnd;
   const savingsMonthKeys = Array.from({ length: 7 }, (_, index) => shiftAnchor("month", anchor, index - 6, 1).slice(0, 7));
   const savings = savingsByMonth(history, currency, savingsMonthKeys, (date) => transactionMonth(date, paydays, monthStart), unfinished ? monthKey : null);
-  const openBalance = () => {
+  const openBalance = (key = monthKey, cents = beforePayday) => {
     const decimal = locale === "fr" ? "," : ".";
-    setBalanceDraft(`${beforePayday < 0 ? "-" : ""}${(Math.abs(beforePayday) / 100).toFixed(2).replace(".", decimal)}`);
+    setBalanceMonth(key);
+    setBalanceBaseline(cents);
+    setBalanceDraft(`${cents < 0 ? "-" : ""}${(Math.abs(cents) / 100).toFixed(2).replace(".", decimal)}`);
     setBalanceOpen(true);
   };
   const card = "rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]";
   const cardTitle = "text-[17px] font-semibold leading-snug tracking-tight text-gray-900 dark:text-white";
 
+  function periodBounds(key: string) {
+    const periodRange = rangeFor("month", `${key}-01`, 1);
+    const paydayDate = paydays.get(key) ?? periodRange.start;
+    const followingPayday = [...paydays.values()].filter((date) => date > paydayDate).sort()[0];
+    return {
+      start: monthStart === "calendar" ? periodRange.start : paydayDate,
+      end: monthStart === "calendar" ? periodRange.end : followingPayday ? shiftDate(followingPayday, -1) : periodRange.end,
+    };
+  }
+
+  function buildRange(startKey: string, endKey: string) {
+    const keys = monthKeysBetween(startKey, endKey);
+    const first = keys[0];
+    const last = keys[keys.length - 1];
+    const window = { start: periodBounds(first).start, end: periodBounds(last).end };
+    const periodTransactions = history.filter((row) => keys.includes(monthOf(row.date)));
+    const periodTotals = totalsFor(periodTransactions, currency);
+    const previousKeys = monthKeysBetween(
+      shiftAnchor("month", `${first}-01`, -(keys.length), 1).slice(0, 7),
+      shiftAnchor("month", `${first}-01`, -1, 1).slice(0, 7),
+    );
+    const periodPreviousTotals = totalsFor(history.filter((row) => previousKeys.includes(monthOf(row.date))), currency);
+    const kind = today < window.start ? "future" as const : today > window.end ? "past" as const : "current" as const;
+    const periodSlices = [...spendByCategory(periodTransactions, currency).entries()]
+      .map(([categoryId, amount]) => ({
+        category: categories.find((category) => category.id === categoryId) ?? { id: "none", name: "Uncategorized", color: "#A1A1A1" },
+        amount,
+      }))
+      .filter((slice) => slice.amount > 0)
+      .sort((left, right) => right.amount - left.amount);
+    const periodUpcoming = upcomingFixedCharges(
+      charges,
+      window,
+      today,
+      periodTransactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
+    );
+    const periodUpcomingTotal = periodUpcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
+    const opening = openingBalanceCents(first, flows, openingMap);
+    const periodBalance = accountBalance({
+      openingCents: opening,
+      incomeCents: periodTotals.income,
+      spentCents: periodTotals.netSpend,
+      upcomingCents: periodUpcomingTotal,
+    });
+    const parents = bankParentIds(categories, periodTransactions.map((transaction) => transaction.categoryId).filter((id): id is string => Boolean(id)));
+    const allowanceRange = { start: rangeFor("month", `${first}-01`, 1).start, end: rangeFor("month", `${last}-01`, 1).end };
+    const periodAllowance = proratedAllowance(
+      budgets
+        .filter((budget) => parents.has(budget.category_id))
+        .map((budget) => ({
+          month: budget.effective_month,
+          amountCents: Number(budget.amount_cents),
+          active: budget.active,
+          forecast: budget.forecast,
+        })),
+      allowanceRange,
+    );
+    const periodPlanned = fixedPlannedCents(charges, window);
+    const focusKey = keys.includes(monthKey) ? monthKey : last;
+    const focus = periodBounds(focusKey);
+    const variableIds = new Set<string>();
+    for (const category of categories) {
+      if (isVariableSpendCategory(category)) variableIds.add(category.id);
+    }
+    for (const charge of charges) {
+      if (charge.active && charge.type === "variable" && charge.categoryId) variableIds.add(charge.categoryId);
+    }
+    const spentByPeriod = new Map<string, Record<string, number>>();
+    for (const row of history) {
+      if (row.currency !== currency || row.kind !== "expense" || row.amountCents >= 0 || !row.categoryId || !variableIds.has(row.categoryId)) continue;
+      const period = monthOf(row.date);
+      const bucket = spentByPeriod.get(period) ?? {};
+      bucket[row.categoryId] = (bucket[row.categoryId] ?? 0) + -row.amountCents;
+      spentByPeriod.set(period, bucket);
+    }
+    const elapsedDays = today < focus.start ? 0 : inclusiveDays(focus.start, today > focus.end ? focus.end : today);
+    const variable = variableForecast({
+      periods: [...spentByPeriod.entries()].map(([periodKey, spent]) => ({ key: periodKey, spent })),
+      currentKey: focusKey,
+      categoryIds: [...variableIds],
+      elapsedDays,
+      periodDays: Math.max(inclusiveDays(focus.start, focus.end), 1),
+    });
+    const reserveVariable = kind === "current" && keys.includes(monthKey);
+    const periodForecast = {
+      ...periodBalance,
+      forecastCents: periodBalance.forecastCents - (reserveVariable ? variable.remainingCents : 0),
+    };
+    const periodAlertResult = keys.includes(monthKey) ? periodAlert({
+      currentCents: balance.currentCents,
+      spentCents: totals.netSpend,
+      upcoming: upcoming.map((charge) => ({ due: charge.due, amountCents: charge.amountCents })),
+      periodStart,
+      periodEnd,
+      today,
+    }) : null;
+    const periodLedger = monthLedger({ months: keys, transactions: history, currency, monthOf });
+    const periodUnfinished = today >= focus.start && today < focus.end && keys.includes(monthKey);
+    const periodSavings = savingsByMonth(history, currency, keys, monthOf, periodUnfinished ? monthKey : null);
+    const merchantMap = new Map<string, { total: number; count: number; categoryId: string | null }>();
+    for (const transaction of periodTransactions) {
+      if (transaction.currency !== currency || transaction.kind !== "expense" || transaction.amountCents >= 0) continue;
+      const label = transaction.name || transaction.merchant;
+      const current = merchantMap.get(label) ?? { total: 0, count: 0, categoryId: transaction.categoryId };
+      current.total += -transaction.amountCents;
+      current.count += 1;
+      merchantMap.set(label, current);
+    }
+    const monthAnchors = keys.map((key) => `${key}-01`);
+    const periodChartMax = Math.max(...keys.map((key) => totalsFor(history.filter((row) => monthOf(row.date) === key), currency).netSpend), 1);
+    const rangeTitle = (key: string) => {
+      const label = formatMonthLabel(key, locale);
+      return label.charAt(0).toLocaleUpperCase(locale === "fr" ? "fr" : "en") + label.slice(1);
+    };
+    const shortMonth = (key: string) => formatShortMonth(key, locale).replace(/\.$/, "");
+    return {
+      key: last,
+      rangeLabel: keys.length === 1
+        ? (last === monthKey && kind === "current" ? t("currentMonth") : rangeTitle(last))
+        : `${shortMonth(first)} – ${shortMonth(last)}`,
+      transactions: periodTransactions,
+      totals: periodTotals,
+      previousTotals: periodPreviousTotals,
+      slices: periodSlices,
+      upcoming: periodUpcoming,
+      upcomingTotal: periodUpcomingTotal,
+      periodStart: window.start,
+      periodEnd: window.end,
+      periodKind: kind,
+      beforePayday: opening,
+      forecastBalance: periodForecast,
+      alert: periodAlertResult,
+      variableRemaining: reserveVariable ? variable.remainingCents : 0,
+      projectedLeft: salaryLeftCents(focusKey, flows, openingMap) - (reserveVariable ? periodUpcomingTotal : 0),
+      plannedTotal: periodAllowance.cents + periodPlanned.cents,
+      ledger: periodLedger,
+      monthAnchors,
+      chartMax: periodChartMax,
+      savings: periodSavings,
+      merchants: [...merchantMap.entries()].sort((left, right) => right[1].total - left[1].total),
+      latestOperations: [...periodTransactions].sort((left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id)).slice(0, 10),
+      days: Math.max(inclusiveDays(window.start, window.end < today ? window.end : today), 1),
+      change: percentChange(periodTotals.netSpend, periodPreviousTotals.netSpend),
+      unfinished: periodUnfinished,
+    };
+  }
+
+  const chartStart = chartRange?.start ?? shiftAnchor("month", `${monthKey}-01`, -6, 1).slice(0, 7);
+  const chartEnd = chartRange?.end ?? monthKey;
+  const chartView = onCharts ? buildRange(chartStart, chartEnd) : null;
+
   return (
     <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
-      <Header center={
-        <PeriodControls
-          compact
-          label={formatMonthLabel(monthKey, locale)}
-          unit={unit}
-          month={anchor.slice(0, 7)}
-          onMonth={(value) => setAnchor(`${value}-01`)}
-          onUnit={() => undefined}
-          showUnits={false}
-          onPrevious={() => setAnchor(previousAnchor)}
-          onNext={() => setAnchor(shiftAnchor(unit, anchor, 1, 1))}
-        />
-      } />
+      <Header />
       <main
         className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-[var(--availo-header)] lg:grid lg:grid-cols-2 lg:content-start"
         onPointerDown={(event) => {
-          if (balanceOpen || averageCategoryId || event.pointerType !== "touch") return;
+          if (onCharts || balanceOpen || averageCategoryId || event.pointerType !== "touch") return;
           swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
         }}
         onPointerMove={(event) => {
@@ -425,7 +573,7 @@ export default function AnalyticsPage() {
         onPointerUp={(event) => {
           const start = swipe.current;
           swipe.current = null;
-          if (!start || event.pointerId !== start.id || balanceOpen || averageCategoryId) return;
+          if (onCharts || !start || event.pointerId !== start.id || balanceOpen || averageCategoryId) return;
           const dx = event.clientX - start.x;
           const dy = event.clientY - start.y;
           if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) || Date.now() < swipeLock.current) return;
@@ -436,7 +584,7 @@ export default function AnalyticsPage() {
           swipe.current = null;
         }}
         onWheel={(event) => {
-          if (balanceOpen || averageCategoryId || Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+          if (onCharts || balanceOpen || averageCategoryId || Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
             wheelX.current = 0;
             return;
           }
@@ -455,197 +603,273 @@ export default function AnalyticsPage() {
           setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
-        {widgetOrder.includes("balance") && (
-          <div className={wideWidgets.includes("balance") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("balance") }}>
-            <AccountBalanceCard
-              balance={forecastBalance}
-              periodKind={periodKind}
-              forecastLabel={t("forecastOn", { date: formatDayMonth(periodEnd, locale) })}
-              money={money}
-              onEditOpening={openBalance}
-              variableCents={periodKind === "current" ? variableProjection.remainingCents : 0}
-              forecastNote={periodKind === "current" && variableProjection.remainingCents > 0 ? (forecastNote ?? t("variableForecastFallback", { amount: money(variableProjection.remainingCents) })) : null}
-              t={t}
-            />
-          </div>
-        )}
-        {widgetOrder.includes("shortfall") && alert && (
-          <div className={wideWidgets.includes("shortfall") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("shortfall") }}>
-            <PeriodAlertCard
-              title={t("periodAlert")}
-              alert={alert.kind !== "safe"}
-              message={t(alert.kind === "already" ? "alertAlready" : alert.kind === "charges" ? "alertCharges" : alert.kind === "pace" ? "alertPace" : "alertSafe", { date: formatDayMonth(alert.date, locale) })}
-            />
-          </div>
-        )}
-        {widgetOrder.includes("categoryDonut") && (
-          <div className={wideWidgets.includes("categoryDonut") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("categoryDonut") }}>
-            <CategoryDonutCard
-              title={t("spendingByCategory")}
-              periodLabel={periodKind === "current" ? t("currentMonth") : formatMonthLabel(monthKey, locale)}
-              totalLabel={periodKind === "current" ? t("spentToDate") : t("spentLabel")}
-              emptyLabel={t("noSpendingPeriod")}
-              totalCents={categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).totalCents}
-              slices={categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).slices.map((slice) => {
-                const source = slices.find((item) => item.category.id === slice.id);
-                return {
-                  ...slice,
-                  name: slice.id === "others" ? t("otherCategories") : (locale === "fr" ? source?.category.name : categoryDisplayName(source?.category ?? { name: "" })) || t("uncategorized"),
-                  color: slice.id === "others" ? "#8B93A7" : source?.category.color ?? "#8B93A7",
-                };
-              })}
-              selected={spendFilter}
-              onSelect={(id) => {
-                setSpendFilter((current) => current === id ? null : id);
-                setOpsTab("posted");
+        {onCharts && chartView && (
+          <div className="lg:col-span-2" style={{ order: -1 }}>
+            <ChartRange
+              start={chartStart}
+              end={chartEnd}
+              year={chartYear ?? Number(chartEnd.slice(0, 4))}
+              onYear={setChartYear}
+              onRange={(start, end) => {
+                setChartRange({ start, end });
+                setChartYear(Number(end.slice(0, 4)));
               }}
-              money={money}
+              onReset={() => {
+                setChartRange(null);
+                setChartYear(null);
+              }}
             />
           </div>
         )}
-        {widgetOrder.includes("operations") && (
-          <div className={wideWidgets.includes("operations") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("operations") }}>
-            <OperationsCard
-              title={t("operationsTitle")}
-              seeAll={t("seeAll")}
-              postedLabel={t("postedTab")}
-              upcomingLabel={t("upcoming")}
-              emptyPosted={t("noTransactions")}
-              emptyUpcoming={t("noUpcomingPeriod")}
-              clearFilterLabel={t("clearFilter")}
-              filterLabel={spendFilter == null ? null : spendFilter === "others" ? t("otherCategories") : (locale === "fr" ? slices.find((slice) => slice.category.id === spendFilter)?.category.name : categoryDisplayName(slices.find((slice) => slice.category.id === spendFilter)?.category ?? { name: "" })) || t("uncategorized")}
-              tab={opsTab}
-              onTab={(next) => {
-                setOpsTab(next);
-                if (next === "upcoming") setSpendFilter(null);
-              }}
-              posted={transactions
-                .filter((transaction) => {
-                  if (!spendFilter) return true;
-                  if (transaction.kind !== "expense") return false;
-                  const id = transaction.categoryId ?? "none";
-                  const others = categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).otherIds;
-                  if (spendFilter === "others") return others.includes(id);
-                  return id === spendFilter;
-                })
-                .sort((left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id))
-                .slice(0, 10)
-                .map((transaction) => {
-                  const category = categories.find((item) => item.id === transaction.categoryId);
+        {widgetOrder.includes("balance") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardKind = view?.periodKind ?? periodKind;
+          const cardRemaining = view?.variableRemaining ?? variableProjection.remainingCents;
+          const cardKey = view?.key ?? monthKey;
+          return (
+            <div className={wideWidgets.includes("balance") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("balance") }}>
+              <AccountBalanceCard
+                balance={view?.forecastBalance ?? forecastBalance}
+                periodKind={cardKind}
+                forecastLabel={t("forecastOn", { date: formatDayMonth(view?.periodEnd ?? periodEnd, locale) })}
+                money={money}
+                onEditOpening={() => openBalance(cardKey, view?.beforePayday ?? beforePayday)}
+                variableCents={cardKind === "current" ? cardRemaining : 0}
+                forecastNote={cardKind === "current" && cardRemaining > 0 ? (cardKey === monthKey ? (forecastNote ?? t("variableForecastFallback", { amount: money(cardRemaining) })) : t("variableForecastFallback", { amount: money(cardRemaining) })) : null}
+                t={t}
+              />
+            </div>
+          );
+        })()}
+        {widgetOrder.includes("shortfall") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardAlert = view ? view.alert : alert;
+          if (!cardAlert) return null;
+          return (
+            <div className={wideWidgets.includes("shortfall") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("shortfall") }}>
+              <PeriodAlertCard
+                title={t("periodAlert")}
+                alert={cardAlert.kind !== "safe"}
+                message={t(cardAlert.kind === "already" ? "alertAlready" : cardAlert.kind === "charges" ? "alertCharges" : cardAlert.kind === "pace" ? "alertPace" : "alertSafe", { date: formatDayMonth(cardAlert.date, locale) })}
+              />
+            </div>
+          );
+        })()}
+        {widgetOrder.includes("categoryDonut") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardSlices = view?.slices ?? slices;
+          const cardKind = view?.periodKind ?? periodKind;
+          const cardKey = view?.key ?? monthKey;
+          const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount })));
+          return (
+            <div className={wideWidgets.includes("categoryDonut") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("categoryDonut") }}>
+              <CategoryDonutCard
+                title={t("spendingByCategory")}
+                periodLabel={view?.rangeLabel ?? (cardKind === "current" ? t("currentMonth") : formatMonthLabel(cardKey, locale))}
+                totalLabel={cardKind === "current" ? t("spentToDate") : t("spentLabel")}
+                emptyLabel={t("noSpendingPeriod")}
+                totalCents={donut.totalCents}
+                slices={donut.slices.map((slice) => {
+                  const source = cardSlices.find((item) => item.category.id === slice.id);
                   return {
-                    id: transaction.id,
-                    name: transaction.name || transaction.merchant,
-                    dateLabel: formatDayMonth(transaction.date, locale),
-                    amountCents: transaction.amountCents,
-                    iconName: category ? `${category.name} ${categoryDisplayName(category)}` : "Other",
-                    color: category?.color ?? "#6B7280",
+                    ...slice,
+                    name: slice.id === "others" ? t("otherCategories") : (locale === "fr" ? source?.category.name : categoryDisplayName(source?.category ?? { name: "" })) || t("uncategorized"),
+                    color: slice.id === "others" ? "#8B93A7" : source?.category.color ?? "#8B93A7",
                   };
                 })}
-              upcoming={upcoming.slice(0, 10).map((charge) => ({
-                ...charge,
-                due: formatDayMonth(charge.due, locale),
-                iconName: charge.label,
-                color: "#6D4AFF",
-              }))}
-              postedHref={`/transactions?month=${monthKey}${spendFilter && spendFilter !== "others" ? `&category=${spendFilter}` : ""}${spendFilter === "others" ? `&categories=${categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).otherIds.join(",")}` : ""}`}
-              upcomingHref={`/transactions?month=${monthKey}&tab=upcoming`}
-              money={money}
-              onClearFilter={() => setSpendFilter(null)}
-            />
-          </div>
-        )}
-        {widgetOrder.includes("months") && ledger && (
-          <div className={wideWidgets.includes("months") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("months") }}>
-            <MonthLedgerCard
-              title={t("monthLedger")}
-              columns={[t("monthColumn"), t("income"), t("spent"), t("net")]}
-              rows={ledger.rows.map((row) => ({ ...row, month: monthName(row.month) }))}
-              total={{ netCents: ledger.netCents, label: t("total") }}
-              highlights={[
-                { label: t("bestMonth"), value: t("inMonth", { amount: money(ledger.best.netCents), month: monthName(ledger.best.month) }), tone: ledger.best.netCents < 0 ? "negative" : "positive" },
-                { label: t("worstMonth"), value: t("inMonth", { amount: money(ledger.worst.netCents), month: monthName(ledger.worst.month) }), tone: ledger.worst.netCents < 0 ? "negative" : "positive" },
-                { label: t("onAverage"), value: t("perMonth", { amount: money(ledger.averageCents) }), tone: ledger.averageCents < 0 ? "negative" : "positive" },
-                ...(ledger.change ? [{ label: t("biggestChange"), value: t("monthChange", { amount: money(ledger.change.cents), from: monthName(ledger.change.from), to: monthName(ledger.change.to) }), tone: ledger.change.cents < 0 ? "negative" as const : "positive" as const }] : []),
-              ]}
-              money={money}
-            />
-          </div>
-        )}
-        {widgetOrder.includes("forecast") && <section className={`${card} ${wideWidgets.includes("forecast") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("forecast") }}>
-          <p className={cardTitle}>{t("forecastLeft")}</p>
-          <p className={`mt-2 text-[34px] font-bold leading-none tracking-tight ${projectedLeft < 0 ? "text-red-400" : "text-[#34D399]"}`}>
-            <Odometer key={`${monthKey}-forecast`} value={money(projectedLeft)} />
-          </p>
-          <div className="mt-4 space-y-2 border-t border-gray-200 pt-3 text-sm dark:border-white/10 lg:hidden">
-            <button type="button" onClick={openBalance} aria-label={t("editBalance")} className="flex w-full items-center justify-between gap-3 text-left">
-              <span className="text-gray-500">{t("income")}</span>
-              <span className="tabular-nums text-gray-900 dark:text-white">{money(totals.income)}</span>
-            </button>
-            {beforePayday !== 0 && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-gray-500">{t("paydayBalance")}</span>
-                <span className="tabular-nums text-gray-900 dark:text-white">{money(beforePayday)}</span>
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-gray-500">{t("spent")}</span>
-              <span className="tabular-nums text-gray-900 dark:text-white">{money(totals.netSpend)}</span>
+                selected={spendFilter}
+                onSelect={(id) => {
+                  setSpendFilter((current) => current === id ? null : id);
+                  setOpsTab("posted");
+                }}
+                money={money}
+              />
             </div>
-            {upcomingTotal > 0 && (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-gray-500">{t("upcoming")}</span>
-                <span className="tabular-nums text-gray-900 dark:text-white">{money(upcomingTotal)}</span>
+          );
+        })()}
+        {widgetOrder.includes("operations") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardTransactions = view?.transactions ?? transactions;
+          const cardSlices = view?.slices ?? slices;
+          const cardUpcoming = view?.upcoming ?? upcoming;
+          const cardKey = view?.key ?? monthKey;
+          const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount })));
+          return (
+            <div className={wideWidgets.includes("operations") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("operations") }}>
+              <OperationsCard
+                title={t("operationsTitle")}
+                seeAll={t("seeAll")}
+                postedLabel={t("postedTab")}
+                upcomingLabel={t("upcoming")}
+                emptyPosted={t("noTransactions")}
+                emptyUpcoming={t("noUpcomingPeriod")}
+                clearFilterLabel={t("clearFilter")}
+                filterLabel={spendFilter == null ? null : spendFilter === "others" ? t("otherCategories") : (locale === "fr" ? cardSlices.find((slice) => slice.category.id === spendFilter)?.category.name : categoryDisplayName(cardSlices.find((slice) => slice.category.id === spendFilter)?.category ?? { name: "" })) || t("uncategorized")}
+                tab={opsTab}
+                onTab={(next) => {
+                  setOpsTab(next);
+                  if (next === "upcoming") setSpendFilter(null);
+                }}
+                posted={cardTransactions
+                  .filter((transaction) => {
+                    if (!spendFilter) return true;
+                    if (transaction.kind !== "expense") return false;
+                    const id = transaction.categoryId ?? "none";
+                    if (spendFilter === "others") return donut.otherIds.includes(id);
+                    return id === spendFilter;
+                  })
+                  .sort((left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id))
+                  .slice(0, 10)
+                  .map((transaction) => {
+                    const category = categories.find((item) => item.id === transaction.categoryId);
+                    return {
+                      id: transaction.id,
+                      name: transaction.name || transaction.merchant,
+                      dateLabel: formatDayMonth(transaction.date, locale),
+                      amountCents: transaction.amountCents,
+                      iconName: category ? `${category.name} ${categoryDisplayName(category)}` : "Other",
+                      color: category?.color ?? "#6B7280",
+                    };
+                  })}
+                upcoming={cardUpcoming.slice(0, 10).map((charge) => ({
+                  ...charge,
+                  due: formatDayMonth(charge.due, locale),
+                  iconName: charge.label,
+                  color: "#6D4AFF",
+                }))}
+                postedHref={`/transactions?month=${cardKey}${spendFilter && spendFilter !== "others" ? `&category=${spendFilter}` : ""}${spendFilter === "others" ? `&categories=${donut.otherIds.join(",")}` : ""}`}
+                upcomingHref={`/transactions?month=${cardKey}&tab=upcoming`}
+                money={money}
+                onClearFilter={() => setSpendFilter(null)}
+              />
+            </div>
+          );
+        })()}
+        {widgetOrder.includes("months") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardLedger = view ? view.ledger : ledger;
+          if (!cardLedger) return null;
+          return (
+            <div className={wideWidgets.includes("months") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("months") }}>
+              <MonthLedgerCard
+                title={t("monthLedger")}
+                columns={[t("monthColumn"), t("income"), t("spent"), t("net")]}
+                rows={cardLedger.rows.map((row) => ({ ...row, month: monthName(row.month) }))}
+                total={{ netCents: cardLedger.netCents, label: t("total") }}
+                highlights={[
+                  { label: t("bestMonth"), value: t("inMonth", { amount: money(cardLedger.best.netCents), month: monthName(cardLedger.best.month) }), tone: cardLedger.best.netCents < 0 ? "negative" : "positive" },
+                  { label: t("worstMonth"), value: t("inMonth", { amount: money(cardLedger.worst.netCents), month: monthName(cardLedger.worst.month) }), tone: cardLedger.worst.netCents < 0 ? "negative" : "positive" },
+                  { label: t("onAverage"), value: t("perMonth", { amount: money(cardLedger.averageCents) }), tone: cardLedger.averageCents < 0 ? "negative" : "positive" },
+                  ...(cardLedger.change ? [{ label: t("biggestChange"), value: t("monthChange", { amount: money(cardLedger.change.cents), from: monthName(cardLedger.change.from), to: monthName(cardLedger.change.to) }), tone: cardLedger.change.cents < 0 ? "negative" as const : "positive" as const }] : []),
+                ]}
+                money={money}
+              />
+            </div>
+          );
+        })()}
+        {widgetOrder.includes("forecast") && (() => {
+          const view = onCharts ? chartView : null;
+          const left = view?.projectedLeft ?? projectedLeft;
+          const income = view?.totals.income ?? totals.income;
+          const opening = view?.beforePayday ?? beforePayday;
+          const spent = view?.totals.netSpend ?? totals.netSpend;
+          const reserved = view?.upcomingTotal ?? upcomingTotal;
+          const cardKey = view?.key ?? monthKey;
+          return (
+            <section className={`${card} ${wideWidgets.includes("forecast") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("forecast") }}>
+              <p className={cardTitle}>{t("forecastLeft")}</p>
+              <p className={`mt-2 text-[34px] font-bold leading-none tracking-tight ${left < 0 ? "text-red-400" : "text-[#34D399]"}`}>
+                <Odometer key={`${cardKey}-forecast`} value={money(left)} />
+              </p>
+              <div className="mt-4 space-y-2 border-t border-gray-200 pt-3 text-sm dark:border-white/10 lg:hidden">
+                <button type="button" onClick={() => openBalance(cardKey, opening)} aria-label={t("editBalance")} className="flex w-full items-center justify-between gap-3 text-left">
+                  <span className="text-gray-500">{t("income")}</span>
+                  <span className="tabular-nums text-gray-900 dark:text-white">{money(income)}</span>
+                </button>
+                {opening !== 0 && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-gray-500">{t("paydayBalance")}</span>
+                    <span className="tabular-nums text-gray-900 dark:text-white">{money(opening)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-gray-500">{t("spent")}</span>
+                  <span className="tabular-nums text-gray-900 dark:text-white">{money(spent)}</span>
+                </div>
+                {reserved > 0 && (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-gray-500">{t("upcoming")}</span>
+                    <span className="tabular-nums text-gray-900 dark:text-white">{money(reserved)}</span>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <div className="mt-4 hidden gap-3 border-t border-gray-200 pt-3 text-sm dark:border-white/10 lg:grid lg:grid-cols-4">
-            {([
-              [t("income"), money(totals.income), true],
-              [t("paydayBalance"), money(beforePayday), false],
-              [t("spent"), money(totals.netSpend), false],
-              [t("upcoming"), money(upcomingTotal), false],
-            ] as const).map(([label, value, editable]) => editable ? (
-              <button key={label} type="button" onClick={openBalance} aria-label={t("editBalance")} className="rounded-2xl bg-gray-100 px-3 py-3 text-left dark:bg-[#23262F]">
-                <span className="block text-xs text-gray-500">{label}</span>
-                <span className="mt-1 block text-base font-semibold tabular-nums text-gray-900 dark:text-white">{value}</span>
-              </button>
-            ) : (
-              <div key={label} className="rounded-2xl bg-gray-100 px-3 py-3 dark:bg-[#23262F]">
-                <span className="block text-xs text-gray-500">{label}</span>
-                <span className="mt-1 block text-base font-semibold tabular-nums text-gray-900 dark:text-white">{value}</span>
+              <div className="mt-4 hidden gap-3 border-t border-gray-200 pt-3 text-sm dark:border-white/10 lg:grid lg:grid-cols-4">
+                {([
+                  [t("income"), money(income), true],
+                  [t("paydayBalance"), money(opening), false],
+                  [t("spent"), money(spent), false],
+                  [t("upcoming"), money(reserved), false],
+                ] as const).map(([label, value, editable]) => editable ? (
+                  <button key={label} type="button" onClick={() => openBalance(cardKey, opening)} aria-label={t("editBalance")} className="rounded-2xl bg-gray-100 px-3 py-3 text-left dark:bg-[#23262F]">
+                    <span className="block text-xs text-gray-500">{label}</span>
+                    <span className="mt-1 block text-base font-semibold tabular-nums text-gray-900 dark:text-white">{value}</span>
+                  </button>
+                ) : (
+                  <div key={label} className="rounded-2xl bg-gray-100 px-3 py-3 dark:bg-[#23262F]">
+                    <span className="block text-xs text-gray-500">{label}</span>
+                    <span className="mt-1 block text-base font-semibold tabular-nums text-gray-900 dark:text-white">{value}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>}
+            </section>
+          );
+        })()}
 
-        {widgetOrder.includes("spending") && <section className={`${card} ${wideWidgets.includes("spending") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("spending") }}>
-          <p className={cardTitle}>{t("monthSpending")}</p>
-          <p className="mt-2 text-[34px] font-bold leading-none tracking-tight text-gray-900 dark:text-white">
-            <Odometer key={`${monthKey}-spent`} value={money(totals.netSpend)} />
-          </p>
-          {budgetPercent != null && (
-            <>
-              <p className="mt-1 text-sm text-gray-500">{t("ofPlanned", { amount: money(plannedTotal) })}</p>
-              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-white/10">
-                <div className="h-full rounded-full bg-[#34D399]" style={{ width: `${Math.min(budgetPercent, 100)}%` }} />
-              </div>
-              <p className="mt-2 text-xs text-gray-500">{t("ofBudget", { percent: budgetPercent })}</p>
-            </>
-          )}
-        </section>}
+        {widgetOrder.includes("spending") && (() => {
+          const view = onCharts ? chartView : null;
+          const spent = view?.totals.netSpend ?? totals.netSpend;
+          const planned = view?.plannedTotal ?? plannedTotal;
+          const percent = planned > 0 ? Math.round((spent / planned) * 100) : null;
+          return (
+            <section className={`${card} ${wideWidgets.includes("spending") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("spending") }}>
+              <p className={cardTitle}>{t("monthSpending")}</p>
+              <p className="mt-2 text-[34px] font-bold leading-none tracking-tight text-gray-900 dark:text-white">
+                <Odometer key={`${view?.key ?? monthKey}-spent`} value={money(spent)} />
+              </p>
+              {percent != null && (
+                <>
+                  <p className="mt-1 text-sm text-gray-500">{t("ofPlanned", { amount: money(planned) })}</p>
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-white/10">
+                    <div className="h-full rounded-full bg-[#34D399]" style={{ width: `${Math.min(percent, 100)}%` }} />
+                  </div>
+                  <p className="mt-2 text-xs text-gray-500">{t("ofBudget", { percent })}</p>
+                </>
+              )}
+            </section>
+          );
+        })()}
 
-        {widgetOrder.includes("categories") && <section className={`${card} ${wideWidgets.includes("categories") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("categories") }}>
+        {widgetOrder.includes("categories") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardSlices = view?.slices ?? slices;
+          const cardTotals = view?.totals ?? totals;
+          const cardKey = view?.key ?? monthKey;
+          const cardStart = view?.periodStart ?? periodStart;
+          const cardTop = categoriesOpen ? cardSlices : cardSlices.slice(0, categoryView === "rings" ? 3 : 5);
+          const cardRows = categoriesOpen ? cardSlices : cardSlices.slice(0, 8);
+          return (
+            <section className={`${card} ${wideWidgets.includes("categories") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("categories") }}>
           <div className="flex items-baseline justify-between gap-3">
             <h2 className={cardTitle}>{t("topCategories")}</h2>
-            {categoryView === "rings" && <p className="shrink-0 text-xs text-gray-500">{t("sinceDate", { date: formatDayMonth(periodStart, locale) })}</p>}
+            {categoryView === "rings" && <p className="shrink-0 text-xs text-gray-500">{t("sinceDate", { date: formatDayMonth(cardStart, locale) })}</p>}
           </div>
           {categoryView === "rings" && (
             <div className="mt-4 grid grid-cols-3 gap-2 lg:hidden">
-              {topCategories.map((slice, index) => {
-                const share = totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0;
+              {cardTop.map((slice, index) => {
+                const share = cardTotals.netSpend ? Math.round((slice.amount / cardTotals.netSpend) * 100) : 0;
                 const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
                 return (
-                  <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${monthKey}`} className="min-w-0 text-center">
+                  <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${cardKey}`} className="min-w-0 text-center">
                     <CategoryRing share={share} color={slice.category.color} delay={index * 90}>
                       <button
                         type="button"
@@ -669,13 +893,13 @@ export default function AnalyticsPage() {
             </div>
           )}
             <div className={categoryView === "rings" ? "mt-3 hidden space-y-3 lg:block" : "mt-3 space-y-3"}>
-              {categoryRows.map((slice, index) => {
-                const share = totals.netSpend ? Math.round((slice.amount / totals.netSpend) * 100) : 0;
+              {cardRows.map((slice, index) => {
+                const share = cardTotals.netSpend ? Math.round((slice.amount / cardTotals.netSpend) * 100) : 0;
                 const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
                 const variableAllowance = variableAllowances.get(slice.category.id);
                 const variableLeft = variableAllowance == null ? null : variableAllowance - slice.amount;
                 return (
-                  <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${monthKey}`} className={`block ${index >= 5 && !categoriesOpen ? "max-lg:hidden" : ""}`}>
+                  <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${cardKey}`} className={`block ${index >= 5 && !categoriesOpen ? "max-lg:hidden" : ""}`}>
                     <div className="flex items-center gap-2 text-sm">
                       <button
                         type="button"
@@ -702,25 +926,33 @@ export default function AnalyticsPage() {
                 );
               })}
             </div>
-          {slices.length === 0 && <p className="mt-3 text-sm text-gray-500">{t("noTransactions")}</p>}
-          {slices.length > (categoryView === "rings" ? 3 : 5) && (
-            <button type="button" onClick={() => setCategoriesOpen((open) => !open)} className={`mt-4 text-[15px] font-medium text-flow-primary ${slices.length <= 8 ? "lg:hidden" : ""}`}>
+          {cardSlices.length === 0 && <p className="mt-3 text-sm text-gray-500">{t("noTransactions")}</p>}
+          {cardSlices.length > (categoryView === "rings" ? 3 : 5) && (
+            <button type="button" onClick={() => setCategoriesOpen((open) => !open)} className={`mt-4 text-[15px] font-medium text-flow-primary ${cardSlices.length <= 8 ? "lg:hidden" : ""}`}>
               {categoriesOpen ? t("showFewer") : `${t("viewAllCategories")} ›`}
             </button>
           )}
-        </section>}
+            </section>
+          );
+        })()}
 
-        {widgetOrder.includes("transactions") && <section className={`${card} ${wideWidgets.includes("transactions") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("transactions") }}>
+        {widgetOrder.includes("transactions") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardOperations = view?.latestOperations ?? latestOperations;
+          const cardCount = view?.transactions.length ?? transactions.length;
+          const cardKey = view?.key ?? monthKey;
+          return (
+            <section className={`${card} ${wideWidgets.includes("transactions") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("transactions") }}>
           <h2 className={cardTitle}>{t("latestOperations")}</h2>
           <div className="mt-2 lg:grid lg:grid-cols-2 lg:gap-x-6">
-            {latestOperations.map((transaction, index) => {
+            {cardOperations.map((transaction, index) => {
               const category = categories.find((item) => item.id === transaction.categoryId);
               const categoryName = category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : t("uncategorized");
               const iconName = category ? `${category.name} ${categoryDisplayName(category)}` : "Other";
               return (
                 <Link
                   key={transaction.id}
-                  href={`/transactions?month=${monthKey}`}
+                  href={`/transactions?month=${cardKey}`}
                   className={`${index >= 5 ? "hidden lg:flex" : "flex"} items-center gap-3 py-2.5 ${index > 0 ? "border-t border-gray-200 dark:border-white/10 lg:border-t-0" : ""}`}
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: category?.color ?? "#6B7280" }}>
@@ -736,22 +968,35 @@ export default function AnalyticsPage() {
                 </Link>
               );
             })}
-            {latestOperations.length === 0 && <p className="py-2 text-sm text-gray-500">{t("noTransactions")}</p>}
+            {cardOperations.length === 0 && <p className="py-2 text-sm text-gray-500">{t("noTransactions")}</p>}
           </div>
-          {transactions.length > 5 && (
-            <Link href={`/transactions?month=${monthKey}`} className={`mt-2 block text-[15px] font-medium text-flow-primary ${transactions.length <= 10 ? "lg:hidden" : ""}`}>
-              {t("viewTransactions", { count: transactions.length })} ›
+          {cardCount > 5 && (
+            <Link href={`/transactions?month=${cardKey}`} className={`mt-2 block text-[15px] font-medium text-flow-primary ${cardCount <= 10 ? "lg:hidden" : ""}`}>
+              {t("viewTransactions", { count: cardCount })} ›
             </Link>
           )}
-        </section>}
+            </section>
+          );
+        })()}
 
-        {widgetOrder.includes("upcoming") && <section className={`${card} ${wideWidgets.includes("upcoming") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("upcoming") }}>
+        {widgetOrder.includes("upcoming") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardUpcoming = view?.upcoming ?? upcoming;
+          const cardTotal = view?.upcomingTotal ?? upcomingTotal;
+          const cardDates = [...cardUpcoming.reduce((groups, charge) => {
+            const list = groups.get(charge.due) ?? [];
+            list.push(charge);
+            groups.set(charge.due, list);
+            return groups;
+          }, new Map<string, typeof cardUpcoming>())];
+          return (
+            <section className={`${card} ${wideWidgets.includes("upcoming") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("upcoming") }}>
           <div className="flex items-center justify-between gap-3">
             <h2 className={cardTitle}>{t("upcoming")}</h2>
-            <p className="money shrink-0 rounded-full bg-[#6D4AFF] px-3 py-1.5 text-[13px] font-semibold leading-none text-white">{money(upcomingTotal)}</p>
+            <p className="money shrink-0 rounded-full bg-[#6D4AFF] px-3 py-1.5 text-[13px] font-semibold leading-none text-white">{money(cardTotal)}</p>
           </div>
           <div className="mt-4 space-y-2">
-            {upcomingDates.map(([due, chargesOnDay], index) => {
+            {cardDates.map(([due, chargesOnDay], index) => {
               const dayTotal = chargesOnDay.reduce((sum, charge) => sum + charge.amountCents, 0);
               return (
                 <div key={due} className={`${index >= 3 && !upcomingOpen ? "hidden lg:flex" : "flex"} items-center gap-3 rounded-[18px] bg-gray-100 px-3 py-3 dark:bg-[#23262F]`}>
@@ -774,60 +1019,83 @@ export default function AnalyticsPage() {
                 </div>
               );
             })}
-            {upcomingDates.length === 0 && <p className="text-sm text-gray-500">{t("noPayments")}</p>}
+            {cardDates.length === 0 && <p className="text-sm text-gray-500">{t("noPayments")}</p>}
           </div>
-          {upcomingDates.length > 3 && (
+          {cardDates.length > 3 && (
             <button type="button" onClick={() => setUpcomingOpen((open) => !open)} className="mt-4 text-[15px] font-medium text-flow-primary lg:hidden">
               {upcomingOpen ? t("showFewer") : `${t("viewAllPayments")} ›`}
             </button>
           )}
-        </section>}
+            </section>
+          );
+        })()}
 
-        {widgetOrder.includes("chart") && <section className={`${card} ${wideWidgets.includes("chart") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("chart") }}>
-          <h2 className={cardTitle}>{t("sixMonths")}</h2>
-          <div className="mt-4 flex h-28 items-end gap-2 lg:h-48">
-            {months.map((monthAnchor, index) => {
-              const key = monthAnchor.slice(0, 7);
-              const amount = totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === key), currency).netSpend;
-              const selected = key === monthKey;
-              return (
-                <div key={monthAnchor} className="flex flex-1 flex-col items-center gap-1">
-                  <ColumnBar height={Math.max((amount / chartMax) * 100, amount > 0 ? 8 : 4)} color={selected ? "#FF2D8A" : "#A855F7"} delay={index * 70} title={money(amount)} />
-                  <span className="text-[10px] capitalize text-gray-500">{formatShortMonth(key, locale)}</span>
-                  <span className="hidden text-[11px] tabular-nums text-gray-500 lg:block">{money(amount)}</span>
+        {widgetOrder.includes("chart") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardMonths = view?.monthAnchors ?? months;
+          const cardMax = view?.chartMax ?? chartMax;
+          const cardKey = view?.key ?? monthKey;
+          const cardSpent = view?.totals.netSpend ?? totals.netSpend;
+          const cardUnfinished = view?.unfinished ?? unfinished;
+          return (
+            <section className={`${card} ${wideWidgets.includes("chart") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("chart") }}>
+              <h2 className={cardTitle}>{view ? t("spent") : t("sixMonths")}</h2>
+              <div className="mt-4 flex h-28 items-end gap-2 lg:h-48">
+                {cardMonths.map((monthAnchor, index) => {
+                  const key = monthAnchor.slice(0, 7);
+                  const amount = totalsFor(history.filter((row) => monthOf(row.date) === key), currency).netSpend;
+                  const selected = key === cardKey;
+                  return (
+                    <div key={monthAnchor} className="flex flex-1 flex-col items-center gap-1">
+                      <ColumnBar height={Math.max((amount / cardMax) * 100, amount > 0 ? 8 : 4)} color={selected ? "#FF2D8A" : "#A855F7"} delay={index * 70} title={money(amount)} />
+                      <span className="text-[10px] capitalize text-gray-500">{formatShortMonth(key, locale)}</span>
+                      <span className="hidden text-[11px] tabular-nums text-gray-500 lg:block">{money(amount)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-3 text-sm text-gray-500">{t("recorded", { month: formatMonthLabel(cardKey, locale), amount: money(cardSpent) })}</p>
+              {cardUnfinished && <p className="mt-1 text-[11px] text-gray-500">{t("unfinished")}</p>}
+            </section>
+          );
+        })()}
+
+        {widgetOrder.includes("savings") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardSavings = view?.savings ?? savings;
+          return (
+            <section className={`${card} ${wideWidgets.includes("savings") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("savings") }}>
+              <h2 className={cardTitle}>{t("savings")}</h2>
+              <div className="mt-4 flex items-center gap-3">
+                <div className="w-[7.5rem] shrink-0 sm:w-44">
+                  <p className={`text-[22px] font-bold leading-none tracking-tight tabular-nums sm:text-[28px] ${cardSavings.totalCents < 0 ? "text-red-400" : "text-[#34D399]"}`}>{money(cardSavings.totalCents)}</p>
+                  <p className="mt-2 text-sm leading-snug text-gray-500">
+                    {cardSavings.from && cardSavings.to
+                      ? t(cardSavings.from === cardSavings.to ? "savedIn" : "savedBetween", {
+                        start: formatShortMonth(cardSavings.from, locale),
+                        end: formatShortMonth(cardSavings.to, locale),
+                      })
+                      : t("unfinished")}
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-          <p className="mt-3 text-sm text-gray-500">{t("recorded", { month: formatMonthLabel(monthKey, locale), amount: money(totals.netSpend) })}</p>
-          {unfinished && <p className="mt-1 text-[11px] text-gray-500">{t("unfinished")}</p>}
-        </section>}
+                <div className="money min-w-0 flex-1">
+                  <SavingsChart points={cardSavings.rows} labels={cardSavings.rows.map((row) => formatShortMonth(row.month, locale))} />
+                </div>
+              </div>
+            </section>
+          );
+        })()}
 
-        {widgetOrder.includes("savings") && <section className={`${card} ${wideWidgets.includes("savings") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("savings") }}>
-          <h2 className={cardTitle}>{t("savings")}</h2>
-          <div className="mt-4 flex items-center gap-3">
-            <div className="w-[7.5rem] shrink-0 sm:w-44">
-              <p className={`text-[22px] font-bold leading-none tracking-tight tabular-nums sm:text-[28px] ${savings.totalCents < 0 ? "text-red-400" : "text-[#34D399]"}`}>{money(savings.totalCents)}</p>
-              <p className="mt-2 text-sm leading-snug text-gray-500">
-                {savings.from && savings.to
-                  ? t(savings.from === savings.to ? "savedIn" : "savedBetween", {
-                    start: formatShortMonth(savings.from, locale),
-                    end: formatShortMonth(savings.to, locale),
-                  })
-                  : t("unfinished")}
-              </p>
-            </div>
-            <div className="money min-w-0 flex-1">
-              <SavingsChart points={savings.rows} labels={savings.rows.map((row) => formatShortMonth(row.month, locale))} />
-            </div>
-          </div>
-        </section>}
-
-        {widgetOrder.includes("merchants") && <section className={`${card} ${wideWidgets.includes("merchants") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("merchants") }}>
+        {widgetOrder.includes("merchants") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardMerchants = view?.merchants ?? merchants;
+          const cardKey = view?.key ?? monthKey;
+          return (
+            <section className={`${card} ${wideWidgets.includes("merchants") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("merchants") }}>
           <h2 className={cardTitle}>{t("topMerchants")}</h2>
           <div className="mt-3 space-y-3">
-            {merchants.slice(0, 8).map(([name, info], index) => (
-              <Link key={name} href={`/transactions?month=${monthKey}`} className={`${index >= 3 ? "hidden lg:flex" : "flex"} items-center gap-3 text-sm`}>
+            {cardMerchants.slice(0, 8).map(([name, info], index) => (
+              <Link key={name} href={`/transactions?month=${cardKey}`} className={`${index >= 3 ? "hidden lg:flex" : "flex"} items-center gap-3 text-sm`}>
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-flow-primary/15 text-xs font-semibold text-flow-primary">{name.slice(0, 1)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-gray-900 dark:text-white">{name}</span>
@@ -836,33 +1104,44 @@ export default function AnalyticsPage() {
                 <span className="tabular-nums font-medium text-gray-900 dark:text-white">{money(info.total)}</span>
               </Link>
             ))}
-            {merchants.length === 0 && <p className="text-sm text-gray-500">{t("noMerchants")}</p>}
+            {cardMerchants.length === 0 && <p className="text-sm text-gray-500">{t("noMerchants")}</p>}
           </div>
-        </section>}
+            </section>
+          );
+        })()}
 
-        {widgetOrder.includes("figures") && <section className={`${card} ${wideWidgets.includes("figures") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("figures") }}>
-          <button type="button" onClick={() => setDetailsOpen((open) => !open)} className={`flex w-full items-center justify-between ${cardTitle} lg:pointer-events-none`} aria-expanded={detailsOpen}>
-            {t("moreFigures")}
-            <span className="lg:hidden" aria-hidden="true">{detailsOpen ? "⌃" : "›"}</span>
-          </button>
-          <div className={`mt-3 space-y-2 text-sm ${detailsOpen ? "" : "hidden lg:block"}`}>
-              {[
-                [t("cashFlow"), money(totals.cashFlow)],
-                [t("dailyAverage"), money(Math.round(totals.netSpend / days))],
-                [t("perTransaction"), money(totals.count ? Math.round(totals.netSpend / totals.count) : 0)],
-              ].map(([label, value]) => (
-                <div key={label} className="flex items-center justify-between gap-3">
-                  <span className="text-gray-500">{label}</span>
-                  <span className="tabular-nums text-gray-900 dark:text-white">{value}</span>
-                </div>
-              ))}
-              <p className="text-gray-500">
-                {change == null
-                  ? t("noComparison")
-                  : t(change > 0 ? "up" : "down", { amount: money(Math.abs(totals.netSpend - previousTotals.netSpend)), percent: Math.abs(change) })}
-              </p>
-            </div>
-        </section>}
+        {widgetOrder.includes("figures") && (() => {
+          const view = onCharts ? chartView : null;
+          const cardTotals = view?.totals ?? totals;
+          const cardDays = view?.days ?? days;
+          const cardChange = view ? view.change : change;
+          const cardPrevious = view?.previousTotals ?? previousTotals;
+          return (
+            <section className={`${card} ${wideWidgets.includes("figures") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("figures") }}>
+              <button type="button" onClick={() => setDetailsOpen((open) => !open)} className={`flex w-full items-center justify-between ${cardTitle} lg:pointer-events-none`} aria-expanded={detailsOpen}>
+                {t("moreFigures")}
+                <span className="lg:hidden" aria-hidden="true">{detailsOpen ? "⌃" : "›"}</span>
+              </button>
+              <div className={`mt-3 space-y-2 text-sm ${detailsOpen ? "" : "hidden lg:block"}`}>
+                {[
+                  [t("cashFlow"), money(cardTotals.cashFlow)],
+                  [t("dailyAverage"), money(Math.round(cardTotals.netSpend / cardDays))],
+                  [t("perTransaction"), money(cardTotals.count ? Math.round(cardTotals.netSpend / cardTotals.count) : 0)],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-center justify-between gap-3">
+                    <span className="text-gray-500">{label}</span>
+                    <span className="tabular-nums text-gray-900 dark:text-white">{value}</span>
+                  </div>
+                ))}
+                <p className="text-gray-500">
+                  {cardChange == null
+                    ? t("noComparison")
+                    : t(cardChange > 0 ? "up" : "down", { amount: money(Math.abs(cardTotals.netSpend - cardPrevious.netSpend)), percent: Math.abs(cardChange) })}
+                </p>
+              </div>
+            </section>
+          );
+        })()}
         {widgetOrder.length === 0 && (
           <div className="px-1">
             <p className="text-sm text-gray-500">{t("noWidgets")}</p>
@@ -884,19 +1163,20 @@ export default function AnalyticsPage() {
                 setSavingBalance(true);
                 try {
                   const cents = parseOpeningInput(balanceDraft);
-                  const saved = openings[monthKey];
+                  const editedMonth = balanceMonth || monthKey;
+                  const saved = openings[editedMonth];
                   if (cents == null) {
-                    if (saved != null) await deleteMonthOpening(user.id, monthKey);
-                  } else if (cents !== saved && !(saved == null && cents === beforePayday)) {
-                    await saveMonthOpening(user.id, monthKey, cents);
+                    if (saved != null) await deleteMonthOpening(user.id, editedMonth);
+                  } else if (cents !== saved && !(saved == null && cents === balanceBaseline)) {
+                    await saveMonthOpening(user.id, editedMonth, cents);
                   } else {
                     setBalanceOpen(false);
                     return;
                   }
                   setOpenings((current) => {
                     const next = { ...current };
-                    if (cents == null) delete next[monthKey];
-                    else next[monthKey] = cents;
+                    if (cents == null) delete next[editedMonth];
+                    else next[editedMonth] = cents;
                     return next;
                   });
                   invalidateBudgetCache();

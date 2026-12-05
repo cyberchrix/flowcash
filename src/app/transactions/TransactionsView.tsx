@@ -31,6 +31,7 @@ import {
   updateTransactionCategory,
 } from "@/lib/supabase/transactions";
 import { categorizeTransaction } from "@/lib/transactions/categorize";
+import { takePendingImport } from "@/lib/transactions/pendingImport";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { MonthStart, monthPeriodBounds, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
@@ -428,6 +429,19 @@ export function TransactionsView() {
       setReading(false);
     }
   };
+
+  const importFile = useRef(handleFile);
+  importFile.current = handleFile;
+  useEffect(() => {
+    const run = () => {
+      if (!user) return;
+      const file = takePendingImport();
+      if (file) void importFile.current(file);
+    };
+    run();
+    window.addEventListener("availo-import", run);
+    return () => window.removeEventListener("availo-import", run);
+  }, [user]);
 
   const updatePreview = (id: string, categoryName: string) => {
     setPreview((current) =>

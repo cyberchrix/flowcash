@@ -639,6 +639,20 @@ export async function countUncategorizedTransactions(userId: string) {
   return count ?? 0;
 }
 
+export async function getLatestImportAt(userId: string) {
+  if (isGuestUser(userId)) return null;
+  ensureSupabaseConfigured();
+  const { data, error } = await supabase
+    .from("bank_imports")
+    .select("created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data.created_at;
+}
+
 export async function getTransactions(
   userId: string,
   filters: { month?: string; categoryId?: string; start?: string; end?: string; uncategorized?: boolean }

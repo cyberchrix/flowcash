@@ -2,13 +2,15 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { UserIcon } from "@heroicons/react/24/solid";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
-import { MessageKey } from "@/lib/i18n/messages";
+import { Locale, MessageKey } from "@/lib/i18n/messages";
+import { getLatestImportAt } from "@/lib/supabase/transactions";
+import { stageImport } from "@/lib/transactions/pendingImport";
 
 const PAGE_TITLE: Record<string, MessageKey> = {
   "/expenses": "expenses",
@@ -23,12 +25,17 @@ const PAGE_TITLE: Record<string, MessageKey> = {
 
 export function Header({ title, center, trailing }: { title?: string; center?: React.ReactNode; trailing?: React.ReactNode }) {
   const { user } = useAuth();
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
+  const [syncedAt, setSyncedAt] = useState<string | null>(null);
   const { discreet, toggleDiscreet } = useDiscreet();
   const [accountMenu, setAccountMenu] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
+  const router = useRouter();
+  const importInput = useRef<HTMLInputElement>(null);
   const pageTitle = title ?? (pathname.startsWith("/budget/") ? t("budget") : PAGE_TITLE[pathname] ? t(PAGE_TITLE[pathname]) : "");
+  const home = pathname === "/" && !title && !center;
+  const syncLabel = syncedAt ? syncSentence(syncedAt, locale, t) : "";
 
   const demo = Boolean(user && isGuestUser(user.id));
 
@@ -39,6 +46,22 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   useEffect(() => {
     setAccountMenu(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!user || isGuestUser(user.id)) {
+      setSyncedAt(null);
+      return;
+    }
+    let cancelled = false;
+    getLatestImportAt(user.id).then((value) => {
+      if (!cancelled) setSyncedAt(value);
+    }).catch(() => {
+      if (!cancelled) setSyncedAt(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, pathname]);
 
   useEffect(() => {
     if (!accountMenu) return;
@@ -187,13 +210,33 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
         </div>
       )}
       <header className={`fixed right-0 left-0 z-50 bg-white/80 py-2 pt-3 backdrop-blur-md dark:bg-transparent lg:left-60 ${demo ? "top-9" : "top-0"}`}>
-      <div className="mx-auto flex w-full max-w-md items-center gap-2 px-4 lg:mx-0 lg:max-w-6xl">
+      <div className="relative mx-auto flex w-full max-w-md items-center gap-2 px-4 lg:mx-0 lg:max-w-6xl">
         <Link href="/" onClick={goHome} className="shrink-0 hover:opacity-90 transition-opacity lg:hidden" title={t("analytics")}>
           <img src="/availo-mark.svg" alt="Availo" className="h-6 w-auto" />
         </Link>
         <div className="min-w-0 flex-1">
-          {center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
+          {home ? null : center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
         </div>
+        {home && syncLabel && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-center px-14">
+            <SyncPill label={syncLabel} onClick={() => importInput.current?.click()} />
+            <input
+              ref={importInput}
+              type="file"
+              accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              aria-label={t("importAction")}
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                stageImport(file);
+                if (pathname.startsWith("/transactions")) window.dispatchEvent(new Event("availo-import"));
+                else router.push("/transactions");
+              }}
+            />
+          </div>
+        )}
         {trailing}
         <div className="relative shrink-0" ref={accountMenuRef}>
           {avatar}
@@ -221,6 +264,33 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
       </div>
     </header>
     </>
+  );
+}
+
+function syncSentence(iso: string, locale: Locale, t: (key: MessageKey, values?: Record<string, string | number>) => string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  const now = new Date();
+  const today = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  const time = locale === "fr"
+    ? `${date.getHours()}h${minutes}`
+    : new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date);
+  if (today) return t("syncedAt", { time });
+  return t("syncedOn", { date: locale === "fr" ? `${day}/${month}` : `${month}/${day}`, time });
+}
+
+function SyncPill({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="pointer-events-auto max-w-full truncate rounded-full bg-gray-100 px-3 py-1 text-[13px] font-medium leading-none text-gray-600 dark:bg-white/10 dark:text-gray-300"
+    >
+      {label}
+    </button>
   );
 }
 
