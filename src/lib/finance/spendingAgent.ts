@@ -179,12 +179,22 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
       return { error: "No category uses this word. Call again with query set to one name from categories.", categories: categoryCatalog(ledger) };
     }
     const spend = netSpend(matches);
+    const byPeriod = new Map<string, Prepared[]>();
+    for (const row of matches) {
+      const group = byPeriod.get(row.period) ?? [];
+      group.push(row);
+      byPeriod.set(row.period, group);
+    }
     const total = {
       query,
       from: from ?? matches[0]?.date ?? null,
       to,
       count: spend.count,
       euros: euros(spend.spentCents),
+      months: [...byPeriod.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([period, group]) => ({
+        period,
+        euros: euros(netSpend(group).spentCents),
+      })),
     };
     if (name === "spending_total") return total;
     return {

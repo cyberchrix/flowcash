@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createCookieClient } from "@/lib/supabase/server";
+import { assistantChart, collectChartSource, type ChartSources } from "@/lib/finance/assistantChart";
+import { formatAssistantReply } from "@/lib/finance/assistantReply";
 import { AgentKind, AgentOperation, buildLedger, categoryCatalog, operationsFromBank, runAgentTool } from "@/lib/finance/spendingAgent";
 
 const TOOLS = [
@@ -88,7 +90,10 @@ function cleanHistory(value: unknown): { role: "user" | "assistant"; content: st
     if (!item || typeof item !== "object") continue;
     const message = item as { role?: unknown; content?: unknown };
     if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string") continue;
-    const content = message.content.replace(/\s+/g, " ").trim().slice(0, 800);
+    const content = (message.role === "assistant"
+      ? message.content.replace(/\r\n/g, "\n").replace(/[^\S\n]+/g, " ")
+      : message.content.replace(/\s+/g, " ")
+    ).trim().slice(0, 2000);
     if (!content) continue;
     messages.push({ role: message.role, content });
   }
@@ -139,6 +144,25 @@ async function accountOperations(locale: "fr" | "en") {
   return { operations: operationsFromBank(rows, categories ?? [], locale) };
 }
 
+function readAnswer(content: string) {
+  const trimmed = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  const candidates = start >= 0 && end > start ? [trimmed, trimmed.slice(start, end + 1)] : [trimmed];
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as { reply?: unknown; chart?: unknown };
+      if (typeof parsed.reply === "string" && parsed.reply.trim()) {
+        const chart = parsed.chart === "histogram" || parsed.chart === "bars" ? parsed.chart : "none";
+        return { reply: parsed.reply, chart };
+      }
+    } catch {
+      // The next candidate may be the JSON object inside the sentence.
+    }
+  }
+  return { reply: content, chart: "none" };
+}
+
 function replyHasDigit(value: string) {
   return /\d/.test(value);
 }
@@ -183,10 +207,12 @@ export async function POST(request: Request) {
     "The user may use everyday words that are not in that list. Pass query as the category name they mean. If a tool returns no matching category, call it again with one name from the list it returns. Do not answer that nothing was spent until a category name matches.",
     "A period key is the salary month when the account uses salary periods. current is the period that contains today.",
     `Today is ${ledger.today}. The current period is ${ledger.current}.`,
-    "Keep the reply under 80 words.",
+    "Keep the answer short. When there are several items, put them in a markdown list, one item per line, and wrap each amount in **bold**.",
+    "After the tools, reply with JSON only: {\"reply\":\"the markdown answer\",\"chart\":\"histogram\"|\"bars\"|\"none\"}. Use histogram to compare months or periods, bars to compare categories or merchants, and none for a single amount. Do not invent chart values.",
     discreet ? "Discreet mode is on. Do not include any digit, amount, percentage, or currency sign." : "",
   ].filter(Boolean).join(" ");
 
+  const chartSource: ChartSources = { periods: [], breakdown: [], latest: null };
   const messages: ChatMessage[] = [
     { role: "system", content: system },
     ...prior.map((message) => ({ role: message.role, content: message.content })),
@@ -212,9 +238,13 @@ export async function POST(request: Request) {
     if (!message) return NextResponse.json({ error: "unavailable" }, { status: 502 });
     const calls = message.tool_calls ?? [];
     if (calls.length === 0 || forceAnswer) {
-      const reply = (message.content ?? "").replace(/\s+/g, " ").trim().slice(0, 1200);
+      const answer = readAnswer(message.content ?? "");
+      const reply = formatAssistantReply(answer.reply);
       if (!reply) return NextResponse.json({ error: "unavailable" }, { status: 502 });
-      return NextResponse.json({ reply: discreet && replyHasDigit(reply) ? hidden : reply });
+      return NextResponse.json({
+        reply: discreet && replyHasDigit(reply) ? hidden : reply,
+        chart: discreet ? null : assistantChart(answer.chart, chartSource),
+      });
     }
     messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls });
     for (const call of calls) {
@@ -224,10 +254,12 @@ export async function POST(request: Request) {
       } catch {
         args = {};
       }
+      const result = runAgentTool(ledger, call.function?.name ?? "", args);
+      collectChartSource(call.function?.name ?? "", result, chartSource);
       messages.push({
         role: "tool",
         tool_call_id: call.id,
-        content: JSON.stringify(runAgentTool(ledger, call.function?.name ?? "", args)),
+        content: JSON.stringify(result),
       });
     }
   }

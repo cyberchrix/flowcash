@@ -51,6 +51,7 @@ describe("spending agent", () => {
     const total = runAgentTool(buildLedger(tobacco, "salary", "2026-12-05"), "spending_total", { query: "tabac", from: "2026-06" }) as { euros: string; count: number };
     expect(total.count).toBe(15);
     expect(total.euros).toBe("173.90");
+    expect(total).toMatchObject({ months: [{ period: "2026-06", euros: "140.00" }, { period: "2026-12", euros: "33.90" }] });
   });
 
   it("asks for a real category name when the word is not one", () => {
