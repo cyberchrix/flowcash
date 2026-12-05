@@ -74,8 +74,16 @@ export function AccountBalanceCard({
         <motion.p layout="position" transition={glide} className={`font-bold leading-none tracking-tight ${balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"} ${collapsed ? "text-[17px]" : "mt-3 text-[42px]"}`}>
           <Odometer value={money(balance.currentCents)} />
         </motion.p>
+        {collapsed && showForecast && (
+          <>
+            <svg aria-hidden="true" viewBox="0 0 28 12" className="h-2 w-4 shrink-0 text-[#A6ADBE]">
+              <path d="M1 6h22M18 1.5 25.5 6 18 10.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <p className={`whitespace-nowrap text-[17px] font-bold leading-none tracking-tight ${tone(balance.forecastCents)}`}>{money(balance.forecastCents)}</p>
+          </>
+        )}
       </div>
-      <div className={`grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
+      <div className={`grid ${collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
       <div className="min-h-0 overflow-hidden">
       {showForecast && (
         <>

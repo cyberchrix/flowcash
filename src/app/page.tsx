@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -102,6 +102,10 @@ export default function AnalyticsPage() {
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
   const balanceFolded = useRef(false);
   const [balanceCollapsed, setBalanceCollapsed] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const balanceStickyRef = useRef<HTMLDivElement>(null);
+  const balancingScroll = useRef(false);
+  const keepCollapsed = useRef(false);
   const wheelX = useRef(0);
   const swipeLock = useRef(0);
   const unit: PeriodUnit = "month";
@@ -341,6 +345,28 @@ export default function AnalyticsPage() {
   useEffect(() => {
     if (!widgetOrder.includes("categoryDonut")) setSpendFilter(null);
   }, [widgetOrder]);
+  useLayoutEffect(() => {
+    if (onCharts || !balanceCollapsed) return;
+    const align = () => {
+      const current = mainRef.current;
+      const bar = balanceStickyRef.current;
+      if (!current || !bar) return;
+      let nextTop = Infinity;
+      for (const child of current.children) {
+        if (child === bar) continue;
+        nextTop = Math.min(nextTop, child.getBoundingClientRect().top);
+      }
+      const gap = nextTop - bar.getBoundingClientRect().bottom;
+      if (gap >= -1) return;
+      balancingScroll.current = true;
+      current.scrollTop += gap;
+      if (current.scrollTop <= 0) keepCollapsed.current = true;
+      balancingScroll.current = false;
+    };
+    align();
+    const frame = requestAnimationFrame(align);
+    return () => cancelAnimationFrame(frame);
+  }, [balanceCollapsed, onCharts]);
 
   if (authLoading || loading) {
     return <LoadingScreen />;
@@ -522,15 +548,18 @@ export default function AnalyticsPage() {
     <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       <Header />
       <main
+        ref={mainRef}
         onScroll={(event) => {
-          if (onCharts) return;
+          if (onCharts || balancingScroll.current) return;
           const y = event.currentTarget.scrollTop;
-          const next = balanceFolded.current ? y > 24 : y > 96;
+          if (y > 0) keepCollapsed.current = false;
+          if (keepCollapsed.current) return;
+          const next = balanceFolded.current ? y > 0 : y > 96;
           if (next === balanceFolded.current) return;
           balanceFolded.current = next;
           setBalanceCollapsed(next);
         }}
-        className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] [overflow-anchor:none] lg:grid lg:grid-cols-2 lg:pb-[max(1rem,env(safe-area-inset-bottom))] lg:content-start"
+        className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] [overflow-anchor:none] lg:grid lg:grid-cols-2 lg:pb-[max(1rem,env(safe-area-inset-bottom))] lg:content-start"
         onPointerDown={(event) => {
           if (onCharts || balanceOpen || averageCategoryId || event.pointerType !== "touch") return;
           swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
@@ -556,6 +585,11 @@ export default function AnalyticsPage() {
           swipe.current = null;
         }}
         onWheel={(event) => {
+          if (!onCharts && balanceFolded.current && event.currentTarget.scrollTop <= 0 && event.deltaY < 0) {
+            keepCollapsed.current = false;
+            balanceFolded.current = false;
+            setBalanceCollapsed(false);
+          }
           if (onCharts || balanceOpen || averageCategoryId || Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
             wheelX.current = 0;
             return;
@@ -576,7 +610,7 @@ export default function AnalyticsPage() {
         }}
       >
         {widgetOrder.includes("balance") && !onCharts && (
-          <div className={`sticky top-0 z-20 -mx-4 bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:col-span-2 ${balanceCollapsed ? "-mb-4" : "pb-4"}`} style={{ order: -1 }}>
+          <div ref={balanceStickyRef} className={`sticky top-0 z-20 bg-[#F5F7FA] dark:bg-[#0B0C10] lg:col-span-2 ${balanceCollapsed ? "-mb-4" : "pb-4"}`} style={{ order: -1 }}>
             <AccountBalanceCard
               balance={forecastBalance}
               periodKind={periodKind}
