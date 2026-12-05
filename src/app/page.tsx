@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
@@ -12,6 +12,7 @@ import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
 import { PeriodAlertCard } from "@/components/finance/PeriodAlertCard";
 import { CategoryDonutCard } from "@/components/finance/CategoryDonutCard";
 import { OperationsCard } from "@/components/finance/OperationsCard";
+import { MonthLedgerCard } from "@/components/finance/MonthLedgerCard";
 import { ColumnBar, CategoryRing, ShareBar } from "@/components/finance/ShareBar";
 import { SavingsChart } from "@/components/finance/SavingsChart";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
@@ -23,7 +24,7 @@ import { getCategories } from "@/lib/supabase/categories";
 import { getCategoryBudgets } from "@/lib/supabase/budgets";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
-import { loadCategoryView, loadHomeWidgets, loadMonthStart, storedHomeLayout, storedHomeWidgets } from "@/lib/supabase/settings";
+import { loadCategoryView, loadHomeWidgets, loadMonthStart, storedHomeLayout } from "@/lib/supabase/settings";
 import { HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 import { ensureTransactionSync, getTransactions } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
@@ -32,6 +33,7 @@ import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { accountBalance } from "@/lib/finance/accountBalance";
 import { periodAlert } from "@/lib/finance/periodAlert";
+import { monthLedger } from "@/lib/finance/monthLedger";
 import { variableForecast } from "@/lib/finance/variableForecast";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
@@ -64,6 +66,7 @@ export default function AnalyticsPage() {
   const { locale, t } = useLocale();
   useDiscreet();
   const router = useRouter();
+  const onCharts = usePathname() === "/charts";
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [budgets, setBudgets] = useState<Awaited<ReturnType<typeof getCategoryBudgets>>>([]);
@@ -79,8 +82,9 @@ export default function AnalyticsPage() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const [categoryView, setCategoryView] = useState<"bars" | "rings">("bars");
-  const [widgetOrder, setWidgetOrder] = useState<HomeWidget[]>(() => storedHomeWidgets());
-  const [wideWidgets, setWideWidgets] = useState<HomeWidget[]>(() => storedHomeLayout().wide);
+  const initialBoard = onCharts ? storedHomeLayout().charts : storedHomeLayout();
+  const [widgetOrder, setWidgetOrder] = useState<HomeWidget[]>(() => visibleHomeWidgets(initialBoard));
+  const [wideWidgets, setWideWidgets] = useState<HomeWidget[]>(() => initialBoard.wide);
   const [opsTab, setOpsTab] = useState<"posted" | "upcoming">("posted");
   const [spendFilter, setSpendFilter] = useState<string | null>(null);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -117,8 +121,9 @@ export default function AnalyticsPage() {
       setMonthStart(await loadMonthStart(user.id));
       setCategoryView(await loadCategoryView(user.id));
       const widgets = await loadHomeWidgets(user.id);
-      setWidgetOrder(visibleHomeWidgets(widgets));
-      setWideWidgets(widgets.wide);
+      const board = onCharts ? widgets.charts : widgets;
+      setWidgetOrder(visibleHomeWidgets(board));
+      setWideWidgets(board.wide);
       const historyStart = ["2000-01-01", salaryFetchStart(range, unit), salaryFetchStart(previousRange, unit)].sort()[0];
       const [categoryRows, rows, budgetRows, expenseRows, openingRows] = await Promise.all([
         getCategories(user.id),
@@ -174,7 +179,7 @@ export default function AnalyticsPage() {
       }
     };
     load();
-  }, [user, range.start, range.end, previousRange.start, previousRange.end]);
+  }, [user, onCharts, range.start, range.end, previousRange.start, previousRange.end]);
 
   const salaryCategoryIds = useMemo(
     () => incomeCategoryIds(categories),
@@ -364,6 +369,9 @@ export default function AnalyticsPage() {
   const averageCategory = categories.find((category) => category.id === averageCategoryId);
 
   const money = (cents: number) => formatMoney(cents, locale);
+  const ledgerMonthKeys = Array.from({ length: 7 }, (_, index) => shiftAnchor("month", anchor, index - 6, 1).slice(0, 7));
+  const ledger = monthLedger({ months: ledgerMonthKeys, transactions: history, currency, monthOf });
+  const monthName = (key: string) => formatShortMonth(key, locale).replace(/\.$/, "");
   const budgetPercent = plannedTotal > 0 ? Math.round((totals.netSpend / plannedTotal) * 100) : null;
   const topCategories = categoriesOpen ? slices : slices.slice(0, categoryView === "rings" ? 3 : 5);
   const categoryRows = categoriesOpen ? slices : slices.slice(0, 8);
@@ -474,7 +482,8 @@ export default function AnalyticsPage() {
           <div className={wideWidgets.includes("categoryDonut") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("categoryDonut") }}>
             <CategoryDonutCard
               title={t("spendingByCategory")}
-              totalLabel={t("spentLabel")}
+              periodLabel={periodKind === "current" ? t("currentMonth") : formatMonthLabel(monthKey, locale)}
+              totalLabel={periodKind === "current" ? t("spentToDate") : t("spentLabel")}
               emptyLabel={t("noSpendingPeriod")}
               totalCents={categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).totalCents}
               slices={categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).slices.map((slice) => {
@@ -542,6 +551,23 @@ export default function AnalyticsPage() {
               upcomingHref={`/transactions?month=${monthKey}&tab=upcoming`}
               money={money}
               onClearFilter={() => setSpendFilter(null)}
+            />
+          </div>
+        )}
+        {widgetOrder.includes("months") && ledger && (
+          <div className={wideWidgets.includes("months") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("months") }}>
+            <MonthLedgerCard
+              title={t("monthLedger")}
+              columns={[t("monthColumn"), t("income"), t("spent"), t("net")]}
+              rows={ledger.rows.map((row) => ({ ...row, month: monthName(row.month) }))}
+              total={{ netCents: ledger.netCents, label: t("total") }}
+              highlights={[
+                { label: t("bestMonth"), value: t("inMonth", { amount: money(ledger.best.netCents), month: monthName(ledger.best.month) }), tone: ledger.best.netCents < 0 ? "negative" : "positive" },
+                { label: t("worstMonth"), value: t("inMonth", { amount: money(ledger.worst.netCents), month: monthName(ledger.worst.month) }), tone: ledger.worst.netCents < 0 ? "negative" : "positive" },
+                { label: t("onAverage"), value: t("perMonth", { amount: money(ledger.averageCents) }), tone: ledger.averageCents < 0 ? "negative" : "positive" },
+                ...(ledger.change ? [{ label: t("biggestChange"), value: t("monthChange", { amount: money(ledger.change.cents), from: monthName(ledger.change.from), to: monthName(ledger.change.to) }), tone: ledger.change.cents < 0 ? "negative" as const : "positive" as const }] : []),
+              ]}
+              money={money}
             />
           </div>
         )}
@@ -840,7 +866,7 @@ export default function AnalyticsPage() {
         {widgetOrder.length === 0 && (
           <div className="px-1">
             <p className="text-sm text-gray-500">{t("noWidgets")}</p>
-            <Link href="/parameters#synthesis-widgets" className="mt-3 inline-flex rounded-full bg-flow-primary px-4 py-2 text-sm font-semibold text-white">{t("chooseWidgets")}</Link>
+            <Link href={onCharts ? "/parameters#charts-widgets" : "/parameters#synthesis-widgets"} className="mt-3 inline-flex rounded-full bg-flow-primary px-4 py-2 text-sm font-semibold text-white">{t("chooseWidgets")}</Link>
           </div>
         )}
       </main>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { BanknotesIcon, ChartBarIcon, ChartPieIcon, EllipsisHorizontalIcon, Cog6ToothIcon } from "@heroicons/react/24/outline";
+import { BanknotesIcon, ChartBarIcon, ChartPieIcon, EllipsisHorizontalIcon, Cog6ToothIcon, PresentationChartLineIcon } from "@heroicons/react/24/outline";
 import { useLocale } from "@/contexts/LocaleContext";
 
 interface NavItemProps {
@@ -75,7 +75,7 @@ export function BottomNav() {
   return (
     <nav className="z-50 flex shrink-0 justify-center bg-[#F5F7FA] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 dark:bg-[#191A1F] lg:hidden">
       <div className="w-full max-w-md mx-auto px-5">
-        <div className={`grid w-full grid-cols-3 items-start rounded-3xl border border-gray-200 bg-white px-2 py-4 transition-all duration-300 dark:border-transparent dark:bg-[#262A35] ${
+        <div className={`grid w-full grid-cols-4 items-start rounded-3xl border border-gray-200 bg-white px-2 py-4 transition-all duration-300 dark:border-transparent dark:bg-[#262A35] ${
           hasOverflow || isScrolled ? "shadow-lg" : "shadow-flowNav"
         }`}>
         <div className="flex min-w-0 justify-center">
@@ -93,6 +93,15 @@ export function BottomNav() {
             icon={<BanknotesIcon className="h-6 w-6" />}
             label={t("transactions")}
             active={isTransactionsActive}
+          />
+        </div>
+
+        <div className="flex min-w-0 justify-center">
+          <NavItem
+            href="/charts"
+            icon={<PresentationChartLineIcon className="h-6 w-6" />}
+            label={t("charts")}
+            active={pathname === "/charts"}
           />
         </div>
 

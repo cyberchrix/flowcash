@@ -8,7 +8,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { CategoryView, getUserSettings, loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, saveMonthStart, storedHomeLayout, updateUserSettings } from "@/lib/supabase/settings";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
-import { HomeLayout, HomeWidget } from "@/lib/finance/homeWidgets";
+import { HomeLayout, HomeWidget, WidgetBoard } from "@/lib/finance/homeWidgets";
 import { MonthStart } from "@/lib/finance/salaryPeriod";
 import { getCategories, createCategory, deleteCategory, updateCategory } from "@/lib/supabase/categories";
 import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon, Bars3Icon } from "@heroicons/react/24/outline";
@@ -56,6 +56,7 @@ const TILE_LABEL = {
   shortfall: "periodAlert",
   categoryDonut: "spendingByCategory",
   operations: "operationsTitle",
+  months: "monthLedger",
   forecast: "forecastLeft",
   spending: "monthSpending",
   categories: "topCategories",
@@ -87,7 +88,7 @@ type TileDrag = {
   lifted: boolean;
 };
 
-function TileOrder({ layout, onChange }: { layout: HomeLayout; onChange: (next: HomeLayout) => void }) {
+function TileOrder({ layout, onChange }: { layout: WidgetBoard; onChange: (next: WidgetBoard) => void }) {
   const { t } = useLocale();
   const [order, setOrder] = useState(layout.order);
   const [drag, setDrag] = useState<TileDrag | null>(null);
@@ -907,9 +908,28 @@ export default function ParametersPage() {
           <TileOrder
             layout={widgetLayout}
             onChange={(next) => {
-              setWidgetLayout(next);
+              const saved = { ...widgetLayout, order: next.order, hidden: next.hidden, wide: next.wide };
+              setWidgetLayout(saved);
               if (!user) return;
-              void saveHomeWidgets(user.id, next).catch((error: unknown) => showError(error instanceof Error ? error.message : t("homeWidgets")));
+              void saveHomeWidgets(user.id, saved).catch((error: unknown) => showError(error instanceof Error ? error.message : t("homeWidgets")));
+            }}
+          />
+        </div>
+
+        <div
+          id="charts-widgets"
+          className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
+          style={{ boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)" }}
+        >
+          <h2 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">{t("chartsWidgets")}</h2>
+          <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("chartsWidgetsHint")}</p>
+          <TileOrder
+            layout={widgetLayout.charts}
+            onChange={(next) => {
+              const saved = { ...widgetLayout, charts: { order: next.order, hidden: next.hidden, wide: next.wide } };
+              setWidgetLayout(saved);
+              if (!user) return;
+              void saveHomeWidgets(user.id, saved).catch((error: unknown) => showError(error instanceof Error ? error.message : t("chartsWidgets")));
             }}
           />
         </div>

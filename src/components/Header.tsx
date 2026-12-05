@@ -1,10 +1,9 @@
 "use client";
 
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { UserIcon } from "@heroicons/react/24/solid";
-import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
@@ -14,6 +13,7 @@ import { MessageKey } from "@/lib/i18n/messages";
 const PAGE_TITLE: Record<string, MessageKey> = {
   "/expenses": "expenses",
   "/account": "myAccount",
+  "/charts": "charts",
   "/parameters": "parameters",
   "/budget": "budget",
   "/history": "history",
@@ -25,6 +25,8 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   const { user } = useAuth();
   const { t } = useLocale();
   const { discreet, toggleDiscreet } = useDiscreet();
+  const [accountMenu, setAccountMenu] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const pageTitle = title ?? (pathname.startsWith("/budget/") ? t("budget") : PAGE_TITLE[pathname] ? t(PAGE_TITLE[pathname]) : "");
 
@@ -33,6 +35,26 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--availo-header", demo ? "6.25rem" : "4rem");
   }, [demo]);
+
+  useEffect(() => {
+    setAccountMenu(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!accountMenu) return;
+    const close = (event: PointerEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenu(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAccountMenu(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [accountMenu]);
 
   const goHome = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (pathname !== "/analytics" && pathname !== "/") return;
@@ -117,8 +139,12 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   };
 
   const avatar = user ? (
-    <Link
-      href="/account"
+    <button
+      type="button"
+      aria-expanded={accountMenu}
+      aria-haspopup="menu"
+      aria-label={t("myAccount")}
+      onClick={() => setAccountMenu((open) => !open)}
       className="flex h-9 w-9 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"
       style={isGuestUser(user.id) ? undefined : getBorderStyle()}
       title={t("myAccount")}
@@ -146,7 +172,7 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
           </div>
         )}
       </div>
-    </Link>
+    </button>
   ) : (
     <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700">
       <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-300">U</span>
@@ -169,18 +195,29 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
           {center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
         </div>
         {trailing}
-        {user ? (
-          <button
-            type="button"
-            aria-pressed={discreet}
-            aria-label={t(discreet ? "showAmounts" : "hideAmounts")}
-            onClick={toggleDiscreet}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-gray-700 hover:bg-black/5 dark:text-gray-200 dark:hover:bg-white/10"
-          >
-            {discreet ? <EyeSlashIcon className="h-5 w-5" /> : <EyeIcon className="h-5 w-5" />}
-          </button>
-        ) : null}
-        <div className="shrink-0">{avatar}</div>
+        <div className="relative shrink-0" ref={accountMenuRef}>
+          {avatar}
+          {accountMenu && user && (
+            <div role="menu" className="absolute right-0 top-full z-[70] mt-2 w-64 rounded-2xl border border-gray-200 bg-white p-2 shadow-lg dark:border-white/10 dark:bg-[#17191F]">
+              <div className="flex items-center justify-between gap-3 rounded-xl px-3 py-2">
+                <span className="text-sm font-medium text-gray-900 dark:text-white">{t("discreetMode")}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={discreet}
+                  aria-label={t("discreetMode")}
+                  onClick={toggleDiscreet}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${discreet ? "bg-flow-primary" : "bg-gray-300 dark:bg-white/20"}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${discreet ? "translate-x-6" : "translate-x-1"}`} />
+                </button>
+              </div>
+              <Link href="/account" role="menuitem" onClick={() => setAccountMenu(false)} className="block rounded-xl px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 dark:text-white dark:hover:bg-white/10">
+                {t("myAccount")}
+              </Link>
+            </div>
+          )}
+        </div>
       </div>
     </header>
     </>
