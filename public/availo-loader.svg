@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180" fill="none" role="img" aria-label="Availo">
+  <defs>
+    <linearGradient id="availo-mark" x1="30" y1="90" x2="330" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FB0DD4"/>
+      <stop offset="0.55" stop-color="#E018EA"/>
+      <stop offset="1" stop-color="#A42CFD"/>
+    </linearGradient>
+    <mask id="availo-cut" maskUnits="userSpaceOnUse">
+      <rect width="360" height="180" fill="white"/>
+      <line x1="118" y1="140" x2="228" y2="56" stroke="black" stroke-width="26" stroke-linecap="butt"/>
+    </mask>
+  </defs>
+  <path mask="url(#availo-cut)" d="M36 128 L128 36 L210 148 L324 40" stroke="url(#availo-mark)" stroke-opacity="0.22" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+  <path pathLength="100" stroke-dasharray="100" stroke-dashoffset="0" mask="url(#availo-cut)" d="M36 128 L128 36 L210 148 L324 40" stroke="url(#availo-mark)" stroke-width="52" stroke-linecap="round" stroke-linejoin="round">
+    <animate attributeName="stroke-dashoffset" values="100;0;0" keyTimes="0;0.72;1" dur="1.7s" repeatCount="indefinite" calcMode="spline" keySplines="0.45 0 0.2 1;0 0 1 1"/>
+  </path>
+</svg>

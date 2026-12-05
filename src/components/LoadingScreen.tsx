@@ -1,7 +1,6 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
-import Image from "next/image";
 
 let holders = 0;
 let host: HTMLDivElement | null = null;
@@ -14,11 +13,12 @@ function ensureHost() {
   host.className = "fixed inset-0 z-[200] flex items-center justify-center bg-[#F5F7FA] dark:bg-[#191A1F]";
   host.style.backgroundColor = "Canvas";
   const image = document.createElement("img");
-  image.src = "/availo-logo.png";
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  image.src = reduce ? "/availo-mark.svg" : "/availo-loader.svg";
   image.alt = "";
-  image.width = 64;
-  image.height = 71;
-  image.className = "h-auto w-16";
+  image.width = 112;
+  image.height = 56;
+  image.className = "h-auto w-28";
   host.appendChild(image);
   document.body.appendChild(host);
   return host;
@@ -46,7 +46,8 @@ export function LoadingScreen() {
 
   return (
     <div ref={inlineRef} className="fixed inset-0 z-[200] flex items-center justify-center bg-[#F5F7FA] dark:bg-[#191A1F]" style={{ backgroundColor: "Canvas" }}>
-      <Image src="/availo-logo.png" alt="" width={64} height={71} priority className="h-auto w-16" />
+      <img src="/availo-loader.svg" alt="" width={112} height={56} className="h-auto w-28 motion-reduce:hidden" />
+      <img src="/availo-mark.svg" alt="" width={112} height={56} className="hidden h-auto w-28 motion-reduce:block" />
     </div>
   );
 }

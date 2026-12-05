@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { motion } from "framer-motion";
 
 export function SplashScreen() {
@@ -11,13 +10,8 @@ export function SplashScreen() {
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.5, ease: "easeOut" }}
       >
-        <Image
-          src="/availo-logo.png"
-          alt="Availo Icon"
-          width={80}
-          height={80}
-          priority
-        />
+        <img src="/availo-loader.svg" alt="Availo" width={112} height={56} className="h-auto w-28 motion-reduce:hidden" />
+        <img src="/availo-mark.svg" alt="" width={112} height={56} className="hidden h-auto w-28 motion-reduce:block" />
       </motion.div>
     </div>
   );

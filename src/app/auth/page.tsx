@@ -9,7 +9,6 @@ import { supabase } from "@/lib/supabase";
 import { enterGuest } from "@/lib/guest/session";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { useAuth } from "@/hooks/useAuth";
-import Image from "next/image";
 import { motion } from "framer-motion";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { UserIcon } from "@heroicons/react/24/solid";
@@ -160,13 +159,7 @@ export default function AuthPage() {
       >
         {/* Logo */}
         <div className="mb-8 flex justify-center">
-          <Image
-            src="/availo-icon.png"
-            alt="Availo"
-            width={80}
-            height={80}
-            priority
-          />
+          <img src="/availo-mark.svg" alt="Availo" className="h-12 w-auto" />
         </div>
 
         {/* Card */}
