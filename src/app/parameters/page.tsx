@@ -114,7 +114,7 @@ function TileOrder({ layout, onChange }: { layout: HomeLayout; onChange: (next: 
     if (!current.lifted || current.over === current.index) return;
     const next = reorderTiles(orderRef.current, current.index, current.over);
     setOrder(next);
-    onChange({ version: layoutRef.current.version, order: next, hidden: layoutRef.current.hidden });
+    onChange({ ...layoutRef.current, order: next });
   };
 
   useEffect(() => {
@@ -197,12 +197,34 @@ function TileOrder({ layout, onChange }: { layout: HomeLayout; onChange: (next: 
                 if (nextIndex < 0 || nextIndex >= order.length) return;
                 const next = reorderTiles(order, index, nextIndex);
                 setOrder(next);
-                onChange({ version: layout.version, order: next, hidden: layout.hidden });
+                onChange({ ...layout, order: next });
               }}
             >
               <Bars3Icon className="h-5 w-5" />
             </button>
             <span className="min-w-0 flex-1 select-none text-sm font-medium text-gray-900 dark:text-gray-100">{label}</span>
+            <div className="flex shrink-0 rounded-full bg-gray-100 p-0.5 dark:bg-black/30" onPointerDown={(event) => event.stopPropagation()}>
+              {([false, true] as const).map((full) => {
+                const selected = layout.wide.includes(id) === full;
+                return (
+                  <button
+                    key={full ? "full" : "half"}
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={t(full ? "widgetFull" : "widgetHalf")}
+                    onClick={() => {
+                      const wide = full
+                        ? (layout.wide.includes(id) ? layout.wide : [...layout.wide, id])
+                        : layout.wide.filter((item) => item !== id);
+                      onChange({ ...layout, order, wide });
+                    }}
+                    className={`min-w-8 rounded-full px-2 py-1 text-xs font-semibold ${selected ? "bg-white text-gray-900 shadow-sm dark:bg-[#3A4150] dark:text-white" : "text-gray-500"}`}
+                  >
+                    {full ? "1" : "1/2"}
+                  </button>
+                );
+              })}
+            </div>
             <button
               type="button"
               role="switch"
@@ -213,7 +235,7 @@ function TileOrder({ layout, onChange }: { layout: HomeLayout; onChange: (next: 
                 const hidden = shown
                   ? [...layout.hidden, id]
                   : layout.hidden.filter((hiddenId) => hiddenId !== id);
-                onChange({ version: layout.version, order, hidden });
+                onChange({ ...layout, order, hidden });
               }}
               className={`relative inline-flex h-6 w-11 shrink-0 touch-manipulation items-center rounded-full transition-colors ${shown ? "bg-flow-primary" : "bg-gray-300 dark:bg-white/20"}`}
             >

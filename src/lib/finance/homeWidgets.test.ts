@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOME_WIDGETS, NEW_HOME_WIDGETS, homeLayout, homeLayoutJson, savedLayoutVersion, visibleHomeWidgets } from "./homeWidgets";
+import { DEFAULT_WIDE_WIDGETS, HOME_WIDGETS, NEW_HOME_WIDGETS, homeLayout, homeLayoutJson, savedLayoutVersion, visibleHomeWidgets } from "./homeWidgets";
 
 const freshIds = new Set<string>(NEW_HOME_WIDGETS);
 const legacy = HOME_WIDGETS.filter((id) => !freshIds.has(id));
@@ -9,6 +9,7 @@ describe("home widgets", () => {
     expect(visibleHomeWidgets(homeLayout(null))).toEqual([...NEW_HOME_WIDGETS]);
     expect(visibleHomeWidgets(homeLayout("not json"))).toEqual([...NEW_HOME_WIDGETS]);
     expect(homeLayout(null).hidden).toEqual(legacy);
+    expect(homeLayout(null).wide).toEqual(DEFAULT_WIDE_WIDGETS);
   });
 
   it("shows the new tiles once and keeps the previous order hidden", () => {
@@ -29,11 +30,18 @@ describe("home widgets", () => {
       version: 2,
       order: ["transactions", "forecast", "balance"],
       hidden: ["forecast"],
+      wide: ["transactions"],
     });
     const layout = homeLayout(saved);
     expect(visibleHomeWidgets(layout)[0]).toBe("transactions");
     expect(visibleHomeWidgets(layout)).not.toContain("forecast");
     expect(visibleHomeWidgets(layout)).toContain("balance");
+    expect(layout.wide).toEqual(["transactions"]);
     expect(layout.order).toEqual(["transactions", "forecast", "balance", ...HOME_WIDGETS.filter((id) => id !== "transactions" && id !== "forecast" && id !== "balance")]);
+  });
+
+  it("keeps an empty desktop width choice", () => {
+    const layout = homeLayout(JSON.stringify({ version: 2, order: ["balance"], hidden: [], wide: [] }));
+    expect(layout.wide).toEqual([]);
   });
 });

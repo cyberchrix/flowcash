@@ -32,7 +32,7 @@ export function AccountBalanceCard({
     );
   }
   return (
-    <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F] lg:col-span-2">
+    <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
       <p className="text-sm text-gray-500">{title}</p>
       <p className={`mt-1 text-[40px] font-bold leading-none tracking-tight ${balance.currentCents < 0 ? "text-[#FF8A9B]" : "text-gray-900 dark:text-white"}`}>
         <Odometer value={money(balance.currentCents)} />

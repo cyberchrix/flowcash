@@ -22,7 +22,7 @@ import { getCategories } from "@/lib/supabase/categories";
 import { getCategoryBudgets } from "@/lib/supabase/budgets";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
-import { loadCategoryView, loadHomeWidgets, loadMonthStart, storedHomeWidgets } from "@/lib/supabase/settings";
+import { loadCategoryView, loadHomeWidgets, loadMonthStart, storedHomeLayout, storedHomeWidgets } from "@/lib/supabase/settings";
 import { HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 import { ensureTransactionSync, getTransactions } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
@@ -74,6 +74,7 @@ export default function AnalyticsPage() {
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const [categoryView, setCategoryView] = useState<"bars" | "rings">("bars");
   const [widgetOrder, setWidgetOrder] = useState<HomeWidget[]>(() => storedHomeWidgets());
+  const [wideWidgets, setWideWidgets] = useState<HomeWidget[]>(() => storedHomeLayout().wide);
   const [opsTab, setOpsTab] = useState<"posted" | "upcoming">("posted");
   const [spendFilter, setSpendFilter] = useState<string | null>(null);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -109,7 +110,9 @@ export default function AnalyticsPage() {
       if (!user) return;
       setMonthStart(await loadMonthStart(user.id));
       setCategoryView(await loadCategoryView(user.id));
-      setWidgetOrder(visibleHomeWidgets(await loadHomeWidgets(user.id)));
+      const widgets = await loadHomeWidgets(user.id);
+      setWidgetOrder(visibleHomeWidgets(widgets));
+      setWideWidgets(widgets.wide);
       const historyStart = ["2000-01-01", salaryFetchStart(range, unit), salaryFetchStart(previousRange, unit)].sort()[0];
       const [categoryRows, rows, budgetRows, expenseRows, openingRows] = await Promise.all([
         getCategories(user.id),
@@ -365,7 +368,7 @@ export default function AnalyticsPage() {
         }}
       >
         {widgetOrder.includes("balance") && (
-          <div className="lg:col-span-2" style={{ order: widgetOrder.indexOf("balance") }}>
+          <div className={wideWidgets.includes("balance") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("balance") }}>
             <AccountBalanceCard
               balance={balance}
               periodKind={periodKind}
@@ -376,7 +379,7 @@ export default function AnalyticsPage() {
           </div>
         )}
         {widgetOrder.includes("categoryDonut") && (
-          <div style={{ order: widgetOrder.indexOf("categoryDonut") }}>
+          <div className={wideWidgets.includes("categoryDonut") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("categoryDonut") }}>
             <CategoryDonutCard
               title={t("spendingByCategory")}
               totalLabel={t("spentLabel")}
@@ -400,7 +403,7 @@ export default function AnalyticsPage() {
           </div>
         )}
         {widgetOrder.includes("operations") && (
-          <div style={{ order: widgetOrder.indexOf("operations") }}>
+          <div className={wideWidgets.includes("operations") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("operations") }}>
             <OperationsCard
               title={t("operationsTitle")}
               seeAll={t("seeAll")}
@@ -450,7 +453,7 @@ export default function AnalyticsPage() {
             />
           </div>
         )}
-        {widgetOrder.includes("forecast") && <section className={`${card} lg:col-span-2`} style={{ order: widgetOrder.indexOf("forecast") }}>
+        {widgetOrder.includes("forecast") && <section className={`${card} ${wideWidgets.includes("forecast") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("forecast") }}>
           <p className={cardTitle}>{t("forecastLeft")}</p>
           <p className={`mt-2 text-[34px] font-bold leading-none tracking-tight ${projectedLeft < 0 ? "text-red-400" : "text-[#34D399]"}`}>
             <Odometer key={`${monthKey}-forecast`} value={money(projectedLeft)} />
@@ -497,7 +500,7 @@ export default function AnalyticsPage() {
           </div>
         </section>}
 
-        {widgetOrder.includes("spending") && <section className={card} style={{ order: widgetOrder.indexOf("spending") }}>
+        {widgetOrder.includes("spending") && <section className={`${card} ${wideWidgets.includes("spending") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("spending") }}>
           <p className={cardTitle}>{t("monthSpending")}</p>
           <p className="mt-2 text-[34px] font-bold leading-none tracking-tight text-gray-900 dark:text-white">
             <Odometer key={`${monthKey}-spent`} value={money(totals.netSpend)} />
@@ -513,7 +516,7 @@ export default function AnalyticsPage() {
           )}
         </section>}
 
-        {widgetOrder.includes("categories") && <section className={card} style={{ order: widgetOrder.indexOf("categories") }}>
+        {widgetOrder.includes("categories") && <section className={`${card} ${wideWidgets.includes("categories") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("categories") }}>
           <div className="flex items-baseline justify-between gap-3">
             <h2 className={cardTitle}>{t("topCategories")}</h2>
             {categoryView === "rings" && <p className="shrink-0 text-xs text-gray-500">{t("sinceDate", { date: formatDayMonth(periodStart, locale) })}</p>}
@@ -589,7 +592,7 @@ export default function AnalyticsPage() {
           )}
         </section>}
 
-        {widgetOrder.includes("transactions") && <section className={card} style={{ order: widgetOrder.indexOf("transactions") }}>
+        {widgetOrder.includes("transactions") && <section className={`${card} ${wideWidgets.includes("transactions") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("transactions") }}>
           <h2 className={cardTitle}>{t("latestOperations")}</h2>
           <div className="mt-2 lg:grid lg:grid-cols-2 lg:gap-x-6">
             {latestOperations.map((transaction, index) => {
@@ -624,7 +627,7 @@ export default function AnalyticsPage() {
           )}
         </section>}
 
-        {widgetOrder.includes("upcoming") && <section className={card} style={{ order: widgetOrder.indexOf("upcoming") }}>
+        {widgetOrder.includes("upcoming") && <section className={`${card} ${wideWidgets.includes("upcoming") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("upcoming") }}>
           <div className="flex items-center justify-between gap-3">
             <h2 className={cardTitle}>{t("upcoming")}</h2>
             <p className="money shrink-0 rounded-full bg-[#6D4AFF] px-3 py-1.5 text-[13px] font-semibold leading-none text-white">{money(upcomingTotal)}</p>
@@ -662,7 +665,7 @@ export default function AnalyticsPage() {
           )}
         </section>}
 
-        {widgetOrder.includes("chart") && <section className={card} style={{ order: widgetOrder.indexOf("chart") }}>
+        {widgetOrder.includes("chart") && <section className={`${card} ${wideWidgets.includes("chart") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("chart") }}>
           <h2 className={cardTitle}>{t("sixMonths")}</h2>
           <div className="mt-4 flex h-28 items-end gap-2 lg:h-48">
             {months.map((monthAnchor, index) => {
@@ -682,7 +685,7 @@ export default function AnalyticsPage() {
           {unfinished && <p className="mt-1 text-[11px] text-gray-500">{t("unfinished")}</p>}
         </section>}
 
-        {widgetOrder.includes("savings") && <section className={`${card} lg:col-span-2`} style={{ order: widgetOrder.indexOf("savings") }}>
+        {widgetOrder.includes("savings") && <section className={`${card} ${wideWidgets.includes("savings") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("savings") }}>
           <h2 className={cardTitle}>{t("savings")}</h2>
           <div className="mt-4 flex items-center gap-3">
             <div className="w-[7.5rem] shrink-0 sm:w-44">
@@ -702,7 +705,7 @@ export default function AnalyticsPage() {
           </div>
         </section>}
 
-        {widgetOrder.includes("merchants") && <section className={card} style={{ order: widgetOrder.indexOf("merchants") }}>
+        {widgetOrder.includes("merchants") && <section className={`${card} ${wideWidgets.includes("merchants") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("merchants") }}>
           <h2 className={cardTitle}>{t("topMerchants")}</h2>
           <div className="mt-3 space-y-3">
             {merchants.slice(0, 8).map(([name, info], index) => (
@@ -719,7 +722,7 @@ export default function AnalyticsPage() {
           </div>
         </section>}
 
-        {widgetOrder.includes("figures") && <section className={card} style={{ order: widgetOrder.indexOf("figures") }}>
+        {widgetOrder.includes("figures") && <section className={`${card} ${wideWidgets.includes("figures") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("figures") }}>
           <button type="button" onClick={() => setDetailsOpen((open) => !open)} className={`flex w-full items-center justify-between ${cardTitle} lg:pointer-events-none`} aria-expanded={detailsOpen}>
             {t("moreFigures")}
             <span className="lg:hidden" aria-hidden="true">{detailsOpen ? "⌃" : "›"}</span>

@@ -17,10 +17,13 @@ export const HOME_LAYOUT_VERSION = 2;
 
 export type HomeWidget = (typeof HOME_WIDGETS)[number];
 
+export const DEFAULT_WIDE_WIDGETS: HomeWidget[] = ["balance", "forecast", "savings"];
+
 export type HomeLayout = {
   version: number;
   order: HomeWidget[];
   hidden: HomeWidget[];
+  wide: HomeWidget[];
 };
 
 const WIDGET_IDS = new Set<string>(HOME_WIDGETS);
@@ -40,24 +43,34 @@ function freshLayout(): HomeLayout {
     version: HOME_LAYOUT_VERSION,
     order: [...HOME_WIDGETS],
     hidden: HOME_WIDGETS.filter((id) => !NEW_WIDGET_IDS.has(id)),
+    wide: [...DEFAULT_WIDE_WIDGETS],
   };
 }
 
-function readSaved(raw: string): { version: number; order: HomeWidget[]; hidden: HomeWidget[] } | null {
+function readWide(value: unknown): HomeWidget[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const wide: HomeWidget[] = [];
+  for (const id of value) {
+    if (isWidget(id) && !wide.includes(id)) wide.push(id);
+  }
+  return wide;
+}
+
+function readSaved(raw: string): { version: number; order: HomeWidget[]; hidden: HomeWidget[]; wide?: HomeWidget[] } | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
       return { version: 0, order: [...HOME_WIDGETS], hidden: parsed.filter(isWidget) };
     }
     if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { order?: unknown }).order)) return null;
-    const record = parsed as { version?: unknown; order: unknown[]; hidden?: unknown };
+    const record = parsed as { version?: unknown; order: unknown[]; hidden?: unknown; wide?: unknown };
     const order: HomeWidget[] = [];
     for (const id of record.order) {
       if (isWidget(id) && !order.includes(id)) order.push(id);
     }
     const hidden = Array.isArray(record.hidden) ? record.hidden.filter(isWidget) : [];
     const version = typeof record.version === "number" ? record.version : 0;
-    return { version, order, hidden };
+    return { version, order, hidden, wide: readWide(record.wide) };
   } catch {
     return null;
   }
@@ -68,14 +81,16 @@ export function homeLayout(raw: string | null | undefined): HomeLayout {
   if (!raw) return freshLayout();
   const saved = readSaved(raw);
   if (!saved) return freshLayout();
+  const wide = saved.wide ?? [...DEFAULT_WIDE_WIDGETS];
   if (saved.version >= HOME_LAYOUT_VERSION) {
-    return { version: HOME_LAYOUT_VERSION, order: withEveryWidget(saved.order), hidden: saved.hidden };
+    return { version: HOME_LAYOUT_VERSION, order: withEveryWidget(saved.order), hidden: saved.hidden, wide };
   }
   const legacy = withEveryWidget(saved.order).filter((id) => !NEW_WIDGET_IDS.has(id));
   return {
     version: HOME_LAYOUT_VERSION,
     order: [...NEW_HOME_WIDGETS, ...legacy],
     hidden: legacy,
+    wide,
   };
 }
 
@@ -95,5 +110,6 @@ export function homeLayoutJson(layout: HomeLayout): string {
     version: HOME_LAYOUT_VERSION,
     order: withEveryWidget(layout.order),
     hidden: layout.hidden.filter(isWidget),
+    wide: layout.wide.filter(isWidget),
   });
 }
