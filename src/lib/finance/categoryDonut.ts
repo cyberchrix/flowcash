@@ -1,8 +1,9 @@
-export type DonutInput = { id: string; amountCents: number };
+export type DonutInput = { id: string; amountCents: number; count: number };
 
 export type DonutSlice = {
   id: string;
   amountCents: number;
+  count: number;
   share: number;
   categoryIds: string[];
 };
@@ -18,13 +19,15 @@ export function categoryDonut(entries: DonutInput[]) {
   const slices: DonutSlice[] = top.map((entry) => ({
     id: entry.id,
     amountCents: entry.amountCents,
+    count: entry.count,
     share: entry.amountCents / totalCents,
     categoryIds: [entry.id],
   }));
   const otherIds = rest.map((entry) => entry.id);
   if (rest.length > 0) {
     const amountCents = rest.reduce((sum, entry) => sum + entry.amountCents, 0);
-    slices.push({ id: "others", amountCents, share: amountCents / totalCents, categoryIds: otherIds });
+    const count = rest.reduce((sum, entry) => sum + entry.count, 0);
+    slices.push({ id: "others", amountCents, count, share: amountCents / totalCents, categoryIds: otherIds });
   }
   return { totalCents, slices, otherIds };
 }

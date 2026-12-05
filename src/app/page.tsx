@@ -39,7 +39,7 @@ import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
 import { MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
-import { categoryAverageMonths, savingsByMonth, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
+import { categoryAverageMonths, operationCountByCategory, savingsByMonth, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
 import { bankParentIds, incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
@@ -279,10 +279,12 @@ export default function AnalyticsPage() {
     () => averageCategoryId ? categoryAverageMonths(history, currency, monthKey, averageCategoryId, monthOf) : null,
     [averageCategoryId, history, monthKey, monthOf],
   );
+  const categoryCounts = operationCountByCategory(transactions, currency);
   const slices = [...byCategory.entries()]
     .map(([categoryId, amount]) => ({
       category: categories.find((category) => category.id === categoryId) ?? { id: "none", name: "Uncategorized", color: "#A1A1A1" },
       amount,
+      count: categoryCounts.get(categoryId) ?? 0,
     }))
     .filter((slice) => slice.amount > 0)
     .sort((a, b) => b.amount - a.amount);
@@ -422,10 +424,12 @@ export default function AnalyticsPage() {
     );
     const periodPreviousTotals = totalsFor(history.filter((row) => previousKeys.includes(monthOf(row.date))), currency);
     const kind = today < window.start ? "future" as const : today > window.end ? "past" as const : "current" as const;
+    const periodCounts = operationCountByCategory(periodTransactions, currency);
     const periodSlices = [...spendByCategory(periodTransactions, currency).entries()]
       .map(([categoryId, amount]) => ({
         category: categories.find((category) => category.id === categoryId) ?? { id: "none", name: "Uncategorized", color: "#A1A1A1" },
         amount,
+        count: periodCounts.get(categoryId) ?? 0,
       }))
       .filter((slice) => slice.amount > 0)
       .sort((left, right) => right.amount - left.amount);
@@ -654,7 +658,7 @@ export default function AnalyticsPage() {
           const cardSlices = view?.slices ?? slices;
           const cardKind = view?.periodKind ?? periodKind;
           const cardKey = view?.key ?? monthKey;
-          const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount })));
+          const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount, count: slice.count })));
           return (
             <div className={wideWidgets.includes("categoryDonut") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("categoryDonut") }}>
               <CategoryDonutCard
@@ -677,6 +681,7 @@ export default function AnalyticsPage() {
                   setOpsTab("posted");
                 }}
                 money={money}
+                shareLabel={(percent, count) => t("categoryShare", { percent, operations: count === 1 ? t("oneTransaction") : t("transactionCount", { count }) })}
               />
             </div>
           );
@@ -687,7 +692,7 @@ export default function AnalyticsPage() {
           const cardSlices = view?.slices ?? slices;
           const cardUpcoming = view?.upcoming ?? upcoming;
           const cardKey = view?.key ?? monthKey;
-          const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount })));
+          const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount, count: slice.count })));
           return (
             <div className={wideWidgets.includes("operations") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("operations") }}>
               <OperationsCard

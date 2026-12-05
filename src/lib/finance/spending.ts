@@ -63,6 +63,17 @@ export function spendByCategory(transactions: SpendingTransaction[], currency: s
   return totals;
 }
 
+/** Posted expenses in each category. A refund does not count as an operation. */
+export function operationCountByCategory(transactions: SpendingTransaction[], currency: string) {
+  const counts = new Map<string | null, number>();
+  for (const transaction of transactions) {
+    if (transaction.currency !== currency || transaction.kind !== "expense" || transaction.amountCents >= 0) continue;
+    const key = transaction.categoryId;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function nextMonthKey(month: string): string {
   const [year, monthNumber] = month.split("-").map(Number);
   const next = monthNumber === 12 ? 1 : monthNumber + 1;

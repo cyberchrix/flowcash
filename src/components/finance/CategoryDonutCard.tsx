@@ -15,6 +15,7 @@ export function CategoryDonutCard({
   selected,
   onSelect,
   money,
+  shareLabel,
 }: {
   title: string;
   periodLabel: string;
@@ -25,6 +26,7 @@ export function CategoryDonutCard({
   selected: string | null;
   onSelect: (id: string) => void;
   money: (cents: number) => string;
+  shareLabel: (percent: number, count: number) => string;
 }) {
   const radius = 52;
   const gap = slices.length > 1 ? 4 : 0;
@@ -89,13 +91,13 @@ export function CategoryDonutCard({
                 const percent = Math.round(slice.share * 100);
                 return (
                   <button key={slice.id} type="button" onClick={() => onSelect(slice.id)} aria-pressed={active} className="flex w-full items-start gap-2 text-left">
-                    <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: slice.color }} />
-                    <span className="min-w-0">
-                      <span className={`block truncate text-sm ${active ? "font-semibold text-gray-900 dark:text-white" : "text-gray-700 dark:text-gray-200"}`}>{slice.name}</span>
-                      <span className="mt-0.5 block text-sm leading-none">
-                        <span className="tabular-nums text-gray-500">{money(slice.amountCents)}</span>
-                        <span className="ml-2 font-semibold tabular-nums text-gray-900 dark:text-white">{percent}%</span>
+                    <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: slice.color }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className={`min-w-0 truncate text-sm ${active ? "font-semibold text-gray-900 dark:text-white" : "text-gray-700 dark:text-gray-200"}`}>{slice.name}</span>
+                        <span className="shrink-0 text-sm tabular-nums text-gray-900 dark:text-white">{money(slice.amountCents)}</span>
                       </span>
+                      <span className="mt-0.5 block text-sm leading-snug text-gray-500">{shareLabel(percent, slice.count)}</span>
                     </span>
                   </button>
                 );

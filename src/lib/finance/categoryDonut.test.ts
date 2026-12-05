@@ -4,25 +4,26 @@ import { categoryDonut } from "./categoryDonut";
 describe("category donut", () => {
   it("keeps three categories and folds the rest into others", () => {
     const donut = categoryDonut([
-      { id: "restaurants", amountCents: 33790 },
-      { id: "credit", amountCents: 28895 },
-      { id: "lodging", amountCents: 17014 },
-      { id: "fuel", amountCents: 16000 },
-      { id: "groceries", amountCents: 15000 },
-      { id: "rest", amountCents: 14744 },
+      { id: "restaurants", amountCents: 33790, count: 18 },
+      { id: "credit", amountCents: 28895, count: 2 },
+      { id: "lodging", amountCents: 17014, count: 4 },
+      { id: "fuel", amountCents: 16000, count: 6 },
+      { id: "groceries", amountCents: 15000, count: 11 },
+      { id: "rest", amountCents: 14744, count: 9 },
     ]);
     expect(donut.totalCents).toBe(125443);
     expect(donut.slices.map((slice) => slice.id)).toEqual(["restaurants", "credit", "lodging", "others"]);
     expect(donut.slices.reduce((sum, slice) => sum + slice.amountCents, 0)).toBe(donut.totalCents);
     expect(donut.otherIds).toEqual(["fuel", "groceries", "rest"]);
+    expect(donut.slices.find((slice) => slice.id === "others")?.count).toBe(26);
     expect(Math.round(donut.slices[0].share * 100)).toBe(27);
   });
 
   it("hides others when three categories or fewer remain", () => {
     const donut = categoryDonut([
-      { id: "a", amountCents: 100 },
-      { id: "b", amountCents: 50 },
-      { id: "c", amountCents: 0 },
+      { id: "a", amountCents: 100, count: 3 },
+      { id: "b", amountCents: 50, count: 1 },
+      { id: "c", amountCents: 0, count: 2 },
     ]);
     expect(donut.slices.map((slice) => slice.id)).toEqual(["a", "b"]);
   });
