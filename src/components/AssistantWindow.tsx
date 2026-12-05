@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ChatBubbleLeftRightIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { XMarkIcon } from "@heroicons/react/24/outline";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { useLocale } from "@/contexts/LocaleContext";
@@ -14,6 +15,58 @@ import { operationsFromBank } from "@/lib/finance/spendingAgent";
 import { formatMoney, formatShortMonth } from "@/lib/i18n/messages";
 
 type Turn = { role: "user" | "assistant"; content: string; chart?: AssistantChart | null };
+
+const ASSISTANT_INTRO_KEY = "availo.assistant-intro";
+
+function useAssistantIntro() {
+  const [entrance, setEntrance] = useState<"pending" | "intro" | "ready">("pending");
+  useLayoutEffect(() => {
+    const seen = window.localStorage.getItem(ASSISTANT_INTRO_KEY) === "1";
+    setEntrance(seen ? "ready" : "intro");
+  }, []);
+  return entrance;
+}
+
+const CHAT_MARK = "M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 0 1-.825-.242m9.345-8.334a2.126 2.126 0 0 0-.476-.095 48.64 48.64 0 0 0-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0 0 11.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155";
+
+function loaderIsVisible() {
+  return document.querySelector("[data-availo-loading]") != null;
+}
+
+function AssistantGlyph({ draw }: { draw: boolean }) {
+  const path = useRef<SVGPathElement>(null);
+  useLayoutEffect(() => {
+    const line = path.current;
+    if (!line) return;
+    const length = line.getTotalLength();
+    line.style.strokeDasharray = `${length}`;
+    line.style.strokeDashoffset = draw ? `${length}` : "0";
+    if (!draw) return;
+    let animation: Animation | undefined;
+    let timer = 0;
+    const start = () => {
+      if (loaderIsVisible()) {
+        timer = window.setTimeout(start, 80);
+        return;
+      }
+      window.localStorage.setItem(ASSISTANT_INTRO_KEY, "1");
+      animation = line.animate(
+        [{ strokeDashoffset: length }, { strokeDashoffset: 0 }],
+        { duration: 1400, easing: "ease-in-out", fill: "forwards" },
+      );
+    };
+    timer = window.setTimeout(start, 80);
+    return () => {
+      window.clearTimeout(timer);
+      animation?.cancel();
+    };
+  }, [draw]);
+  return (
+    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" aria-hidden="true">
+      <path ref={path} d={CHAT_MARK} stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 function replyText(text: string) {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) => (
@@ -97,6 +150,9 @@ export function AssistantWindow() {
   const { user } = useAuth();
   const { locale, t } = useLocale();
   const { discreet } = useDiscreet();
+  const entrance = useAssistantIntro();
+  const reduceMotion = useReducedMotion();
+  const trace = entrance === "intro" && !reduceMotion;
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -105,6 +161,10 @@ export function AssistantWindow() {
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const memory = useRef<{ role: "user" | "assistant"; content: string }[]>([]);
+
+  useEffect(() => {
+    if (entrance === "intro" && reduceMotion) window.localStorage.setItem(ASSISTANT_INTRO_KEY, "1");
+  }, [entrance, reduceMotion]);
 
   useEffect(() => {
     const openWindow = () => setOpen(true);
@@ -188,8 +248,18 @@ export function AssistantWindow() {
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[70] flex justify-center lg:left-60 lg:justify-start">
       <div className="flex w-full max-w-md justify-end px-4 pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:w-[min(72rem,calc(100vw-15rem))] lg:max-w-none lg:px-8 lg:pb-6">
         <div ref={panel} className="flex w-fit flex-col items-end">
+        <AnimatePresence>
         {open && (
-          <section role="dialog" aria-label={t("assistant")} className="pointer-events-auto mb-3 flex h-[min(32rem,calc(100dvh-9rem))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-[28px] border border-gray-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#17191F]">
+          <motion.section
+            role="dialog"
+            aria-label={t("assistant")}
+            initial={reduceMotion ? false : { opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            style={{ transformOrigin: "bottom right" }}
+            className="pointer-events-auto mb-3 flex h-[min(32rem,calc(100dvh-9rem))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-[28px] border border-gray-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#17191F]"
+          >
             <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-white/10">
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("assistant")}</h2>
               <div className="flex items-center gap-1">
@@ -234,17 +304,23 @@ export function AssistantWindow() {
                 {t("assistantSend")}
               </button>
             </form>
-          </section>
+          </motion.section>
         )}
+        </AnimatePresence>
+        {entrance !== "pending" && (
         <button
           type="button"
           onClick={() => setOpen((current) => !current)}
           aria-expanded={open}
           aria-label={t("assistant")}
-          className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#6D4AFF] text-white shadow-lg"
+          className="pointer-events-auto relative flex h-14 w-14 items-center justify-center rounded-full bg-[#6D4AFF] text-white shadow-lg"
         >
-          {open ? <XMarkIcon className="h-6 w-6" /> : <ChatBubbleLeftRightIcon className="h-6 w-6" />}
+          <span className={open ? "invisible" : "flex"}>
+            <AssistantGlyph draw={trace} />
+          </span>
+          {open && <XMarkIcon className="absolute h-6 w-6" />}
         </button>
+        )}
         </div>
       </div>
     </div>
