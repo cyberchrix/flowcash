@@ -28,12 +28,12 @@ export function AccountBalanceCard({
   const rows: { label: string; cents: number; emphasize?: boolean }[] = [
     { label: t("openingBalance"), cents: balance.openingCents },
     { label: t("incomeReceived"), cents: balance.incomeCents },
-    { label: t("postedSpending"), cents: balance.spentCents },
+    { label: t("postedSpending"), cents: -balance.spentCents },
     { label: title, cents: balance.currentCents, emphasize: true },
   ];
   if (periodKind !== "past") {
-    rows.push({ label: t("upcomingRemaining"), cents: balance.upcomingCents });
-    if (variableCents > 0) rows.push({ label: t("variableExpected"), cents: variableCents });
+    rows.push({ label: t("upcomingRemaining"), cents: -balance.upcomingCents });
+    if (variableCents > 0) rows.push({ label: t("variableExpected"), cents: -variableCents });
     rows.push({ label: t("forecastBalance"), cents: balance.forecastCents, emphasize: true });
   }
   return (

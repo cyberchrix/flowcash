@@ -275,7 +275,20 @@ export function AssistantWindow() {
         <div ref={panel} className="flex w-fit flex-col items-end">
         <AnimatePresence>
         {open && (
+          <motion.div
+            key="assistant-backdrop"
+            aria-hidden
+            initial={reduceMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="pointer-events-auto fixed inset-0 bg-black/30 backdrop-blur-lg"
+            onClick={() => setOpen(false)}
+          />
+        )}
+        {open && (
           <motion.section
+            key="assistant-dialog"
             role="dialog"
             aria-label={t("assistant")}
             initial={reduceMotion ? false : { opacity: 0, y: 16, scale: 0.96 }}
