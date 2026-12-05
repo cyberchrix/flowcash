@@ -6,7 +6,7 @@ import { displayPercents, DonutSlice } from "@/lib/finance/categoryDonut";
 
 export type DonutLegendItem = DonutSlice & { name: string; color: string };
 
-const shell = "rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-[22px] dark:border-[#30323B] dark:bg-[#12141A]";
+const shell = "rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-3 dark:border-[#30323B] dark:bg-[#12141A]";
 
 export function CategoryDonutCard({
   title,
@@ -57,7 +57,7 @@ export function CategoryDonutCard({
     <section className={shell}>
       <h2 className="text-[17px] font-semibold leading-none text-[#111827] dark:text-[#F8F9FC]">
         {href ? (
-          <Link href={href} className="inline-flex min-h-11 items-center gap-1">
+          <Link href={href} className="inline-flex items-center gap-1">
             <span>{title}</span>
             <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 text-[#9299AC]">
               <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -72,7 +72,7 @@ export function CategoryDonutCard({
           </span>
         )}
       </h2>
-      <p className="mt-2 text-[15px] text-[#6B7280] dark:text-[#9299AC]">{periodLabel}</p>
+      <p className="mt-1 text-[15px] text-[#6B7280] dark:text-[#9299AC]">{periodLabel}</p>
       {slices.length === 0 ? (
         <p className="mt-6 text-sm text-[#6B7280] dark:text-[#A6ADBE]">{emptyLabel}</p>
       ) : (
