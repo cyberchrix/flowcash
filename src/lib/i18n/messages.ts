@@ -4,7 +4,7 @@ export type Locale = "en" | "fr";
 
 export const messages = {
   en: {
-    analytics: "Synthèse",
+    analytics: "Summary",
     syncedOn: "Synced on {date} at {time}",
     syncedAt: "Synced at {time}",
     transactions: "History",
@@ -40,7 +40,7 @@ export const messages = {
     categoryViewBars: "List",
     categoryViewRings: "Rings",
     categoryViewHint: "How the top categories appear on the home screen.",
-    homeWidgets: "Synthèse widgets",
+    homeWidgets: "Summary widgets",
     homeWidgetsHint: "Choose what the synthesis shows. Drag a tile to change its order. The switch shows or hides it. 1 fills the desktop row, 1/2 shares it.",
     chartsWidgets: "Charts widgets",
     chartsWidgetsHint: "Any widget can appear in Charts. This choice stays separate from the synthesis.",

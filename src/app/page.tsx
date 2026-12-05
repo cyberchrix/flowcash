@@ -319,15 +319,12 @@ export default function AnalyticsPage() {
       bucket[row.categoryId] = (bucket[row.categoryId] ?? 0) + -row.amountCents;
       spentByPeriod.set(key, bucket);
     }
-    const elapsedDays = today < periodStart ? 0 : inclusiveDays(periodStart, today > periodEnd ? periodEnd : today);
     return variableForecast({
       periods: [...spentByPeriod.entries()].map(([key, spent]) => ({ key, spent })),
       currentKey: monthKey,
       categoryIds: [...ids],
-      elapsedDays,
-      periodDays: Math.max(inclusiveDays(periodStart, periodEnd), 1),
     });
-  }, [categories, charges, history, currency, monthOf, monthKey, periodStart, periodEnd, today]);
+  }, [categories, charges, history, currency, monthOf, monthKey]);
   const forecastBalance = {
     ...balance,
     forecastCents: balance.forecastCents - (periodKind === "current" ? variableProjection.remainingCents : 0),
@@ -477,13 +474,10 @@ export default function AnalyticsPage() {
       bucket[row.categoryId] = (bucket[row.categoryId] ?? 0) + -row.amountCents;
       spentByPeriod.set(period, bucket);
     }
-    const elapsedDays = today < focus.start ? 0 : inclusiveDays(focus.start, today > focus.end ? focus.end : today);
     const variable = variableForecast({
       periods: [...spentByPeriod.entries()].map(([periodKey, spent]) => ({ key: periodKey, spent })),
       currentKey: focusKey,
       categoryIds: [...variableIds],
-      elapsedDays,
-      periodDays: Math.max(inclusiveDays(focus.start, focus.end), 1),
     });
     const reserveVariable = kind === "current" && keys.includes(monthKey);
     const periodForecast = {

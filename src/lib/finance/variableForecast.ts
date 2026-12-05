@@ -16,30 +16,26 @@ function median(values: number[]) {
 }
 
 /**
- * Projects the variable spending still to come in the current period.
- * Each category keeps the higher of its recent typical period and the
- * pace already posted, then subtracts what is already spent.
+ * Reserves the variable spending still needed to reach a category's usual
+ * period. The usual amount is the median of the last six periods. A fast
+ * start is not projected across the days left: once the usual amount is
+ * already posted, nothing more is reserved.
  */
 export function variableForecast(input: {
   periods: VariablePeriod[];
   currentKey: string;
   categoryIds: string[];
-  elapsedDays: number;
-  periodDays: number;
 }): { remainingCents: number; rows: VariableForecastRow[] } {
   const past = input.periods
     .filter((period) => period.key < input.currentKey)
     .sort((left, right) => left.key.localeCompare(right.key))
     .slice(-6);
   const current = input.periods.find((period) => period.key === input.currentKey)?.spent ?? {};
-  const periodDays = Math.max(input.periodDays, 1);
-  const elapsedDays = Math.min(Math.max(input.elapsedDays, 0), periodDays);
   const rows = input.categoryIds.map((id) => {
     const pastCents = past.map((period) => Math.max(period.spent[id] ?? 0, 0)).filter((cents) => cents > 0);
     const typicalCents = median(pastCents);
     const spentCents = Math.max(current[id] ?? 0, 0);
-    const paceCents = elapsedDays > 0 ? Math.round((spentCents * periodDays) / elapsedDays) : 0;
-    const projectedCents = Math.max(typicalCents, paceCents, spentCents);
+    const projectedCents = Math.max(typicalCents, spentCents);
     return {
       id,
       pastCents,
