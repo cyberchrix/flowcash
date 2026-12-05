@@ -23,6 +23,10 @@ export type AccountBalance = {
  * expected income, because the books do not separate money still to come from
  * money already received.
  */
+export function expectedChangeCents(currentCents: number, forecastCents: number) {
+  return forecastCents - currentCents;
+}
+
 export function accountBalance(input: AccountBalanceInput): AccountBalance {
   const currentCents = input.openingCents + input.incomeCents - input.spentCents;
   return {

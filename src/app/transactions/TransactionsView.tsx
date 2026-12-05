@@ -675,7 +675,7 @@ export function TransactionsView() {
           </>
         }
       />
-      <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 ${importHint ? "pt-[calc(var(--availo-header)+4rem)]" : "pt-[var(--availo-header)]"}`}>
+      <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4 ${importHint ? "pt-[calc(var(--availo-header)+4rem)]" : "pt-[var(--availo-header)]"}`}>
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
           <p className="text-sm font-semibold text-gray-900 dark:text-white">{month ? formatMonthLabel(month, locale) : t("allDates")}</p>
           <p className="mt-3 text-sm text-gray-500">{t("netFlow")}</p>

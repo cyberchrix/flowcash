@@ -172,33 +172,35 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
       aria-haspopup="menu"
       aria-label={t("myAccount")}
       onClick={() => setAccountMenu((open) => !open)}
-      className="flex h-9 w-9 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"
-      style={isGuestUser(user.id) ? undefined : getBorderStyle()}
+      className={home ? "flex h-10 w-10 items-center justify-center rounded-full bg-[linear-gradient(145deg,#6C8CFF_0%,#8B6CFF_58%,#A78BFA_100%)] text-[15px] font-semibold text-white transition-opacity duration-200 hover:opacity-90" : "flex h-9 w-9 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"}
+      style={home || isGuestUser(user.id) ? undefined : getBorderStyle()}
       title={t("myAccount")}
     >
-      <div className={isGuestUser(user.id) ? "h-full w-full" : getInnerClassName()}>
-        {isGuestUser(user.id) ? (
-          <div className="flex h-full w-full items-center justify-center rounded-full bg-[#6D4AFF] ring-2 ring-white dark:ring-[#C4B5FD]">
-            <UserIcon className="h-5 w-5 text-white" />
-          </div>
-        ) : avatarUrl && (provider === "google" || provider === "facebook") ? (
-          <img
-            src={avatarUrl}
-            alt={user.email || "User"}
-            className="w-full h-full object-cover rounded-full"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <div
-            className="w-full h-full flex items-center justify-center rounded-full"
-            style={{ backgroundColor: provider === "email" ? initialsColor : "transparent" }}
-          >
-            <span className="text-[10px] font-semibold" style={{ color: provider === "email" ? "white" : "#666" }}>
-              {getInitials()}
-            </span>
-          </div>
-        )}
-      </div>
+      {home ? <span>{getInitials()}</span> : (
+        <div className={isGuestUser(user.id) ? "h-full w-full" : getInnerClassName()}>
+          {isGuestUser(user.id) ? (
+            <div className="flex h-full w-full items-center justify-center rounded-full bg-[#6D4AFF] ring-2 ring-white dark:ring-[#C4B5FD]">
+              <UserIcon className="h-5 w-5 text-white" />
+            </div>
+          ) : avatarUrl && (provider === "google" || provider === "facebook") ? (
+            <img
+              src={avatarUrl}
+              alt={user.email || "User"}
+              className="w-full h-full object-cover rounded-full"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <div
+              className="w-full h-full flex items-center justify-center rounded-full"
+              style={{ backgroundColor: provider === "email" ? initialsColor : "transparent" }}
+            >
+              <span className="text-[10px] font-semibold" style={{ color: provider === "email" ? "white" : "#666" }}>
+                {getInitials()}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
     </button>
   ) : (
     <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700">
@@ -216,7 +218,7 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
       <header className={`fixed right-0 left-0 z-50 bg-white/80 py-2 pt-3 backdrop-blur-md dark:bg-transparent lg:left-60 ${demo ? "top-9" : "top-0"}`}>
       <div className="relative mx-auto flex w-full max-w-md items-center gap-2 px-4 lg:mx-0 lg:max-w-6xl">
         <Link href="/" onClick={goHome} className="shrink-0 hover:opacity-90 transition-opacity lg:hidden" title={t("analytics")}>
-          <img src="/availo-mark.svg" alt="Availo" className="h-6 w-auto" />
+          <img src="/availo-mark.svg" alt="Availo" className="h-auto w-11" />
         </Link>
         <div className="min-w-0 flex-1">
           {home ? null : center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
@@ -280,7 +282,7 @@ function syncSentence(iso: string, locale: Locale, t: (key: MessageKey, values?:
   const now = new Date();
   const today = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
   const time = locale === "fr"
-    ? `${date.getHours()}h${minutes}`
+    ? `${date.getHours()} h ${minutes}`
     : new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date);
   if (today) return t("syncedAt", { time });
   return t("syncedOn", { date: locale === "fr" ? `${day}/${month}` : `${month}/${day}`, time });
@@ -312,9 +314,10 @@ function SyncPill({ label, shown, onClick }: { label: string; shown: boolean; on
     <button
       type="button"
       onClick={onClick}
-      className={`max-w-full truncate rounded-full bg-[#D4F5E0] px-3 py-1 text-[13px] font-medium leading-none text-[#146C43] transition duration-200 ease-out motion-reduce:transition-none ${shown ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-6 opacity-0"}`}
+      className={`inline-flex max-w-full items-center gap-2 truncate text-[13px] font-medium leading-none text-[#6B7280] transition duration-200 ease-out motion-reduce:transition-none dark:text-[#A6ADBE] ${shown ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-3 opacity-0"}`}
     >
-      {label}
+      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#34D399]" />
+      <span className="truncate">{label}</span>
     </button>
   );
 }

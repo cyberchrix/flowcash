@@ -73,6 +73,10 @@ export const messages = {
     closingBalance: "Closing balance",
     futureForecast: "Forecast",
     forecastOn: "Forecast on {date}",
+    projectedOn: "Projected balance on {date}",
+    expectedChange: "Expected change",
+    variableRemainingNote: "Some variable expenses are yet to be estimated.",
+    toDate: "To date",
     forecastBalance: "Forecast at period end",
     variableExpected: "Variable spending still expected",
     variableForecastFallback: "Usual groceries, restaurants and similar spending still leave about {amount} before the period ends.",
@@ -86,7 +90,7 @@ export const messages = {
     otherCategories: "Other",
     spentLabel: "spent",
     spentToDate: "spent to date",
-    categoryShare: "{percent}% in {operations}",
+    categoryShare: "{percent}% · {operations}",
     currentMonth: "Current month",
     noSpendingPeriod: "No spending in this period",
     operationsTitle: "Transactions",
@@ -284,6 +288,10 @@ export const messages = {
     closingBalance: "Solde de clôture",
     futureForecast: "Prévision",
     forecastOn: "Prévu au {date}",
+    projectedOn: "Solde prévu au {date}",
+    expectedChange: "Variation prévue",
+    variableRemainingNote: "Certaines dépenses variables restent à prévoir.",
+    toDate: "À ce jour",
     forecastBalance: "Solde prévu en fin de période",
     variableExpected: "Dépenses variables encore attendues",
     variableForecastFallback: "Les courses, restaurants et dépenses du même genre laissent encore environ {amount} d'ici la fin de la période.",
@@ -297,7 +305,7 @@ export const messages = {
     otherCategories: "Autres",
     spentLabel: "dépensés",
     spentToDate: "dépensés à ce jour",
-    categoryShare: "{percent} % dans {operations}",
+    categoryShare: "{percent} % · {operations}",
     currentMonth: "Mois en cours",
     noSpendingPeriod: "Aucune dépense sur cette période",
     operationsTitle: "Opérations",
@@ -472,6 +480,25 @@ export function formatTransactionDate(date: string, locale: Locale) {
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(Date.UTC(year, monthNumber - 1, day)));
+}
+
+export function formatMonthName(month: string, locale: Locale) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const label = new Intl.DateTimeFormat(locale === "fr" ? "fr-FR" : "en-US", {
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
+  return label.charAt(0).toLocaleUpperCase(locale === "fr" ? "fr-FR" : "en-US") + label.slice(1);
+}
+
+export function formatLongDayMonth(date: string, locale: Locale) {
+  const [year, monthNumber, day] = date.split("-").map(Number);
+  const month = new Intl.DateTimeFormat(locale === "fr" ? "fr-FR" : "en-US", {
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, monthNumber - 1, day)));
+  if (locale === "fr") return `${day} ${month}`;
+  return `${month.charAt(0).toUpperCase()}${month.slice(1)} ${day}`;
 }
 
 export function formatDayMonth(date: string, locale: Locale) {

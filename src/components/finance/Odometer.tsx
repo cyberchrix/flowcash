@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { HIDDEN_AMOUNT } from "@/lib/discreet";
 
 function Reel({ digit, delay }: { digit: number; delay: number }) {
   const [offset, setOffset] = useState(0);
@@ -36,7 +37,7 @@ function Reel({ digit, delay }: { digit: number; delay: number }) {
 export function Odometer({ value, className }: { value: string; className?: string }) {
   let digitIndex = 0;
   return (
-    <span className={`inline-flex items-baseline tabular-nums ${className ?? ""}`} aria-label={value}>
+    <span className={`inline-flex items-baseline tabular-nums ${className ?? ""}`} aria-hidden={value === HIDDEN_AMOUNT ? true : undefined} aria-label={value === HIDDEN_AMOUNT ? undefined : value}>
       {value.split("").map((character, index) => {
         if (/\d/.test(character)) {
           const delay = digitIndex * 45;

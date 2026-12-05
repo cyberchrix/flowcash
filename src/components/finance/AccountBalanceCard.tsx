@@ -1,8 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Odometer } from "@/components/finance/Odometer";
-import { AccountBalance } from "@/lib/finance/accountBalance";
+import { useDiscreet } from "@/hooks/useDiscreet";
+import { AccountBalance, expectedChangeCents } from "@/lib/finance/accountBalance";
+
+const shell = "rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-[22px] dark:border-[#30323B] dark:bg-[#12141A]";
+const muted = "text-[15px] leading-none text-[#6B7280] dark:text-[#A6ADBE]";
+const line = "border-[#E6E8EE] dark:border-[#353842]";
+
+function tone(cents: number) {
+  if (cents < 0) return "text-[#FF758F]";
+  if (cents > 0) return "text-[#34D399]";
+  return "text-[#111827] dark:text-[#F8F9FC]";
+}
 
 export function AccountBalanceCard({
   balance,
@@ -11,7 +23,6 @@ export function AccountBalanceCard({
   money,
   onEditOpening,
   variableCents = 0,
-  forecastNote,
   t,
 }: {
   balance: AccountBalance;
@@ -20,60 +31,83 @@ export function AccountBalanceCard({
   money: (cents: number) => string;
   onEditOpening: () => void;
   variableCents?: number;
-  forecastNote?: string | null;
-  t: (key: "currentBalance" | "closingBalance" | "futureForecast" | "showCalculation" | "hideCalculation" | "openingBalance" | "incomeReceived" | "postedSpending" | "upcomingRemaining" | "forecastBalance" | "editBalance" | "variableExpected", values?: Record<string, string | number>) => string;
+  t: (key: "currentBalance" | "closingBalance" | "futureForecast" | "showCalculation" | "hideCalculation" | "openingBalance" | "incomeReceived" | "postedSpending" | "upcomingRemaining" | "forecastBalance" | "editBalance" | "variableExpected" | "expectedChange" | "variableRemainingNote" | "showAmounts" | "hideAmounts", values?: Record<string, string | number>) => string;
 }) {
   const [open, setOpen] = useState(false);
+  const { discreet, toggleDiscreet } = useDiscreet();
   const title = periodKind === "past" ? t("closingBalance") : periodKind === "future" ? t("futureForecast") : t("currentBalance");
+  const change = expectedChangeCents(balance.currentCents, balance.forecastCents);
+  const showForecast = periodKind !== "past";
+  const showVariableNote = showForecast && variableCents > 0;
   const rows: { label: string; cents: number; emphasize?: boolean }[] = [
     { label: t("openingBalance"), cents: balance.openingCents },
     { label: t("incomeReceived"), cents: balance.incomeCents },
     { label: t("postedSpending"), cents: -balance.spentCents },
     { label: title, cents: balance.currentCents, emphasize: true },
   ];
-  if (periodKind !== "past") {
+  if (showForecast) {
     rows.push({ label: t("upcomingRemaining"), cents: -balance.upcomingCents });
     if (variableCents > 0) rows.push({ label: t("variableExpected"), cents: -variableCents });
     rows.push({ label: t("forecastBalance"), cents: balance.forecastCents, emphasize: true });
+    rows.push({ label: t("expectedChange"), cents: change });
   }
   return (
-    <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
-      <p className="text-sm text-gray-500">{title}</p>
-      <p className={`mt-1 text-[40px] font-bold leading-none tracking-tight ${balance.currentCents < 0 ? "text-[#FF8A9B]" : "text-gray-900 dark:text-white"}`}>
-        <Odometer value={money(balance.currentCents)} />
-      </p>
-      <div className={`mt-4 flex items-end justify-between gap-3 ${periodKind === "past" ? "" : "border-t border-gray-200 pt-3 dark:border-white/10"}`}>
-        {periodKind !== "past" && (
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-gray-500">{forecastLabel}</p>
-            <p className={`mt-1 text-[28px] font-bold leading-none tracking-tight ${balance.forecastCents < 0 ? "text-[#FF8A9B]" : "text-[#34D399]"}`}>
-              <Odometer value={money(balance.forecastCents)} />
-            </p>
-            {forecastNote && <p className="mt-2 text-[11px] leading-snug text-gray-400">{forecastNote}</p>}
-          </div>
-        )}
-        <button type="button" onClick={() => setOpen((value) => !value)} className="inline-flex shrink-0 items-center gap-1.5 pb-1 text-sm leading-none text-gray-400" aria-expanded={open}>
-          {open ? t("hideCalculation") : t("showCalculation")}
-          <svg aria-hidden="true" viewBox="0 0 12 12" className={`h-3 w-3 ${open ? "" : "-rotate-90"}`}>
-            <path d="M2.25 3.5 6 7.25 9.75 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+    <section className={shell}>
+      <div className="flex items-center gap-2">
+        <p className={muted}>{title}</p>
+        <button
+          type="button"
+          onClick={toggleDiscreet}
+          aria-pressed={discreet}
+          aria-label={discreet ? t("showAmounts") : t("hideAmounts")}
+          className="-my-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-[#9299AC] transition-colors duration-200 hover:text-[#6B7280] dark:hover:text-[#F8F9FC]"
+        >
+          {discreet ? <EyeSlashIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}
         </button>
       </div>
+      <p className={`mt-3 text-[42px] font-bold leading-none tracking-tight ${balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>
+        <Odometer value={money(balance.currentCents)} />
+      </p>
+      {showForecast && (
+        <>
+          <div className={`mt-5 border-t ${line}`} />
+          <p className={`mt-5 ${muted}`}>{forecastLabel}</p>
+          <p className={`mt-3 text-[32px] font-bold leading-none tracking-tight ${tone(balance.forecastCents)}`}>
+            <Odometer value={money(balance.forecastCents)} />
+          </p>
+          <div className="mt-4 flex items-baseline justify-between gap-4">
+            <span className="text-[15px] text-[#6B7280] dark:text-[#A6ADBE]">{t("expectedChange")}</span>
+            <span className={`shrink-0 text-[15px] font-medium tabular-nums ${tone(change)}`}>{money(change)}</span>
+          </div>
+        </>
+      )}
+      {showVariableNote && (
+        <>
+          <div className={`mt-5 border-t ${line}`} />
+          <p className="mt-4 text-[13px] leading-snug text-[#6B7280] dark:text-[#A6ADBE]">{t("variableRemainingNote")}</p>
+        </>
+      )}
+      <button type="button" onClick={() => setOpen((value) => !value)} className="mt-4 inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold leading-none text-[#A78BFA]" aria-expanded={open}>
+        {open ? t("hideCalculation") : t("showCalculation")}
+        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5">
+          <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
       {open && (
-        <div className="mt-3 space-y-2 border-t border-gray-200 pt-3 text-sm dark:border-white/10">
+        <div className={`mt-1 space-y-2.5 border-t pt-3 text-sm ${line}`}>
           {rows.map((row) => {
             const content = (
               <>
-                <span className="text-gray-500">{row.label}</span>
-                <span className={`shrink-0 text-right tabular-nums ${row.cents < 0 ? "text-[#FF8A9B]" : "text-gray-900 dark:text-white"}`}>{money(row.cents)}</span>
+                <span className="text-[#6B7280] dark:text-[#A6ADBE]">{row.label}</span>
+                <span className={`shrink-0 text-right tabular-nums ${row.cents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>{money(row.cents)}</span>
               </>
             );
             return row.label === t("openingBalance") ? (
-              <button key={row.label} type="button" onClick={onEditOpening} aria-label={t("editBalance")} className="flex w-full items-start justify-between gap-3 text-left">
+              <button key={row.label} type="button" onClick={onEditOpening} aria-label={t("editBalance")} className="flex min-h-11 w-full items-center justify-between gap-3 text-left">
                 {content}
               </button>
             ) : (
-              <div key={row.label} className={`flex items-start justify-between gap-3 ${row.emphasize ? "border-t border-gray-200 pt-2 dark:border-white/10" : ""}`}>
+              <div key={row.label} className={`flex min-h-8 items-start justify-between gap-3 ${row.emphasize ? `border-t pt-2.5 ${line}` : ""}`}>
                 {content}
               </div>
             );

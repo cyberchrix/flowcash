@@ -8,6 +8,23 @@ export type DonutSlice = {
   categoryIds: string[];
 };
 
+export function displayPercents(amounts: number[]) {
+  const total = amounts.reduce((sum, amount) => sum + amount, 0);
+  if (total <= 0) return amounts.map(() => 0);
+  const exact = amounts.map((amount) => (amount / total) * 100);
+  const percents = exact.map((value) => Math.floor(value));
+  let leftover = 100 - percents.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+    .sort((left, right) => right.fraction - left.fraction || left.index - right.index);
+  for (const item of order) {
+    if (leftover <= 0) break;
+    percents[item.index] += 1;
+    leftover -= 1;
+  }
+  return percents;
+}
+
 export function categoryDonut(entries: DonutInput[]) {
   const positive = entries
     .filter((entry) => entry.amountCents > 0)

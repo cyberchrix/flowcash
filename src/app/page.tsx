@@ -46,14 +46,12 @@ import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
-import { formatDayMonth, formatMoney, formatMonthLabel, formatShortMonth } from "@/lib/i18n/messages";
+import { formatDayMonth, formatLongDayMonth, formatMoney, formatMonthLabel, formatMonthName, formatShortMonth } from "@/lib/i18n/messages";
 
 export const dynamic = "force-dynamic";
 
 type CategoryRow = { id: string; name: string; nameEn: string | null; color: string; parentId: string | null };
 type HistoryRow = SpendingTransaction & { name: string };
-
-const forecastRequests = new Set<string>();
 
 function isVariableSpendCategory(category: { name: string; nameEn?: string | null; name_en?: string | null }) {
   const name = categoryDisplayName(category);
@@ -85,7 +83,6 @@ export default function AnalyticsPage() {
   const [openings, setOpenings] = useState<Record<string, number>>({});
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [balanceDraft, setBalanceDraft] = useState("");
-  const [forecastNote, setForecastNote] = useState<string | null>(null);
   const [savingBalance, setSavingBalance] = useState(false);
   const [averageCategoryId, setAverageCategoryId] = useState<string | null>(null);
   const [upcomingOpen, setUpcomingOpen] = useState(false);
@@ -336,43 +333,6 @@ export default function AnalyticsPage() {
     ...balance,
     forecastCents: balance.forecastCents - (periodKind === "current" ? variableProjection.remainingCents : 0),
   };
-  const daysLeft = today >= periodEnd ? 0 : inclusiveDays(shiftDate(today, 1), periodEnd);
-  const forecastPayload = variableProjection.rows
-    .filter((row) => row.remainingCents > 0)
-    .map((row) => {
-      const category = categories.find((item) => item.id === row.id);
-      return {
-        name: category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : row.id,
-        pastCents: row.pastCents,
-        spentCents: row.spentCents,
-        remainingCents: row.remainingCents,
-      };
-    });
-  const forecastKey = `${locale}:${daysLeft}:${JSON.stringify(forecastPayload)}`;
-  useEffect(() => {
-    if (periodKind !== "current" || forecastPayload.length === 0) {
-      setForecastNote(null);
-      return;
-    }
-    if (forecastRequests.has(forecastKey)) return;
-    const controller = new AbortController();
-    fetch("/api/forecast", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({ locale, daysLeft, categories: forecastPayload }),
-    })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const body = await response.json();
-        if (typeof body.sentence === "string" && body.sentence.trim() && !discreetAmounts()) setForecastNote(body.sentence.trim());
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!controller.signal.aborted) forecastRequests.add(forecastKey);
-      });
-    return () => controller.abort();
-  }, [periodKind, forecastKey, locale, daysLeft]);
   useEffect(() => {
     setSpendFilter(null);
   }, [monthKey]);
@@ -557,10 +517,10 @@ export default function AnalyticsPage() {
   const chartView = onCharts ? buildRange(chartStart, chartEnd) : null;
 
   return (
-    <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
+    <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       <Header />
       <main
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-[var(--availo-header)] lg:grid lg:grid-cols-2 lg:content-start"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] pt-[var(--availo-header)] lg:grid lg:grid-cols-2 lg:pb-[max(1rem,env(safe-area-inset-bottom))] lg:content-start"
         onPointerDown={(event) => {
           if (onCharts || balanceOpen || averageCategoryId || event.pointerType !== "touch") return;
           swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
@@ -634,11 +594,10 @@ export default function AnalyticsPage() {
               <AccountBalanceCard
                 balance={view?.forecastBalance ?? forecastBalance}
                 periodKind={cardKind}
-                forecastLabel={t("forecastOn", { date: formatDayMonth(view?.periodEnd ?? periodEnd, locale) })}
+                forecastLabel={t("projectedOn", { date: formatLongDayMonth(view?.periodEnd ?? periodEnd, locale) })}
                 money={money}
                 onEditOpening={() => openBalance(cardKey, view?.beforePayday ?? beforePayday)}
                 variableCents={cardKind === "current" ? cardRemaining : 0}
-                forecastNote={cardKind === "current" && cardRemaining > 0 ? (cardKey === monthKey ? (forecastNote ?? t("variableForecastFallback", { amount: money(cardRemaining) })) : t("variableForecastFallback", { amount: money(cardRemaining) })) : null}
                 t={t}
               />
             </div>
@@ -668,8 +627,8 @@ export default function AnalyticsPage() {
             <div className={wideWidgets.includes("categoryDonut") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("categoryDonut") }}>
               <CategoryDonutCard
                 title={t("spendingByCategory")}
-                periodLabel={view?.rangeLabel ?? (cardKind === "current" ? t("currentMonth") : formatMonthLabel(cardKey, locale))}
-                totalLabel={cardKind === "current" ? t("spentToDate") : t("spentLabel")}
+                periodLabel={view && view.monthAnchors.length > 1 ? view.rangeLabel : formatMonthName(cardKey, locale)}
+                totalLabel={cardKind === "current" ? t("toDate") : t("spentLabel")}
                 emptyLabel={t("noSpendingPeriod")}
                 totalCents={donut.totalCents}
                 slices={donut.slices.map((slice) => {
@@ -677,7 +636,7 @@ export default function AnalyticsPage() {
                   return {
                     ...slice,
                     name: slice.id === "others" ? t("otherCategories") : (locale === "fr" ? source?.category.name : categoryDisplayName(source?.category ?? { name: "" })) || t("uncategorized"),
-                    color: slice.id === "others" ? "#8B93A7" : source?.category.color ?? "#8B93A7",
+                    color: slice.id === "others" ? "#929AAF" : source?.category.color ?? "#929AAF",
                   };
                 })}
                 selected={spendFilter}
@@ -686,6 +645,7 @@ export default function AnalyticsPage() {
                   setOpsTab("posted");
                 }}
                 money={money}
+                href={`/transactions?month=${cardKey}`}
                 shareLabel={(percent, count) => t("categoryShare", { percent, operations: count === 1 ? t("oneTransaction") : t("transactionCount", { count }) })}
               />
             </div>

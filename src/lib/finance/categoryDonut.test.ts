@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryDonut } from "./categoryDonut";
+import { categoryDonut, displayPercents } from "./categoryDonut";
 
 describe("category donut", () => {
   it("keeps three categories and folds the rest into others", () => {
@@ -26,5 +26,11 @@ describe("category donut", () => {
       { id: "c", amountCents: 0, count: 2 },
     ]);
     expect(donut.slices.map((slice) => slice.id)).toEqual(["a", "b"]);
+  });
+
+  it("rounds category shares to 100 without changing the amounts", () => {
+    expect(displayPercents([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(displayPercents([42845, 34330, 24624, 48940]).reduce((sum, value) => sum + value, 0)).toBe(100);
+    expect(displayPercents([])).toEqual([]);
   });
 });

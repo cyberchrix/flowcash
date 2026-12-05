@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountBalance } from "./accountBalance";
+import { accountBalance, expectedChangeCents } from "./accountBalance";
 
 describe("account balance", () => {
   it("matches the December reference", () => {
@@ -46,5 +46,19 @@ describe("account balance", () => {
       upcomingCents: 0,
     });
     expect(salaryAlreadyInsideOpening.currentCents).toBe(80411);
+  });
+
+  it("computes the expected change as forecast minus current balance", () => {
+    expect(expectedChangeCents(55115, -109808)).toBe(-164923);
+    expect(expectedChangeCents(10000, 10000)).toBe(0);
+    expect(expectedChangeCents(-2000, 3000)).toBe(5000);
+    const balance = accountBalance({
+      openingCents: -70000,
+      incomeCents: 275854,
+      spentCents: 150739,
+      upcomingCents: 95884,
+    });
+    const forecastCents = balance.forecastCents - 90151;
+    expect(expectedChangeCents(balance.currentCents, forecastCents)).toBe(forecastCents - balance.currentCents);
   });
 });

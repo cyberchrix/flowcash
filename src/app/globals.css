@@ -108,6 +108,19 @@ body {
   }
 }
 
+.availo-ring {
+  animation: availo-ring-draw 280ms ease-out both;
+}
+
+@keyframes availo-ring-draw {
+  from { stroke-dasharray: 0 var(--ring); }
+  to { stroke-dasharray: var(--draw) var(--ring); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .availo-ring { animation: none; }
+}
+
 @keyframes import-hint-in {
   from {
     opacity: 0;
