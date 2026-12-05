@@ -9,7 +9,7 @@ import { isGuestUser } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { Locale, MessageKey } from "@/lib/i18n/messages";
-import { getLatestImportAt } from "@/lib/supabase/transactions";
+import { loadLatestImportAt, rememberedLatestImportAt } from "@/lib/supabase/transactions";
 import { stageImport } from "@/lib/transactions/pendingImport";
 
 const PAGE_TITLE: Record<string, MessageKey> = {
@@ -27,7 +27,7 @@ const PAGE_TITLE: Record<string, MessageKey> = {
 export function Header({ title, center, trailing }: { title?: string; center?: React.ReactNode; trailing?: React.ReactNode }) {
   const { user } = useAuth();
   const { locale, t } = useLocale();
-  const [syncedAt, setSyncedAt] = useState<string | null>(null);
+  const [syncedAt, setSyncedAt] = useState<string | null>(() => (user && !isGuestUser(user.id) ? rememberedLatestImportAt(user.id) : null));
   const { discreet, toggleDiscreet } = useDiscreet();
   const [accountMenu, setAccountMenu] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -55,7 +55,9 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
       return;
     }
     let cancelled = false;
-    getLatestImportAt(user.id).then((value) => {
+    const known = rememberedLatestImportAt(user.id);
+    if (known) setSyncedAt(known);
+    loadLatestImportAt(user.id).then((value) => {
       if (!cancelled) setSyncedAt(value);
     }).catch(() => {
       if (!cancelled) setSyncedAt(null);
@@ -63,7 +65,7 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
     return () => {
       cancelled = true;
     };
-  }, [user, pathname]);
+  }, [user]);
 
   useEffect(() => {
     if (!accountMenu) return;
@@ -292,24 +294,15 @@ function useSynthesisReady(active: boolean) {
       return;
     }
     let frame = 0;
-    let timer = 0;
-    const reveal = () => {
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => setReady(true));
-      });
-    };
     const wait = () => {
       if (document.querySelector("[data-availo-loading]")) {
-        timer = window.setTimeout(wait, 80);
+        frame = requestAnimationFrame(wait);
         return;
       }
-      reveal();
+      frame = requestAnimationFrame(() => setReady(true));
     };
     wait();
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
+    return () => cancelAnimationFrame(frame);
   }, [active]);
   return ready;
 }
@@ -319,7 +312,7 @@ function SyncPill({ label, shown, onClick }: { label: string; shown: boolean; on
     <button
       type="button"
       onClick={onClick}
-      className={`max-w-full truncate rounded-full bg-[#D4F5E0] px-3 py-1 text-[13px] font-medium leading-none text-[#146C43] transition duration-500 ease-out motion-reduce:transition-none ${shown ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-6 opacity-0"}`}
+      className={`max-w-full truncate rounded-full bg-[#D4F5E0] px-3 py-1 text-[13px] font-medium leading-none text-[#146C43] transition duration-200 ease-out motion-reduce:transition-none ${shown ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-6 opacity-0"}`}
     >
       {label}
     </button>

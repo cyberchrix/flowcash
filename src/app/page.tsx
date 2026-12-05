@@ -26,7 +26,7 @@ import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
 import { loadCategoryView, loadHomeWidgets, loadMonthStart, storedHomeLayout } from "@/lib/supabase/settings";
 import { HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
-import { ensureTransactionSync, getTransactions } from "@/lib/supabase/transactions";
+import { ensureTransactionSync, getTransactions, loadLatestImportAt } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharges } from "@/lib/finance/budget";
 import { percentChange } from "@/lib/finance/insights";
@@ -114,6 +114,11 @@ export default function AnalyticsPage() {
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
   }, [user, authLoading, router]);
+
+  useEffect(() => {
+    if (!user) return;
+    loadLatestImportAt(user.id).catch(() => undefined);
+  }, [user]);
 
   useEffect(() => {
     const stored = sessionStorage.getItem("availo.analytics-month");

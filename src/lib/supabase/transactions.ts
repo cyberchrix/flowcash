@@ -639,6 +639,29 @@ export async function countUncategorizedTransactions(userId: string) {
   return count ?? 0;
 }
 
+const latestImportMemory = new Map<string, string | null>();
+const latestImportFlight = new Map<string, Promise<string | null>>();
+
+export function rememberedLatestImportAt(userId: string) {
+  return latestImportMemory.get(userId) ?? null;
+}
+
+export function loadLatestImportAt(userId: string) {
+  if (isGuestUser(userId)) return Promise.resolve<string | null>(null);
+  const flight = latestImportFlight.get(userId);
+  if (flight) return flight;
+  const request = getLatestImportAt(userId)
+    .then((value) => {
+      latestImportMemory.set(userId, value);
+      return value;
+    })
+    .finally(() => {
+      latestImportFlight.delete(userId);
+    });
+  latestImportFlight.set(userId, request);
+  return request;
+}
+
 export async function getLatestImportAt(userId: string) {
   if (isGuestUser(userId)) return null;
   ensureSupabaseConfigured();
