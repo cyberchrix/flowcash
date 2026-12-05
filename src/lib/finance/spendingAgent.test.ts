@@ -53,6 +53,17 @@ describe("spending agent", () => {
     expect(total.euros).toBe("173.90");
   });
 
+  it("asks for a real category name when the word is not one", () => {
+    const ledger = buildLedger([
+      { date: "2026-07-02", amountCents: -6840, kind: "expense", salary: false, category: "Supermarché", group: "Alimentation", merchant: "Carrefour" },
+    ], "salary", "2026-12-05");
+    const unknown = runAgentTool(ledger, "spending_total", { query: "courses", from: "2026-06" }) as { categories: string[] };
+    expect(unknown.categories).toContain("Alimentation");
+    const total = runAgentTool(ledger, "spending_total", { query: "Alimentation", from: "2026-06" }) as { euros: string; count: number };
+    expect(total.count).toBe(1);
+    expect(total.euros).toBe("68.40");
+  });
+
   it("finds a merchant without inventing extra operations", () => {
     const found = runAgentTool(ledger(), "find_operations", { query: "bureau" }) as { count: number; operations: { merchant: string; euros: string }[] };
     expect(found.count).toBe(1);

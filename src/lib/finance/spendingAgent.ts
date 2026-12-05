@@ -11,6 +11,7 @@ export type AgentOperation = {
   kind: AgentKind;
   salary: boolean;
   category: string;
+  group?: string;
   merchant: string;
 };
 
@@ -86,11 +87,15 @@ function calendarBound(value: unknown, end: boolean) {
   return `${value}-${String(last).padStart(2, "0")}`;
 }
 
+export function categoryCatalog(ledger: AgentLedger) {
+  return [...new Set(ledger.operations.flatMap((operation) => [operation.category, operation.group ?? ""]))].filter((name) => name.length > 0).sort((left, right) => left.localeCompare(right, "fr"));
+}
+
 function matchingOperations(ledger: AgentLedger, query: string, from: string | null, to: string | null) {
+  const needle = fold(query);
   return ledger.operations.filter((operation) => {
-    if (from && operation.date < from) return false;
-    if (to && operation.date > to) return false;
-    return fold(operation.merchant).includes(query) || fold(operation.category).includes(query);
+    if (needle.length < 2 || (from && operation.date < from) || (to && operation.date > to)) return false;
+    return fold(`${operation.category} ${operation.group ?? ""} ${operation.merchant}`).includes(needle);
   });
 }
 
@@ -170,6 +175,9 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
     const to = calendarBound(args.to, true) ?? ledger.today;
     const period = !from && typeof args.period === "string" && args.period ? resolvePeriod(ledger, args.period) : null;
     const matches = matchingOperations(ledger, query, from, to).filter((operation) => !period || operation.period === period);
+    if (matches.length === 0 && !categoryCatalog(ledger).some((name) => fold(name).includes(query))) {
+      return { error: "No category uses this word. Call again with query set to one name from categories.", categories: categoryCatalog(ledger) };
+    }
     const spend = netSpend(matches);
     const total = {
       query,
@@ -213,13 +221,16 @@ export function operationsFromBank(rows: BankRow[], categories: BankCategory[], 
   const uncategorized = locale === "fr" ? "Non catégorisé" : "Uncategorized";
   return rows.map((row) => {
     const category = row.category_id ? byId.get(row.category_id) : undefined;
+    const parent = category?.parentId ? byId.get(category.parentId) : undefined;
     const label = category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : uncategorized;
+    const group = parent ? (locale === "fr" ? parent.name : categoryDisplayName(parent)) : "";
     return {
       date: row.transaction_date,
       amountCents: row.amount_cents,
       kind: row.kind,
       salary: isSalaryIncome({ kind: row.kind, merchant: row.normalized_merchant || "", categoryId: row.category_id }, incomeIds),
       category: label.slice(0, 80),
+      group: group.slice(0, 80),
       merchant: displayMerchant(row.full_label || row.normalized_merchant || "").slice(0, 80),
     };
   });

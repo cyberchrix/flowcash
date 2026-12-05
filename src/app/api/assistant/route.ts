@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createCookieClient } from "@/lib/supabase/server";
-import { AgentKind, AgentOperation, buildLedger, operationsFromBank, runAgentTool } from "@/lib/finance/spendingAgent";
+import { AgentKind, AgentOperation, buildLedger, categoryCatalog, operationsFromBank, runAgentTool } from "@/lib/finance/spendingAgent";
 
 const TOOLS = [
   {
@@ -110,6 +110,7 @@ function cleanGuestOperations(value: unknown): AgentOperation[] {
       kind,
       salary: row.salary === true,
       category: typeof row.category === "string" ? row.category.slice(0, 80) : "Uncategorized",
+      group: typeof row.group === "string" ? row.group.slice(0, 80) : "",
       merchant: typeof row.merchant === "string" ? row.merchant.slice(0, 80) : "",
     });
   }
@@ -177,6 +178,9 @@ export async function POST(request: Request) {
     `Reply in ${locale === "fr" ? "French" : "English"} only.`,
     "Call a tool before stating any figure. Copy euros values exactly, with a € sign and two decimals. Do not invent an amount, an income, or a budget.",
     "For a category or merchant across several months, call spending_total and quote its euros field. Never add the sample operations yourself.",
+    "A follow-up such as 'since June' keeps the subject of the previous question.",
+    `Category names: ${categoryCatalog(ledger).join(", ")}.`,
+    "The user may use everyday words that are not in that list. Pass query as the category name they mean. If a tool returns no matching category, call it again with one name from the list it returns. Do not answer that nothing was spent until a category name matches.",
     "A period key is the salary month when the account uses salary periods. current is the period that contains today.",
     `Today is ${ledger.today}. The current period is ${ledger.current}.`,
     "Keep the reply under 80 words.",
