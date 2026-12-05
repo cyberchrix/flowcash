@@ -37,6 +37,7 @@ import { MonthStart, monthPeriodBounds, paydayByFundedMonth, transactionMonth } 
 import { loadMonthStart } from "@/lib/supabase/settings";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { CategoryPicker, PickerCategory } from "@/components/transactions/CategoryPicker";
+import { UpcomingPeriod } from "@/components/finance/UpcomingPeriod";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { fingerprint, markDuplicates, markSameOperations } from "@/lib/transactions/duplicates";
 import { decodeCsvBytes, parseCsv } from "@/lib/transactions/parseCsv";
@@ -321,10 +322,16 @@ export function TransactionsView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, month, categoryId]);
 
+  const categoryGroup = (searchParams.get("categories") ?? "").split(",").filter(Boolean);
+  const ledgerTab = searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
   const visibleTransactions = useMemo(() => {
+    const grouped = categoryGroup.length === 0 ? transactions : transactions.filter((transaction) => {
+      const id = transaction.category_id ?? "none";
+      return categoryGroup.includes(id) || (categoryGroup.includes("uncategorized") && !transaction.category_id);
+    });
     const needle = fold(query.trim());
-    if (!needle) return transactions;
-    return transactions.filter((transaction) => {
+    if (!needle) return grouped;
+    return grouped.filter((transaction) => {
       const amount = (Math.abs(Number(transaction.amount_cents)) / 100).toFixed(2);
       const haystack = fold([
         transaction.full_label,
@@ -337,7 +344,7 @@ export function TransactionsView() {
       ].join(" "));
       return haystack.includes(needle);
     });
-  }, [query, transactions]);
+  }, [query, transactions, categoryGroup]);
 
   const displayedTotals = useMemo(() => {
     let incoming = 0;
@@ -878,7 +885,32 @@ export function TransactionsView() {
           </section>
         )}
 
-        {visibleTransactions.length === 0 ? (
+        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full bg-[#12141A] p-1">
+          {([
+            ["posted", t("postedTab")],
+            ["upcoming", t("upcoming")],
+          ] as const).map(([id, label]) => {
+            const selected = ledgerTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  const params = new URLSearchParams(searchParams.toString());
+                  if (id === "upcoming") params.set("tab", "upcoming");
+                  else params.delete("tab");
+                  router.replace(`/transactions${params.size ? `?${params}` : ""}`);
+                }}
+                className={`rounded-full px-2 py-2 text-center text-[13px] leading-tight focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 ${selected ? "bg-[#3A4150] font-semibold text-white" : "text-gray-400"}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        {ledgerTab === "upcoming" && user ? <UpcomingPeriod userId={user.id} month={month} /> : visibleTransactions.length === 0 ? (
           <div className="px-2 py-6 text-center">
             <p className="text-sm text-gray-500">
               {query.trim()

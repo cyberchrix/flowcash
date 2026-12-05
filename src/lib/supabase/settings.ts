@@ -2,7 +2,7 @@ import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
 import { isGuestUser } from "@/lib/guest/session";
 import { guestSettings, guestUpdateSettings } from "@/lib/guest/data";
-import { HomeLayout, HomeWidget, homeLayout, homeLayoutJson, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
+import { HOME_LAYOUT_VERSION, HomeLayout, HomeWidget, homeLayout, homeLayoutJson, savedLayoutVersion, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 
 type UserSettings = Database["public"]["Tables"]["user_settings"]["Row"];
 type UserSettingsInsert = Database["public"]["Tables"]["user_settings"]["Insert"];
@@ -118,12 +118,18 @@ export async function saveHomeWidgets(userId: string, layout: HomeLayout) {
 
 export async function loadHomeWidgets(userId: string): Promise<HomeLayout> {
   const settings = await getUserSettings(userId);
-  const saved = (settings as { home_widgets?: string | null } | null)?.home_widgets;
-  if (typeof saved === "string") {
-    if (typeof window !== "undefined") window.localStorage.setItem(HOME_WIDGETS_KEY, saved);
-    return homeLayout(saved);
+  const remote = (settings as { home_widgets?: string | null } | null)?.home_widgets;
+  const saved = typeof remote === "string"
+    ? remote
+    : typeof window === "undefined" ? null : window.localStorage.getItem(HOME_WIDGETS_KEY);
+  const layout = homeLayout(saved);
+  const version = savedLayoutVersion(saved);
+  if (saved && version != null && version < HOME_LAYOUT_VERSION) {
+    await saveHomeWidgets(userId, layout);
+  } else if (typeof saved === "string" && typeof window !== "undefined") {
+    window.localStorage.setItem(HOME_WIDGETS_KEY, saved);
   }
-  return homeLayout(typeof window === "undefined" ? null : window.localStorage.getItem(HOME_WIDGETS_KEY));
+  return layout;
 }
 
 export function storedMonthStart(): "salary" | "calendar" {

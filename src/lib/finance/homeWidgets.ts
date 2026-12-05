@@ -1,4 +1,7 @@
+export const NEW_HOME_WIDGETS = ["balance", "categoryDonut", "operations"] as const;
+
 export const HOME_WIDGETS = [
+  ...NEW_HOME_WIDGETS,
   "forecast",
   "spending",
   "categories",
@@ -10,14 +13,18 @@ export const HOME_WIDGETS = [
   "figures",
 ] as const;
 
+export const HOME_LAYOUT_VERSION = 2;
+
 export type HomeWidget = (typeof HOME_WIDGETS)[number];
 
 export type HomeLayout = {
+  version: number;
   order: HomeWidget[];
   hidden: HomeWidget[];
 };
 
 const WIDGET_IDS = new Set<string>(HOME_WIDGETS);
+const NEW_WIDGET_IDS = new Set<string>(NEW_HOME_WIDGETS);
 
 function isWidget(id: unknown): id is HomeWidget {
   return typeof id === "string" && WIDGET_IDS.has(id);
@@ -28,26 +35,54 @@ function withEveryWidget(ids: HomeWidget[]): HomeWidget[] {
   return [...ids, ...HOME_WIDGETS.filter((id) => !seen.has(id))];
 }
 
-/** A saved list of hidden ids keeps the original order. An object keeps a custom order. */
-export function homeLayout(raw: string | null | undefined): HomeLayout {
-  const fallback = (): HomeLayout => ({ order: [...HOME_WIDGETS], hidden: [] });
-  if (!raw) return fallback();
+function freshLayout(): HomeLayout {
+  return {
+    version: HOME_LAYOUT_VERSION,
+    order: [...HOME_WIDGETS],
+    hidden: HOME_WIDGETS.filter((id) => !NEW_WIDGET_IDS.has(id)),
+  };
+}
+
+function readSaved(raw: string): { version: number; order: HomeWidget[]; hidden: HomeWidget[] } | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
-      return { order: [...HOME_WIDGETS], hidden: parsed.filter(isWidget) };
+      return { version: 0, order: [...HOME_WIDGETS], hidden: parsed.filter(isWidget) };
     }
-    if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { order?: unknown }).order)) return fallback();
-    const record = parsed as { order: unknown[]; hidden?: unknown };
+    if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { order?: unknown }).order)) return null;
+    const record = parsed as { version?: unknown; order: unknown[]; hidden?: unknown };
     const order: HomeWidget[] = [];
     for (const id of record.order) {
       if (isWidget(id) && !order.includes(id)) order.push(id);
     }
     const hidden = Array.isArray(record.hidden) ? record.hidden.filter(isWidget) : [];
-    return { order: withEveryWidget(order), hidden };
+    const version = typeof record.version === "number" ? record.version : 0;
+    return { version, order, hidden };
   } catch {
-    return fallback();
+    return null;
   }
+}
+
+/** Saved layouts older than the current version show the new tiles once and hide the previous ones. */
+export function homeLayout(raw: string | null | undefined): HomeLayout {
+  if (!raw) return freshLayout();
+  const saved = readSaved(raw);
+  if (!saved) return freshLayout();
+  if (saved.version >= HOME_LAYOUT_VERSION) {
+    return { version: HOME_LAYOUT_VERSION, order: withEveryWidget(saved.order), hidden: saved.hidden };
+  }
+  const legacy = withEveryWidget(saved.order).filter((id) => !NEW_WIDGET_IDS.has(id));
+  return {
+    version: HOME_LAYOUT_VERSION,
+    order: [...NEW_HOME_WIDGETS, ...legacy],
+    hidden: legacy,
+  };
+}
+
+export function savedLayoutVersion(raw: string | null | undefined): number | null {
+  if (!raw) return null;
+  const saved = readSaved(raw);
+  return saved ? saved.version : null;
 }
 
 export function visibleHomeWidgets(layout: HomeLayout): HomeWidget[] {
@@ -56,5 +91,9 @@ export function visibleHomeWidgets(layout: HomeLayout): HomeWidget[] {
 }
 
 export function homeLayoutJson(layout: HomeLayout): string {
-  return JSON.stringify({ order: withEveryWidget(layout.order), hidden: layout.hidden.filter(isWidget) });
+  return JSON.stringify({
+    version: HOME_LAYOUT_VERSION,
+    order: withEveryWidget(layout.order),
+    hidden: layout.hidden.filter(isWidget),
+  });
 }

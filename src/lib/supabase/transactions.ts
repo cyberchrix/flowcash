@@ -732,7 +732,7 @@ export async function updateTransactionCategory(
     .eq("user_id", userId)
     .single();
   const label = `${data?.normalized_merchant ?? ""} ${data?.full_label ?? ""}`;
-  if (keyword === null) {
+  if (keyword == null) {
     const match = matchingUserRule(normalizeMerchant(label), Number(data?.amount_cents ?? 0), await getCategorizationRules(userId));
     if (match?.categoryId && match.priority >= 100 && match.categoryId !== categoryId) {
       await rememberKeyword(userId, match.pattern, categoryId, match.kind ?? null, match.amountCents ?? null);

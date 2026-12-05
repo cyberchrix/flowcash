@@ -8,6 +8,9 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
+import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
+import { CategoryDonutCard } from "@/components/finance/CategoryDonutCard";
+import { OperationsCard } from "@/components/finance/OperationsCard";
 import { ColumnBar, CategoryRing, ShareBar } from "@/components/finance/ShareBar";
 import { SavingsChart } from "@/components/finance/SavingsChart";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
@@ -26,6 +29,8 @@ import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharges } from "@/lib/finance/budget";
 import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
+import { accountBalance } from "@/lib/finance/accountBalance";
+import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
 import { MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
@@ -69,6 +74,8 @@ export default function AnalyticsPage() {
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const [categoryView, setCategoryView] = useState<"bars" | "rings">("bars");
   const [widgetOrder, setWidgetOrder] = useState<HomeWidget[]>(() => storedHomeWidgets());
+  const [opsTab, setOpsTab] = useState<"posted" | "upcoming">("posted");
+  const [spendFilter, setSpendFilter] = useState<string | null>(null);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
   const wheelX = useRef(0);
   const swipeLock = useRef(0);
@@ -220,6 +227,13 @@ export default function AnalyticsPage() {
   // Already posted spending is in the salary left. Only charges that have not
   // hit the statement yet stay reserved, so a new expense lowers the forecast.
   const projectedLeft = salaryLeftCents(monthKey, flows, openingMap) - upcomingTotal;
+  const balance = accountBalance({
+    openingCents: beforePayday,
+    incomeCents: totals.income,
+    spentCents: totals.netSpend,
+    upcomingCents: upcomingTotal,
+  });
+  const periodKind = today < periodStart ? "future" as const : today > periodEnd ? "past" as const : "current" as const;
   const change = percentChange(totals.netSpend, previousTotals.netSpend);
   const byCategory = spendByCategory(transactions, currency);
   const monthOf = useMemo(() => (date: string) => transactionMonth(date, paydays, monthStart), [paydays, monthStart]);
@@ -250,6 +264,13 @@ export default function AnalyticsPage() {
   }, [transactions]);
 
   const months = Array.from({ length: 6 }, (_, index) => shiftAnchor("month", anchor, index - 5, 1));
+
+  useEffect(() => {
+    setSpendFilter(null);
+  }, [monthKey]);
+  useEffect(() => {
+    if (!widgetOrder.includes("categoryDonut")) setSpendFilter(null);
+  }, [widgetOrder]);
 
   if (authLoading || loading) {
     return <LoadingScreen />;
@@ -343,6 +364,92 @@ export default function AnalyticsPage() {
           setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
+        {widgetOrder.includes("balance") && (
+          <div className="lg:col-span-2" style={{ order: widgetOrder.indexOf("balance") }}>
+            <AccountBalanceCard
+              balance={balance}
+              periodKind={periodKind}
+              forecastLabel={t("forecastOn", { date: formatDayMonth(periodEnd, locale) })}
+              money={money}
+              t={t}
+            />
+          </div>
+        )}
+        {widgetOrder.includes("categoryDonut") && (
+          <div style={{ order: widgetOrder.indexOf("categoryDonut") }}>
+            <CategoryDonutCard
+              title={t("spendingByCategory")}
+              totalLabel={t("spentLabel")}
+              emptyLabel={t("noSpendingPeriod")}
+              totalCents={categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).totalCents}
+              slices={categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).slices.map((slice) => {
+                const source = slices.find((item) => item.category.id === slice.id);
+                return {
+                  ...slice,
+                  name: slice.id === "others" ? t("otherCategories") : (locale === "fr" ? source?.category.name : categoryDisplayName(source?.category ?? { name: "" })) || t("uncategorized"),
+                  color: slice.id === "others" ? "#8B93A7" : source?.category.color ?? "#8B93A7",
+                };
+              })}
+              selected={spendFilter}
+              onSelect={(id) => {
+                setSpendFilter((current) => current === id ? null : id);
+                setOpsTab("posted");
+              }}
+              money={money}
+            />
+          </div>
+        )}
+        {widgetOrder.includes("operations") && (
+          <div style={{ order: widgetOrder.indexOf("operations") }}>
+            <OperationsCard
+              title={t("operationsTitle")}
+              seeAll={t("seeAll")}
+              postedLabel={t("postedTab")}
+              upcomingLabel={t("upcoming")}
+              emptyPosted={t("noTransactions")}
+              emptyUpcoming={t("noUpcomingPeriod")}
+              clearFilterLabel={t("clearFilter")}
+              filterLabel={spendFilter == null ? null : spendFilter === "others" ? t("otherCategories") : (locale === "fr" ? slices.find((slice) => slice.category.id === spendFilter)?.category.name : categoryDisplayName(slices.find((slice) => slice.category.id === spendFilter)?.category ?? { name: "" })) || t("uncategorized")}
+              tab={opsTab}
+              onTab={(next) => {
+                setOpsTab(next);
+                if (next === "upcoming") setSpendFilter(null);
+              }}
+              posted={transactions
+                .filter((transaction) => {
+                  if (!spendFilter) return true;
+                  if (transaction.kind !== "expense") return false;
+                  const id = transaction.categoryId ?? "none";
+                  const others = categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).otherIds;
+                  if (spendFilter === "others") return others.includes(id);
+                  return id === spendFilter;
+                })
+                .sort((left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id))
+                .slice(0, 10)
+                .map((transaction) => {
+                  const category = categories.find((item) => item.id === transaction.categoryId);
+                  return {
+                    id: transaction.id,
+                    name: transaction.name || transaction.merchant,
+                    dateLabel: formatDayMonth(transaction.date, locale),
+                    amountCents: transaction.amountCents,
+                    iconName: category ? `${category.name} ${categoryDisplayName(category)}` : "Other",
+                    color: category?.color ?? "#6B7280",
+                  };
+                })}
+              upcoming={upcoming.slice(0, 10).map((charge) => ({
+                ...charge,
+                due: formatDayMonth(charge.due, locale),
+                iconName: charge.label,
+                color: "#6D4AFF",
+              }))}
+              postedHref={`/transactions?month=${monthKey}${spendFilter && spendFilter !== "others" ? `&category=${spendFilter}` : ""}${spendFilter === "others" ? `&categories=${categoryDonut(slices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount }))).otherIds.join(",")}` : ""}`}
+              upcomingHref={`/transactions?month=${monthKey}&tab=upcoming`}
+              money={money}
+              onClearFilter={() => setSpendFilter(null)}
+            />
+          </div>
+        )}
         {widgetOrder.includes("forecast") && <section className={`${card} lg:col-span-2`} style={{ order: widgetOrder.indexOf("forecast") }}>
           <p className={cardTitle}>{t("forecastLeft")}</p>
           <p className={`mt-2 text-[34px] font-bold leading-none tracking-tight ${projectedLeft < 0 ? "text-red-400" : "text-[#34D399]"}`}>
@@ -635,7 +742,12 @@ export default function AnalyticsPage() {
               </p>
             </div>
         </section>}
-        {widgetOrder.length === 0 && <p className="px-1 text-sm text-gray-500">{t("noWidgets")}</p>}
+        {widgetOrder.length === 0 && (
+          <div className="px-1">
+            <p className="text-sm text-gray-500">{t("noWidgets")}</p>
+            <Link href="/parameters#synthesis-widgets" className="mt-3 inline-flex rounded-full bg-flow-primary px-4 py-2 text-sm font-semibold text-white">{t("chooseWidgets")}</Link>
+          </div>
+        )}
       </main>
       <BottomNav />
       {balanceOpen && createPortal(

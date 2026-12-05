@@ -52,6 +52,9 @@ function categoryForest(categories: CategoryItem[]) {
 }
 
 const TILE_LABEL = {
+  balance: "accountBalance",
+  categoryDonut: "spendingByCategory",
+  operations: "operationsTitle",
   forecast: "forecastLeft",
   spending: "monthSpending",
   categories: "topCategories",
@@ -111,7 +114,7 @@ function TileOrder({ layout, onChange }: { layout: HomeLayout; onChange: (next: 
     if (!current.lifted || current.over === current.index) return;
     const next = reorderTiles(orderRef.current, current.index, current.over);
     setOrder(next);
-    onChange({ order: next, hidden: layoutRef.current.hidden });
+    onChange({ version: layoutRef.current.version, order: next, hidden: layoutRef.current.hidden });
   };
 
   useEffect(() => {
@@ -194,7 +197,7 @@ function TileOrder({ layout, onChange }: { layout: HomeLayout; onChange: (next: 
                 if (nextIndex < 0 || nextIndex >= order.length) return;
                 const next = reorderTiles(order, index, nextIndex);
                 setOrder(next);
-                onChange({ order: next, hidden: layout.hidden });
+                onChange({ version: layout.version, order: next, hidden: layout.hidden });
               }}
             >
               <Bars3Icon className="h-5 w-5" />
@@ -210,7 +213,7 @@ function TileOrder({ layout, onChange }: { layout: HomeLayout; onChange: (next: 
                 const hidden = shown
                   ? [...layout.hidden, id]
                   : layout.hidden.filter((hiddenId) => hiddenId !== id);
-                onChange({ order, hidden });
+                onChange({ version: layout.version, order, hidden });
               }}
               className={`relative inline-flex h-6 w-11 shrink-0 touch-manipulation items-center rounded-full transition-colors ${shown ? "bg-flow-primary" : "bg-gray-300 dark:bg-white/20"}`}
             >
@@ -876,7 +879,7 @@ export default function ParametersPage() {
           className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
           style={{ boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)" }}
         >
-          <h2 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">{t("homeWidgets")}</h2>
+          <h2 id="synthesis-widgets" className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">{t("homeWidgets")}</h2>
           <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("homeWidgetsHint")}</p>
           <TileOrder
             layout={widgetLayout}
