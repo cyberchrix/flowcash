@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { motion } from "framer-motion";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Odometer } from "@/components/finance/Odometer";
@@ -25,6 +25,8 @@ export function AccountBalanceCard({
   onEditOpening,
   variableCents = 0,
   collapsed = false,
+  pinned = false,
+  barRef,
   t,
 }: {
   balance: AccountBalance;
@@ -34,6 +36,8 @@ export function AccountBalanceCard({
   onEditOpening: () => void;
   variableCents?: number;
   collapsed?: boolean;
+  pinned?: boolean;
+  barRef?: Ref<HTMLDivElement>;
   t: (key: "currentBalance" | "closingBalance" | "futureForecast" | "showCalculation" | "hideCalculation" | "openingBalance" | "incomeReceived" | "postedSpending" | "upcomingRemaining" | "forecastBalance" | "editBalance" | "variableExpected" | "expectedChange" | "variableRemainingNote" | "showAmounts" | "hideAmounts", values?: Record<string, string | number>) => string;
 }) {
   const [open, setOpen] = useState(false);
@@ -55,9 +59,19 @@ export function AccountBalanceCard({
     rows.push({ label: t("expectedChange"), cents: change });
   }
   const glide = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.7 };
+  const calculationButton = (
+    <button type="button" onClick={() => setOpen((value) => !value)} className="inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold leading-none text-[#A78BFA]" aria-expanded={open}>
+      {open ? t("hideCalculation") : t("showCalculation")}
+      <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5">
+        <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
   return (
+    <>
+    <div ref={barRef} className={pinned ? `sticky top-0 z-20 lg:col-span-2 ${collapsed ? "bg-[#F5F7FA] py-4 -mb-4 dark:bg-[#0B0C10]" : "pt-4"}` : "pt-4"} style={pinned ? { order: -1 } : undefined}>
     <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${collapsed ? "balance-collapsing !px-4 !py-3" : ""}`}>
-      <div className={collapsed ? "flex items-center justify-center gap-2" : undefined}>
+      <div className={collapsed ? "flex items-center gap-2" : undefined}>
         <div className={collapsed ? "contents" : "flex items-center gap-2"}>
           <motion.p layout="position" transition={glide} className={muted}>{title}</motion.p>
           <button
@@ -75,12 +89,12 @@ export function AccountBalanceCard({
           <Odometer value={money(balance.currentCents)} />
         </motion.p>
         {collapsed && showForecast && (
-          <>
+          <span className="balance-forecast-slide ml-auto flex items-center gap-2">
             <svg aria-hidden="true" viewBox="0 0 28 12" className="h-2 w-4 shrink-0 text-[#A6ADBE]">
               <path d="M1 6h22M18 1.5 25.5 6 18 10.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
             <p className={`whitespace-nowrap text-[17px] font-bold leading-none tracking-tight ${tone(balance.forecastCents)}`}>{money(balance.forecastCents)}</p>
-          </>
+          </span>
         )}
       </div>
       <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
@@ -104,13 +118,14 @@ export function AccountBalanceCard({
           <p className="mt-2 text-[13px] leading-snug text-[#6B7280] dark:text-[#A6ADBE]">{t("variableRemainingNote")}</p>
         </>
       )}
-      <button type="button" onClick={() => setOpen((value) => !value)} className="mt-2 inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold leading-none text-[#A78BFA]" aria-expanded={open} tabIndex={collapsed ? -1 : undefined}>
-        {open ? t("hideCalculation") : t("showCalculation")}
-        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5">
-          <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-      {open && (
+      {!collapsed && !open && <div className="mt-2">{calculationButton}</div>}
+      </div>
+      </div>
+    </section>
+    </div>
+    {open && (
+      <div className={`mt-3 ${shell} ${pinned ? "lg:col-span-2" : ""}`} style={pinned ? { order: -1 } : undefined}>
+        {calculationButton}
         <div className={`mt-1 space-y-2.5 border-t pt-3 text-sm ${line}`}>
           {rows.map((row) => {
             const content = (
@@ -130,9 +145,8 @@ export function AccountBalanceCard({
             );
           })}
         </div>
-      )}
       </div>
-      </div>
-    </section>
+    )}
+    </>
   );
 }

@@ -139,7 +139,8 @@ export function TransactionsView() {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [transactions, setTransactions] = useState<TransactionListItem[]>([]);
   const searchParams = useSearchParams();
-  const [month, setMonth] = useState(searchParams.get("month") ?? "");
+  const queryParam = searchParams.get("q") ?? "";
+  const [month, setMonth] = useState(queryParam ? "" : (searchParams.get("month") ?? ""));
   const [categoryId, setCategoryId] = useState(searchParams.get("category") ?? "");
   const [loading, setLoading] = useState(true);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -155,7 +156,8 @@ export function TransactionsView() {
   const [keywordCategory, setKeywordCategory] = useState("Groceries");
   const [keywordsOpen, setKeywordsOpen] = useState(false);
   const [keywordFormOpen, setKeywordFormOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(queryParam);
+  const appliedQuery = useRef(queryParam);
   const [uncategorizedCount, setUncategorizedCount] = useState(0);
   const [editing, setEditing] = useState<TransactionListItem | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
@@ -322,6 +324,14 @@ export function TransactionsView() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, month, categoryId]);
+
+  useEffect(() => {
+    if (queryParam === appliedQuery.current) return;
+    appliedQuery.current = queryParam;
+    if (!queryParam) return;
+    setQuery(queryParam);
+    setMonth("");
+  }, [queryParam]);
 
   const categoryGroup = (searchParams.get("categories") ?? "").split(",").filter(Boolean);
   const ledgerTab = searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";

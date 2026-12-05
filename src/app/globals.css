@@ -242,6 +242,21 @@ body {
   z-index: 3;
 }
 
+.balance-forecast-slide {
+  animation: balance-forecast-slide 0.45s ease-out;
+}
+
+@keyframes balance-forecast-slide {
+  from {
+    transform: translateX(-4.5rem);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 @keyframes balance-shine {
   0% {
     --balance-shine: 0deg;
@@ -261,7 +276,8 @@ body {
   .import-pulse,
   .assistant-replying::before,
   .assistant-thinking,
-  .balance-collapsing::after {
+  .balance-collapsing::after,
+  .balance-forecast-slide {
     animation: none;
   }
 

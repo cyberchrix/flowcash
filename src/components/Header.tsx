@@ -11,6 +11,7 @@ import { useDiscreet } from "@/hooks/useDiscreet";
 import { Locale, MessageKey } from "@/lib/i18n/messages";
 import { loadLatestImportAt, rememberedLatestImportAt } from "@/lib/supabase/transactions";
 import { stageImport } from "@/lib/transactions/pendingImport";
+import { OperationSearch } from "@/components/OperationSearch";
 
 const PAGE_TITLE: Record<string, MessageKey> = {
   "/expenses": "expenses",
@@ -30,7 +31,9 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   const [syncedAt, setSyncedAt] = useState<string | null>(() => (user && !isGuestUser(user.id) ? rememberedLatestImportAt(user.id) : null));
   const { discreet, toggleDiscreet } = useDiscreet();
   const [accountMenu, setAccountMenu] = useState(false);
-  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const mobileAccountRef = useRef<HTMLDivElement>(null);
+  const desktopAccountRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const router = useRouter();
   const importInput = useRef<HTMLInputElement>(null);
@@ -47,6 +50,7 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
 
   useEffect(() => {
     setAccountMenu(false);
+    setSearchOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -70,7 +74,8 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   useEffect(() => {
     if (!accountMenu) return;
     const close = (event: PointerEvent) => {
-      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenu(false);
+      const target = event.target as Node;
+      if (!mobileAccountRef.current?.contains(target) && !desktopAccountRef.current?.contains(target)) setAccountMenu(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setAccountMenu(false);
@@ -83,13 +88,6 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
     };
   }, [accountMenu]);
 
-  const goHome = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (pathname !== "/analytics" && pathname !== "/") return;
-    event.preventDefault();
-    document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  // Obtenir le provider d'authentification
   const getProvider = () => {
     if (!user) return null;
     // Le provider peut être dans app_metadata ou déterminé par l'email
@@ -165,13 +163,16 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
     return "w-full h-full rounded-full overflow-hidden" + (provider === "google" ? " bg-white" : "");
   };
 
-  const avatar = user ? (
+  const renderAvatar = () => user ? (
     <button
       type="button"
       aria-expanded={accountMenu}
       aria-haspopup="menu"
       aria-label={t("myAccount")}
-      onClick={() => setAccountMenu((open) => !open)}
+      onClick={() => {
+        setSearchOpen(false);
+        setAccountMenu((open) => !open);
+      }}
       className={home ? "flex h-10 w-10 items-center justify-center rounded-full bg-[linear-gradient(145deg,#6C8CFF_0%,#8B6CFF_58%,#A78BFA_100%)] text-[15px] font-semibold text-white transition-opacity duration-200 hover:opacity-90" : "flex h-9 w-9 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"}
       style={home || isGuestUser(user.id) ? undefined : getBorderStyle()}
       title={t("myAccount")}
@@ -217,9 +218,29 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
       )}
       <header className={`fixed right-0 left-0 z-50 flex h-16 items-center bg-white/80 backdrop-blur-md dark:bg-transparent lg:left-60 ${demo ? "top-9" : "top-0"}`}>
       <div className="relative mx-auto flex h-10 w-full max-w-md items-center gap-2 px-4 lg:mx-0 lg:max-w-6xl">
-        <Link href="/" onClick={goHome} className="shrink-0 hover:opacity-90 transition-opacity lg:hidden" title={t("analytics")}>
-          <img src="/availo-mark.svg" alt="Availo" className="h-auto w-11" />
-        </Link>
+        <div className="relative shrink-0 lg:hidden" ref={mobileAccountRef}>
+          {renderAvatar()}
+          {accountMenu && user && (
+            <div role="menu" className="absolute left-0 top-full z-[70] mt-2 w-64 rounded-2xl border border-gray-200 bg-white p-2 shadow-lg dark:border-white/10 dark:bg-[#17191F]">
+              <div className="flex items-center justify-between gap-3 rounded-xl px-3 py-2">
+                <span className="text-sm font-medium text-gray-900 dark:text-white">{t("discreetMode")}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={discreet}
+                  aria-label={t("discreetMode")}
+                  onClick={toggleDiscreet}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${discreet ? "bg-flow-primary" : "bg-gray-300 dark:bg-white/20"}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${discreet ? "translate-x-6" : "translate-x-1"}`} />
+                </button>
+              </div>
+              <Link href="/account" role="menuitem" onClick={() => setAccountMenu(false)} className="block rounded-xl px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 dark:text-white dark:hover:bg-white/10">
+                {t("myAccount")}
+              </Link>
+            </div>
+          )}
+        </div>
         <div className="min-w-0 flex-1">
           {home ? null : center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
         </div>
@@ -244,8 +265,9 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
           </div>
         )}
         {trailing}
-        <div className="relative shrink-0" ref={accountMenuRef}>
-          {avatar}
+        <OperationSearch open={searchOpen} onOpenChange={(next) => { setSearchOpen(next); if (next) setAccountMenu(false); }} />
+        <div className="relative hidden shrink-0 lg:block" ref={desktopAccountRef}>
+          {renderAvatar()}
           {accountMenu && user && (
             <div role="menu" className="absolute right-0 top-full z-[70] mt-2 w-64 rounded-2xl border border-gray-200 bg-white p-2 shadow-lg dark:border-white/10 dark:bg-[#17191F]">
               <div className="flex items-center justify-between gap-3 rounded-xl px-3 py-2">

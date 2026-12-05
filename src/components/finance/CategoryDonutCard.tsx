@@ -51,7 +51,7 @@ export function CategoryDonutCard({
   const centerCents = active ? active.amountCents : totalCents;
   const centerCaption = active ? active.name : totalLabel;
   const centerValue = money(centerCents);
-  const centerSize = centerValue.length > 14 ? "text-[15px]" : centerValue.length > 11 ? "text-[17px]" : "text-[21px]";
+  const centerSize = centerValue.length > 14 ? "text-[13px]" : centerValue.length > 11 ? "text-[14px]" : "text-[16px]";
 
   return (
     <section className={shell}>
@@ -99,7 +99,7 @@ export function CategoryDonutCard({
                 ))}
               </g>
             </svg>
-            <div className="pointer-events-none absolute inset-[28px] flex flex-col items-center justify-center text-center">
+            <div className="pointer-events-none absolute inset-[38px] flex flex-col items-center justify-center text-center">
               <p className={`${centerSize} font-bold leading-none tracking-tight text-[#111827] dark:text-[#F8F9FC]`}>
                 <Odometer value={centerValue} />
               </p>

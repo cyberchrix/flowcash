@@ -612,7 +612,7 @@ export default function AnalyticsPage() {
         }}
       >
         {widgetOrder.includes("balance") && !onCharts && (
-          <div ref={balanceStickyRef} className={`sticky top-0 z-20 bg-[#F5F7FA] transition-[margin,padding] duration-300 ease-out motion-reduce:transition-none dark:bg-[#0B0C10] lg:col-span-2 ${balanceCollapsed ? "py-3 -mb-4" : ""}`} style={{ order: -1 }}>
+          <div className="contents">
             <AccountBalanceCard
               balance={forecastBalance}
               periodKind={periodKind}
@@ -621,6 +621,8 @@ export default function AnalyticsPage() {
               onEditOpening={() => openBalance(monthKey, beforePayday)}
               variableCents={periodKind === "current" ? variableProjection.remainingCents : 0}
               collapsed={balanceCollapsed}
+              pinned
+              barRef={balanceStickyRef}
               t={t}
             />
           </div>
