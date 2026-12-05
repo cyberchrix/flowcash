@@ -53,6 +53,7 @@ function categoryForest(categories: CategoryItem[]) {
 
 const TILE_LABEL = {
   balance: "accountBalance",
+  shortfall: "periodAlert",
   categoryDonut: "spendingByCategory",
   operations: "operationsTitle",
   forecast: "forecastLeft",

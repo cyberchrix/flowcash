@@ -9,6 +9,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
+import { PeriodAlertCard } from "@/components/finance/PeriodAlertCard";
 import { CategoryDonutCard } from "@/components/finance/CategoryDonutCard";
 import { OperationsCard } from "@/components/finance/OperationsCard";
 import { ColumnBar, CategoryRing, ShareBar } from "@/components/finance/ShareBar";
@@ -30,6 +31,7 @@ import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharg
 import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { accountBalance } from "@/lib/finance/accountBalance";
+import { periodAlert } from "@/lib/finance/periodAlert";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
@@ -237,6 +239,14 @@ export default function AnalyticsPage() {
     upcomingCents: upcomingTotal,
   });
   const periodKind = today < periodStart ? "future" as const : today > periodEnd ? "past" as const : "current" as const;
+  const alert = periodAlert({
+    currentCents: balance.currentCents,
+    spentCents: totals.netSpend,
+    upcoming: upcoming.map((charge) => ({ due: charge.due, amountCents: charge.amountCents })),
+    periodStart,
+    periodEnd,
+    today,
+  });
   const change = percentChange(totals.netSpend, previousTotals.netSpend);
   const byCategory = spendByCategory(transactions, currency);
   const monthOf = useMemo(() => (date: string) => transactionMonth(date, paydays, monthStart), [paydays, monthStart]);
@@ -374,7 +384,17 @@ export default function AnalyticsPage() {
               periodKind={periodKind}
               forecastLabel={t("forecastOn", { date: formatDayMonth(periodEnd, locale) })}
               money={money}
+              onEditOpening={openBalance}
               t={t}
+            />
+          </div>
+        )}
+        {widgetOrder.includes("shortfall") && alert && (
+          <div className={wideWidgets.includes("shortfall") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("shortfall") }}>
+            <PeriodAlertCard
+              title={t("periodAlert")}
+              alert={alert.kind !== "safe"}
+              message={t(alert.kind === "already" ? "alertAlready" : alert.kind === "charges" ? "alertCharges" : alert.kind === "pace" ? "alertPace" : "alertSafe", { date: formatDayMonth(alert.date, locale) })}
             />
           </div>
         )}

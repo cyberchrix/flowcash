@@ -1,7 +1,9 @@
 export const NEW_HOME_WIDGETS = ["balance", "categoryDonut", "operations"] as const;
 
 export const HOME_WIDGETS = [
-  ...NEW_HOME_WIDGETS,
+  "balance",
+  "shortfall",
+  ...NEW_HOME_WIDGETS.filter((id) => id !== "balance"),
   "forecast",
   "spending",
   "categories",
@@ -17,7 +19,7 @@ export const HOME_LAYOUT_VERSION = 2;
 
 export type HomeWidget = (typeof HOME_WIDGETS)[number];
 
-export const DEFAULT_WIDE_WIDGETS: HomeWidget[] = ["balance", "forecast", "savings"];
+export const DEFAULT_WIDE_WIDGETS: HomeWidget[] = ["balance", "shortfall", "forecast", "savings"];
 
 export type HomeLayout = {
   version: number;
@@ -42,7 +44,7 @@ function freshLayout(): HomeLayout {
   return {
     version: HOME_LAYOUT_VERSION,
     order: [...HOME_WIDGETS],
-    hidden: HOME_WIDGETS.filter((id) => !NEW_WIDGET_IDS.has(id)),
+    hidden: HOME_WIDGETS.filter((id) => !NEW_WIDGET_IDS.has(id) && id !== "shortfall"),
     wide: [...DEFAULT_WIDE_WIDGETS],
   };
 }
@@ -85,10 +87,10 @@ export function homeLayout(raw: string | null | undefined): HomeLayout {
   if (saved.version >= HOME_LAYOUT_VERSION) {
     return { version: HOME_LAYOUT_VERSION, order: withEveryWidget(saved.order), hidden: saved.hidden, wide };
   }
-  const legacy = withEveryWidget(saved.order).filter((id) => !NEW_WIDGET_IDS.has(id));
+  const legacy = withEveryWidget(saved.order).filter((id) => !NEW_WIDGET_IDS.has(id) && id !== "shortfall");
   return {
     version: HOME_LAYOUT_VERSION,
-    order: [...NEW_HOME_WIDGETS, ...legacy],
+    order: ["balance", "shortfall", ...NEW_HOME_WIDGETS.filter((id) => id !== "balance"), ...legacy],
     hidden: legacy,
     wide,
   };

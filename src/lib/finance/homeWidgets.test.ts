@@ -6,9 +6,9 @@ const legacy = HOME_WIDGETS.filter((id) => !freshIds.has(id));
 
 describe("home widgets", () => {
   it("shows the three new tiles when nothing is saved", () => {
-    expect(visibleHomeWidgets(homeLayout(null))).toEqual([...NEW_HOME_WIDGETS]);
-    expect(visibleHomeWidgets(homeLayout("not json"))).toEqual([...NEW_HOME_WIDGETS]);
-    expect(homeLayout(null).hidden).toEqual(legacy);
+    expect(visibleHomeWidgets(homeLayout(null))).toEqual(["balance", "shortfall", "categoryDonut", "operations"]);
+    expect(visibleHomeWidgets(homeLayout("not json"))).toEqual(["balance", "shortfall", "categoryDonut", "operations"]);
+    expect(homeLayout(null).hidden).toEqual(legacy.filter((id) => id !== "shortfall"));
     expect(homeLayout(null).wide).toEqual(DEFAULT_WIDE_WIDGETS);
   });
 
@@ -17,10 +17,10 @@ describe("home widgets", () => {
       order: ["transactions", "forecast", "spending"],
       hidden: ["chart"],
     }));
-    expect(visibleHomeWidgets(layout)).toEqual([...NEW_HOME_WIDGETS]);
-    expect(layout.order.slice(0, 3)).toEqual([...NEW_HOME_WIDGETS]);
-    expect(layout.order[3]).toBe("transactions");
-    expect(layout.order[4]).toBe("forecast");
+    expect(visibleHomeWidgets(layout)).toEqual(["balance", "shortfall", "categoryDonut", "operations"]);
+    expect(layout.order.slice(0, 4)).toEqual(["balance", "shortfall", "categoryDonut", "operations"]);
+    expect(layout.order[4]).toBe("transactions");
+    expect(layout.order[5]).toBe("forecast");
     expect(layout.hidden).toEqual(expect.arrayContaining(["forecast", "transactions", "chart"]));
     expect(savedLayoutVersion(JSON.stringify({ order: ["forecast"], hidden: [] }))).toBe(0);
   });
