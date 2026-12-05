@@ -32,6 +32,7 @@ import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { accountBalance } from "@/lib/finance/accountBalance";
 import { periodAlert } from "@/lib/finance/periodAlert";
+import { variableForecast } from "@/lib/finance/variableForecast";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
@@ -49,6 +50,8 @@ export const dynamic = "force-dynamic";
 
 type CategoryRow = { id: string; name: string; nameEn: string | null; color: string; parentId: string | null };
 type HistoryRow = SpendingTransaction & { name: string };
+
+const forecastRequests = new Set<string>();
 
 function isVariableSpendCategory(category: { name: string; nameEn?: string | null; name_en?: string | null }) {
   const name = categoryDisplayName(category);
@@ -68,6 +71,7 @@ export default function AnalyticsPage() {
   const [openings, setOpenings] = useState<Record<string, number>>({});
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [balanceDraft, setBalanceDraft] = useState("");
+  const [forecastNote, setForecastNote] = useState<string | null>(null);
   const [savingBalance, setSavingBalance] = useState(false);
   const [averageCategoryId, setAverageCategoryId] = useState<string | null>(null);
   const [upcomingOpen, setUpcomingOpen] = useState(false);
@@ -278,6 +282,72 @@ export default function AnalyticsPage() {
 
   const months = Array.from({ length: 6 }, (_, index) => shiftAnchor("month", anchor, index - 5, 1));
 
+  const variableProjection = useMemo(() => {
+    const ids = new Set<string>();
+    for (const category of categories) {
+      if (isVariableSpendCategory(category)) ids.add(category.id);
+    }
+    for (const charge of charges) {
+      if (charge.active && charge.type === "variable" && charge.categoryId) ids.add(charge.categoryId);
+    }
+    const spentByPeriod = new Map<string, Record<string, number>>();
+    for (const row of history) {
+      if (row.currency !== currency || row.kind !== "expense" || row.amountCents >= 0 || !row.categoryId || !ids.has(row.categoryId)) continue;
+      const key = monthOf(row.date);
+      const bucket = spentByPeriod.get(key) ?? {};
+      bucket[row.categoryId] = (bucket[row.categoryId] ?? 0) + -row.amountCents;
+      spentByPeriod.set(key, bucket);
+    }
+    const elapsedDays = today < periodStart ? 0 : inclusiveDays(periodStart, today > periodEnd ? periodEnd : today);
+    return variableForecast({
+      periods: [...spentByPeriod.entries()].map(([key, spent]) => ({ key, spent })),
+      currentKey: monthKey,
+      categoryIds: [...ids],
+      elapsedDays,
+      periodDays: Math.max(inclusiveDays(periodStart, periodEnd), 1),
+    });
+  }, [categories, charges, history, currency, monthOf, monthKey, periodStart, periodEnd, today]);
+  const forecastBalance = {
+    ...balance,
+    forecastCents: balance.forecastCents - (periodKind === "current" ? variableProjection.remainingCents : 0),
+  };
+  const daysLeft = today >= periodEnd ? 0 : inclusiveDays(shiftDate(today, 1), periodEnd);
+  const forecastPayload = variableProjection.rows
+    .filter((row) => row.remainingCents > 0)
+    .map((row) => {
+      const category = categories.find((item) => item.id === row.id);
+      return {
+        name: category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : row.id,
+        pastCents: row.pastCents,
+        spentCents: row.spentCents,
+        remainingCents: row.remainingCents,
+      };
+    });
+  const forecastKey = `${locale}:${daysLeft}:${JSON.stringify(forecastPayload)}`;
+  useEffect(() => {
+    if (periodKind !== "current" || forecastPayload.length === 0) {
+      setForecastNote(null);
+      return;
+    }
+    if (forecastRequests.has(forecastKey)) return;
+    const controller = new AbortController();
+    fetch("/api/forecast", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({ locale, daysLeft, categories: forecastPayload }),
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = await response.json();
+        if (typeof body.sentence === "string" && body.sentence.trim() && !discreetAmounts()) setForecastNote(body.sentence.trim());
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!controller.signal.aborted) forecastRequests.add(forecastKey);
+      });
+    return () => controller.abort();
+  }, [periodKind, forecastKey, locale, daysLeft]);
   useEffect(() => {
     setSpendFilter(null);
   }, [monthKey]);
@@ -380,11 +450,13 @@ export default function AnalyticsPage() {
         {widgetOrder.includes("balance") && (
           <div className={wideWidgets.includes("balance") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("balance") }}>
             <AccountBalanceCard
-              balance={balance}
+              balance={forecastBalance}
               periodKind={periodKind}
               forecastLabel={t("forecastOn", { date: formatDayMonth(periodEnd, locale) })}
               money={money}
               onEditOpening={openBalance}
+              variableCents={periodKind === "current" ? variableProjection.remainingCents : 0}
+              forecastNote={periodKind === "current" && variableProjection.remainingCents > 0 ? (forecastNote ?? t("variableForecastFallback", { amount: money(variableProjection.remainingCents) })) : null}
               t={t}
             />
           </div>

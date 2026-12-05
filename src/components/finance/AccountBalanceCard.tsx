@@ -10,6 +10,8 @@ export function AccountBalanceCard({
   forecastLabel,
   money,
   onEditOpening,
+  variableCents = 0,
+  forecastNote,
   t,
 }: {
   balance: AccountBalance;
@@ -17,7 +19,9 @@ export function AccountBalanceCard({
   forecastLabel: string;
   money: (cents: number) => string;
   onEditOpening: () => void;
-  t: (key: "currentBalance" | "closingBalance" | "futureForecast" | "showCalculation" | "hideCalculation" | "openingBalance" | "incomeReceived" | "postedSpending" | "upcomingRemaining" | "forecastBalance" | "editBalance", values?: Record<string, string | number>) => string;
+  variableCents?: number;
+  forecastNote?: string | null;
+  t: (key: "currentBalance" | "closingBalance" | "futureForecast" | "showCalculation" | "hideCalculation" | "openingBalance" | "incomeReceived" | "postedSpending" | "upcomingRemaining" | "forecastBalance" | "editBalance" | "variableExpected", values?: Record<string, string | number>) => string;
 }) {
   const [open, setOpen] = useState(false);
   const title = periodKind === "past" ? t("closingBalance") : periodKind === "future" ? t("futureForecast") : t("currentBalance");
@@ -28,10 +32,9 @@ export function AccountBalanceCard({
     { label: title, cents: balance.currentCents, emphasize: true },
   ];
   if (periodKind !== "past") {
-    rows.push(
-      { label: t("upcomingRemaining"), cents: balance.upcomingCents },
-      { label: t("forecastBalance"), cents: balance.forecastCents, emphasize: true },
-    );
+    rows.push({ label: t("upcomingRemaining"), cents: balance.upcomingCents });
+    if (variableCents > 0) rows.push({ label: t("variableExpected"), cents: variableCents });
+    rows.push({ label: t("forecastBalance"), cents: balance.forecastCents, emphasize: true });
   }
   return (
     <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
@@ -41,16 +44,19 @@ export function AccountBalanceCard({
       </p>
       <div className={`mt-4 flex items-end justify-between gap-3 ${periodKind === "past" ? "" : "border-t border-gray-200 pt-3 dark:border-white/10"}`}>
         {periodKind !== "past" && (
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-sm text-gray-500">{forecastLabel}</p>
             <p className={`mt-1 text-[28px] font-bold leading-none tracking-tight ${balance.forecastCents < 0 ? "text-[#FF8A9B]" : "text-[#34D399]"}`}>
               <Odometer value={money(balance.forecastCents)} />
             </p>
+            {forecastNote && <p className="mt-2 text-[11px] leading-snug text-gray-400">{forecastNote}</p>}
           </div>
         )}
-        <button type="button" onClick={() => setOpen((value) => !value)} className="shrink-0 pb-1 text-sm text-gray-400" aria-expanded={open}>
+        <button type="button" onClick={() => setOpen((value) => !value)} className="inline-flex shrink-0 items-center gap-1.5 pb-1 text-sm leading-none text-gray-400" aria-expanded={open}>
           {open ? t("hideCalculation") : t("showCalculation")}
-          <span aria-hidden="true">{open ? "  ⌄" : "  ›"}</span>
+          <svg aria-hidden="true" viewBox="0 0 12 12" className={`h-3 w-3 ${open ? "" : "-rotate-90"}`}>
+            <path d="M2.25 3.5 6 7.25 9.75 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </div>
       {open && (
