@@ -117,35 +117,35 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
                 />
               </form>
               {needle && rows && (
-                <ul className="max-h-[min(22rem,calc(100dvh-var(--availo-header)-8rem))] overflow-y-auto border-t border-[#E6E8EE] dark:border-[#30323B]">
-                  {matches.slice(0, 8).map((transaction) => {
-                    const cents = Number(transaction.amount_cents);
-                    const name = displayMerchant(transaction.full_label || transaction.normalized_merchant);
-                    return (
-                      <li key={transaction.id}>
-                        <button type="button" onClick={showResults} className="flex w-full items-center gap-3 px-4 py-3 text-left">
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium text-[#111827] dark:text-white">{name}</span>
-                            <span className="block truncate text-xs text-[#6B7280] dark:text-[#A6ADBE]">
-                              {transaction.categories?.name ?? t("uncategorized")} · {formatDayMonth(transaction.transaction_date, locale)}
+                <>
+                  <ul className="max-h-[min(22rem,calc(100dvh-var(--availo-header)-8rem))] overflow-y-auto border-t border-[#E6E8EE] dark:border-[#30323B]">
+                    {matches.map((transaction) => {
+                      const cents = Number(transaction.amount_cents);
+                      const name = displayMerchant(transaction.full_label || transaction.normalized_merchant);
+                      return (
+                        <li key={transaction.id}>
+                          <button type="button" onClick={showResults} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium text-[#111827] dark:text-white">{name}</span>
+                              <span className="block truncate text-xs text-[#6B7280] dark:text-[#A6ADBE]">
+                                {transaction.categories?.name ?? t("uncategorized")} · {formatDayMonth(transaction.transaction_date, locale)}
+                              </span>
                             </span>
-                          </span>
-                          <span className={`shrink-0 text-sm font-semibold tabular-nums ${cents > 0 ? "text-[#34D399]" : cents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-white"}`}>
-                            {cents > 0 ? `+${formatMoney(cents, locale)}` : cents < 0 ? `−${formatMoney(Math.abs(cents), locale)}` : formatMoney(0, locale)}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                  {matches.length === 0 && <li className="px-4 py-3 text-sm text-[#6B7280] dark:text-[#A6ADBE]">{t("noSearchResults")}</li>}
+                            <span className={`shrink-0 text-sm font-semibold tabular-nums ${cents > 0 ? "text-[#34D399]" : cents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-white"}`}>
+                              {cents > 0 ? `+${formatMoney(cents, locale)}` : cents < 0 ? `−${formatMoney(Math.abs(cents), locale)}` : formatMoney(0, locale)}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                    {matches.length === 0 && <li className="px-4 py-3 text-sm text-[#6B7280] dark:text-[#A6ADBE]">{t("noSearchResults")}</li>}
+                  </ul>
                   {matches.length > 0 && (
-                    <li className="border-t border-[#E6E8EE] dark:border-[#30323B]">
-                      <button type="button" onClick={showResults} className="w-full px-4 py-3 text-left text-[15px] font-medium text-flow-primary">
-                        {t("seeAll")}
-                      </button>
-                    </li>
+                    <button type="button" onClick={showResults} className="w-full border-t border-[#E6E8EE] px-4 py-3 text-left text-[15px] font-medium text-flow-primary dark:border-[#30323B]">
+                      {t("seeAll")}
+                    </button>
                   )}
-                </ul>
+                </>
               )}
             </div>
           </div>
