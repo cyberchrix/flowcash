@@ -37,6 +37,7 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
   const pageTitle = title ?? (pathname.startsWith("/budget/") ? t("budget") : PAGE_TITLE[pathname] ? t(PAGE_TITLE[pathname]) : "");
   const home = pathname === "/" && !title && !center;
   const syncLabel = syncedAt ? syncSentence(syncedAt, locale, t) : "";
+  const syncShown = useSynthesisReady(home && Boolean(syncLabel));
 
   const demo = Boolean(user && isGuestUser(user.id));
 
@@ -220,7 +221,7 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
         </div>
         {home && syncLabel && (
           <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-center px-14">
-            <SyncPill label={syncLabel} onClick={() => importInput.current?.click()} />
+            <SyncPill label={syncLabel} shown={syncShown} onClick={() => importInput.current?.click()} />
             <input
               ref={importInput}
               type="file"
@@ -283,12 +284,42 @@ function syncSentence(iso: string, locale: Locale, t: (key: MessageKey, values?:
   return t("syncedOn", { date: locale === "fr" ? `${day}/${month}` : `${month}/${day}`, time });
 }
 
-function SyncPill({ label, onClick }: { label: string; onClick: () => void }) {
+function useSynthesisReady(active: boolean) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setReady(false);
+      return;
+    }
+    let frame = 0;
+    let timer = 0;
+    const reveal = () => {
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => setReady(true));
+      });
+    };
+    const wait = () => {
+      if (document.querySelector("[data-availo-loading]")) {
+        timer = window.setTimeout(wait, 80);
+        return;
+      }
+      reveal();
+    };
+    wait();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [active]);
+  return ready;
+}
+
+function SyncPill({ label, shown, onClick }: { label: string; shown: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="pointer-events-auto max-w-full truncate rounded-full bg-gray-100 px-3 py-1 text-[13px] font-medium leading-none text-gray-600 dark:bg-white/10 dark:text-gray-300"
+      className={`max-w-full truncate rounded-full bg-[#D4F5E0] px-3 py-1 text-[13px] font-medium leading-none text-[#146C43] transition duration-500 ease-out motion-reduce:transition-none ${shown ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-6 opacity-0"}`}
     >
       {label}
     </button>
