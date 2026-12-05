@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { motion } from "framer-motion";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Odometer } from "@/components/finance/Odometer";
 import { useDiscreet } from "@/hooks/useDiscreet";
@@ -23,6 +24,7 @@ export function AccountBalanceCard({
   money,
   onEditOpening,
   variableCents = 0,
+  collapsed = false,
   t,
 }: {
   balance: AccountBalance;
@@ -31,6 +33,7 @@ export function AccountBalanceCard({
   money: (cents: number) => string;
   onEditOpening: () => void;
   variableCents?: number;
+  collapsed?: boolean;
   t: (key: "currentBalance" | "closingBalance" | "futureForecast" | "showCalculation" | "hideCalculation" | "openingBalance" | "incomeReceived" | "postedSpending" | "upcomingRemaining" | "forecastBalance" | "editBalance" | "variableExpected" | "expectedChange" | "variableRemainingNote" | "showAmounts" | "hideAmounts", values?: Record<string, string | number>) => string;
 }) {
   const [open, setOpen] = useState(false);
@@ -51,23 +54,29 @@ export function AccountBalanceCard({
     rows.push({ label: t("forecastBalance"), cents: balance.forecastCents, emphasize: true });
     rows.push({ label: t("expectedChange"), cents: change });
   }
+  const glide = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.7 };
   return (
-    <section className={shell}>
-      <div className="flex items-center gap-2">
-        <p className={muted}>{title}</p>
-        <button
-          type="button"
-          onClick={toggleDiscreet}
-          aria-pressed={discreet}
-          aria-label={discreet ? t("showAmounts") : t("hideAmounts")}
-          className="-my-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-[#9299AC] transition-colors duration-200 hover:text-[#6B7280] dark:hover:text-[#F8F9FC]"
-        >
-          {discreet ? <EyeSlashIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}
-        </button>
+    <section className={`relative ${collapsed ? "border-0 bg-transparent px-4 py-3" : shell}`}>
+      <div className={collapsed ? "flex items-center justify-center gap-2" : undefined}>
+        <div className={collapsed ? "contents" : "flex items-center gap-2"}>
+          <motion.p layout="position" transition={glide} className={muted}>{title}</motion.p>
+          <button
+            type="button"
+            onClick={toggleDiscreet}
+            aria-pressed={discreet}
+            aria-label={discreet ? t("showAmounts") : t("hideAmounts")}
+            className={`-my-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-[#9299AC] transition-opacity duration-200 hover:text-[#6B7280] dark:hover:text-[#F8F9FC] ${collapsed ? "pointer-events-none absolute h-0 w-0 overflow-hidden opacity-0" : ""}`}
+            tabIndex={collapsed ? -1 : undefined}
+          >
+            {discreet ? <EyeSlashIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}
+          </button>
+        </div>
+        <motion.p layout="position" transition={glide} className={`font-bold leading-none tracking-tight ${balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"} ${collapsed ? "text-[17px]" : "mt-3 text-[42px]"}`}>
+          <Odometer value={money(balance.currentCents)} />
+        </motion.p>
       </div>
-      <p className={`mt-3 text-[42px] font-bold leading-none tracking-tight ${balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>
-        <Odometer value={money(balance.currentCents)} />
-      </p>
+      <div className={`grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
+      <div className="min-h-0 overflow-hidden">
       {showForecast && (
         <>
           <div className={`mt-5 border-t ${line}`} />
@@ -87,7 +96,7 @@ export function AccountBalanceCard({
           <p className="mt-4 text-[13px] leading-snug text-[#6B7280] dark:text-[#A6ADBE]">{t("variableRemainingNote")}</p>
         </>
       )}
-      <button type="button" onClick={() => setOpen((value) => !value)} className="mt-4 inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold leading-none text-[#A78BFA]" aria-expanded={open}>
+      <button type="button" onClick={() => setOpen((value) => !value)} className="mt-4 inline-flex min-h-11 items-center gap-1 text-[15px] font-semibold leading-none text-[#A78BFA]" aria-expanded={open} tabIndex={collapsed ? -1 : undefined}>
         {open ? t("hideCalculation") : t("showCalculation")}
         <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5">
           <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -114,6 +123,8 @@ export function AccountBalanceCard({
           })}
         </div>
       )}
+      </div>
+      </div>
     </section>
   );
 }

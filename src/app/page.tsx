@@ -100,6 +100,8 @@ export default function AnalyticsPage() {
   const [balanceMonth, setBalanceMonth] = useState("");
   const [balanceBaseline, setBalanceBaseline] = useState(0);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
+  const balanceFolded = useRef(false);
+  const [balanceCollapsed, setBalanceCollapsed] = useState(false);
   const wheelX = useRef(0);
   const swipeLock = useRef(0);
   const unit: PeriodUnit = "month";
@@ -520,7 +522,15 @@ export default function AnalyticsPage() {
     <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       <Header />
       <main
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] pt-[var(--availo-header)] lg:grid lg:grid-cols-2 lg:pb-[max(1rem,env(safe-area-inset-bottom))] lg:content-start"
+        onScroll={(event) => {
+          if (onCharts) return;
+          const y = event.currentTarget.scrollTop;
+          const next = balanceFolded.current ? y > 24 : y > 96;
+          if (next === balanceFolded.current) return;
+          balanceFolded.current = next;
+          setBalanceCollapsed(next);
+        }}
+        className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] [overflow-anchor:none] lg:grid lg:grid-cols-2 lg:pb-[max(1rem,env(safe-area-inset-bottom))] lg:content-start"
         onPointerDown={(event) => {
           if (onCharts || balanceOpen || averageCategoryId || event.pointerType !== "touch") return;
           swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
@@ -530,8 +540,7 @@ export default function AnalyticsPage() {
           if (!start || event.pointerId !== start.id) return;
           const dx = event.clientX - start.x;
           const dy = event.clientY - start.y;
-          if (Math.abs(dx) < 12 || Math.abs(dx) <= Math.abs(dy)) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
+          if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) swipe.current = null;
         }}
         onPointerUp={(event) => {
           const start = swipe.current;
@@ -566,6 +575,20 @@ export default function AnalyticsPage() {
           setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
+        {widgetOrder.includes("balance") && !onCharts && (
+          <div className={`sticky top-0 z-20 -mx-4 bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:col-span-2 ${balanceCollapsed ? "-mb-4" : "pb-4"}`} style={{ order: -1 }}>
+            <AccountBalanceCard
+              balance={forecastBalance}
+              periodKind={periodKind}
+              forecastLabel={t("projectedOn", { date: formatLongDayMonth(periodEnd, locale) })}
+              money={money}
+              onEditOpening={() => openBalance(monthKey, beforePayday)}
+              variableCents={periodKind === "current" ? variableProjection.remainingCents : 0}
+              collapsed={balanceCollapsed}
+              t={t}
+            />
+          </div>
+        )}
         {onCharts && chartView && (
           <div className="lg:col-span-2" style={{ order: -1 }}>
             <ChartRange
@@ -584,7 +607,7 @@ export default function AnalyticsPage() {
             />
           </div>
         )}
-        {widgetOrder.includes("balance") && (() => {
+        {onCharts && widgetOrder.includes("balance") && (() => {
           const view = onCharts ? chartView : null;
           const cardKind = view?.periodKind ?? periodKind;
           const cardRemaining = view?.variableRemaining ?? variableProjection.remainingCents;

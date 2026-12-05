@@ -215,8 +215,8 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
           {t("demoBanner")}
         </div>
       )}
-      <header className={`fixed right-0 left-0 z-50 bg-white/80 py-2 pt-3 backdrop-blur-md dark:bg-transparent lg:left-60 ${demo ? "top-9" : "top-0"}`}>
-      <div className="relative mx-auto flex w-full max-w-md items-center gap-2 px-4 lg:mx-0 lg:max-w-6xl">
+      <header className={`fixed right-0 left-0 z-50 flex h-16 items-center bg-white/80 backdrop-blur-md dark:bg-transparent lg:left-60 ${demo ? "top-9" : "top-0"}`}>
+      <div className="relative mx-auto flex h-10 w-full max-w-md items-center gap-2 px-4 lg:mx-0 lg:max-w-6xl">
         <Link href="/" onClick={goHome} className="shrink-0 hover:opacity-90 transition-opacity lg:hidden" title={t("analytics")}>
           <img src="/availo-mark.svg" alt="Availo" className="h-auto w-11" />
         </Link>
