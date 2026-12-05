@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createCookieClient } from "@/lib/supabase/server";
 import { assistantChart, collectChartSource, type ChartSources } from "@/lib/finance/assistantChart";
 import { formatAssistantReply } from "@/lib/finance/assistantReply";
-import { AgentKind, AgentOperation, buildLedger, categoryCatalog, operationsFromBank, runAgentTool } from "@/lib/finance/spendingAgent";
+import { AgentKind, AgentOperation, buildLedger, categoryCatalog, incomeCatalog, operationsFromBank, runAgentTool } from "@/lib/finance/spendingAgent";
 
 const TOOLS = [
   {
@@ -43,11 +43,12 @@ const TOOLS = [
     type: "function",
     function: {
       name: "spending_total",
-      description: "Complete spending for a category or merchant between two calendar dates. Use this for any total over more than one period, including questions that start with since.",
+      description: "Complete total for a category or merchant between two calendar dates. You choose basis: spending or income.",
       parameters: {
         type: "object",
         properties: {
           query: { type: "string", description: "Word from the category or merchant, such as tabac" },
+          basis: { type: "string", enum: ["spending", "income"], description: "spending is the default. Choose income for salary, pay, or other money received." },
           from: { type: "string", description: "Inclusive start, YYYY-MM or YYYY-MM-DD. YYYY-MM starts on the first day." },
           to: { type: "string", description: "Inclusive end, YYYY-MM or YYYY-MM-DD. Defaults to today." },
         },
@@ -202,6 +203,9 @@ export async function POST(request: Request) {
     `Reply in ${locale === "fr" ? "French" : "English"} only.`,
     "Call a tool before stating any figure. Copy euros values exactly, with a € sign and two decimals. Do not invent an amount, an income, or a budget.",
     "For a category or merchant across several months, call spending_total and quote its euros field. Never add the sample operations yourself.",
+    "You choose spending_total basis. Use income when the question is about money received. The default basis is spending.",
+    `Income category names: ${incomeCatalog(ledger).join(", ")}.`,
+    "For income, pass one of those names as query. The result lists matchedCategories and, for income, categories with their own averageEuros. Quote the category the question means. If the match is a different category, call the tool again with the right name. Quote averageEuros only when it covers the category you mean.",
     "A follow-up such as 'since June' keeps the subject of the previous question.",
     `Category names: ${categoryCatalog(ledger).join(", ")}.`,
     "The user may use everyday words that are not in that list. Pass query as the category name they mean. If a tool returns no matching category, call it again with one name from the list it returns. Do not answer that nothing was spent until a category name matches.",

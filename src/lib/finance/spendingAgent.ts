@@ -87,8 +87,16 @@ function calendarBound(value: unknown, end: boolean) {
   return `${value}-${String(last).padStart(2, "0")}`;
 }
 
+function uniqueNames(rows: Prepared[]) {
+  return [...new Set(rows.flatMap((operation) => [operation.category, operation.group ?? ""]))].filter((name) => name.length > 0).sort((left, right) => left.localeCompare(right, "fr"));
+}
+
 export function categoryCatalog(ledger: AgentLedger) {
-  return [...new Set(ledger.operations.flatMap((operation) => [operation.category, operation.group ?? ""]))].filter((name) => name.length > 0).sort((left, right) => left.localeCompare(right, "fr"));
+  return uniqueNames(ledger.operations);
+}
+
+export function incomeCatalog(ledger: AgentLedger) {
+  return uniqueNames(ledger.operations.filter((operation) => operation.kind === "income" && operation.amountCents > 0));
 }
 
 function matchingOperations(ledger: AgentLedger, query: string, from: string | null, to: string | null) {
@@ -178,23 +186,42 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
     if (matches.length === 0 && !categoryCatalog(ledger).some((name) => fold(name).includes(query))) {
       return { error: "No category uses this word. Call again with query set to one name from categories.", categories: categoryCatalog(ledger) };
     }
-    const spend = netSpend(matches);
+    const income = args.basis === "income";
     const byPeriod = new Map<string, Prepared[]>();
     for (const row of matches) {
-      const group = byPeriod.get(row.period) ?? [];
+      const key = income ? row.date.slice(0, 7) : row.period;
+      const group = byPeriod.get(key) ?? [];
       group.push(row);
-      byPeriod.set(row.period, group);
+      byPeriod.set(key, group);
+    }
+    const months = [...byPeriod.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([period, group]) => ({ period, cents: income ? incomeCents(group) : netSpend(group).spentCents }))
+      .filter((month) => month.cents > 0);
+    const totalCents = months.reduce((sum, month) => sum + month.cents, 0);
+    const received = matches.filter((row) => row.kind === "income" && row.amountCents > 0);
+    const byCategory = new Map<string, { cents: number; count: number }>();
+    for (const row of received) {
+      const current = byCategory.get(row.category) ?? { cents: 0, count: 0 };
+      current.cents += row.amountCents;
+      current.count += 1;
+      byCategory.set(row.category, current);
     }
     const total = {
       query,
+      basis: income ? "income" : "spending",
+      matchedCategories: uniqueNames(matches),
       from: from ?? matches[0]?.date ?? null,
       to,
-      count: spend.count,
-      euros: euros(spend.spentCents),
-      months: [...byPeriod.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([period, group]) => ({
-        period,
-        euros: euros(netSpend(group).spentCents),
-      })),
+      count: income ? received.length : netSpend(matches).count,
+      euros: euros(totalCents),
+      ...(income ? {
+        averageEuros: euros(months.length > 0 ? Math.round(totalCents / months.length) : 0),
+        categories: [...byCategory.entries()]
+          .sort((left, right) => right[1].cents - left[1].cents || left[0].localeCompare(right[0], "fr"))
+          .map(([name, value]) => ({ name, euros: euros(value.cents), count: value.count, averageEuros: euros(Math.round(value.cents / value.count)) })),
+      } : {}),
+      months: months.map((month) => ({ period: month.period, euros: euros(month.cents) })),
     };
     if (name === "spending_total") return total;
     return {

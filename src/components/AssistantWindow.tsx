@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowUpIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { useDiscreet } from "@/hooks/useDiscreet";
@@ -258,7 +258,7 @@ export function AssistantWindow() {
             exit={reduceMotion ? undefined : { opacity: 0, y: 12, scale: 0.98 }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
             style={{ transformOrigin: "bottom right" }}
-            className="pointer-events-auto mb-3 flex h-[min(32rem,calc(100dvh-9rem))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-[28px] border border-gray-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#17191F]"
+            className={`pointer-events-auto relative mb-3 flex h-[min(32rem,calc(100dvh-9rem))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-[28px] border border-gray-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#17191F] ${pending ? "assistant-replying" : ""}`}
           >
             <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-white/10">
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("assistant")}</h2>
@@ -289,7 +289,7 @@ export function AssistantWindow() {
                   {turn.role === "assistant" ? <AssistantReply text={turn.content} chart={turn.chart} locale={locale} /> : turn.content}
                 </div>
               ))}
-              {pending && <p className="text-sm text-gray-500">{t("assistantThinking")}</p>}
+              {pending && <p className="assistant-thinking text-sm">{t("assistantThinking")}</p>}
             </div>
             <form onSubmit={submit} className="flex shrink-0 gap-2 border-t border-gray-200 px-3 py-3 dark:border-white/10">
               <input
@@ -300,8 +300,8 @@ export function AssistantWindow() {
                 className="min-w-0 flex-1 rounded-2xl border border-gray-200 bg-white px-3 py-3 text-base text-gray-900 outline-none dark:border-white/10 dark:bg-[#262A35] dark:text-white"
                 disabled={pending}
               />
-              <button type="submit" disabled={pending || !draft.trim()} className="rounded-2xl bg-[#6D4AFF] px-4 text-sm font-medium text-white disabled:opacity-50">
-                {t("assistantSend")}
+              <button type="submit" disabled={pending || !draft.trim()} aria-label={t("assistantSend")} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-900 text-white disabled:opacity-40 dark:bg-white dark:text-gray-950">
+                <ArrowUpIcon className="h-5 w-5" strokeWidth={2} />
               </button>
             </form>
           </motion.section>

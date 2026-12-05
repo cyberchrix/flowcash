@@ -57,9 +57,7 @@ export function assistantChart(request: string, source: ChartSources): Assistant
   const bars = source.breakdown.length >= 2
     ? { type: "bars" as const, bars: [...source.breakdown].sort((left, right) => right.cents - left.cents).slice(0, 8) }
     : null;
-  if (request === "histogram") return histogram ?? bars;
-  if (request === "bars") return bars ?? histogram;
-  if (source.latest === "periods") return histogram ?? bars;
-  if (source.latest === "breakdown") return bars ?? histogram;
-  return histogram ?? bars;
+  if (request === "histogram") return histogram;
+  if (request === "bars") return bars;
+  return null;
 }

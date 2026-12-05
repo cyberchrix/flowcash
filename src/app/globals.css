@@ -136,10 +136,76 @@ body {
   animation: import-pulse 1.8s ease-out infinite;
 }
 
+@property --assistant-shine {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.assistant-replying {
+  border-color: transparent;
+}
+
+.assistant-replying::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--assistant-shine),
+    transparent 0deg,
+    transparent 255deg,
+    rgba(196, 181, 253, 0.15) 300deg,
+    #ffffff 332deg,
+    #c4b5fd 348deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: assistant-border-shine 2.2s linear infinite;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.assistant-thinking {
+  background-image: linear-gradient(100deg, #9ca3af 0%, #9ca3af 36%, #ffffff 48%, #c4b5fd 56%, #9ca3af 68%, #9ca3af 100%);
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: assistant-text-shine 1.6s linear infinite;
+}
+
+@keyframes assistant-border-shine {
+  to {
+    --assistant-shine: 360deg;
+  }
+}
+
+@keyframes assistant-text-shine {
+  to {
+    background-position: -220% 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .import-hint,
-  .import-pulse {
+  .import-pulse,
+  .assistant-replying::before,
+  .assistant-thinking {
     animation: none;
+  }
+
+  .assistant-thinking {
+    color: #9ca3af;
+    background-image: none;
   }
 }
 

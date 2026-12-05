@@ -34,6 +34,14 @@ describe("assistant chart", () => {
       ],
     }, source);
     expect(assistantChart("bars", source)?.type).toBe("bars");
-    expect(assistantChart("none", source)?.type).toBe("bars");
+    expect(assistantChart("none", source)).toBeNull();
+    collectChartSource("spending_total", {
+      months: [
+        { period: "2026-10", euros: "2700.00" },
+        { period: "2026-11", euros: "2758.54" },
+      ],
+    }, source);
+    expect(assistantChart("histogram", source)?.type).toBe("histogram");
+    expect(assistantChart("bars", source)?.type).toBe("bars");
   });
 });

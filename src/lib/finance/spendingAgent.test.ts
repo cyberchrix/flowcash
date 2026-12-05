@@ -65,6 +65,29 @@ describe("spending agent", () => {
     expect(total.euros).toBe("68.40");
   });
 
+  it("totals income when the model asks for it", () => {
+    const spending = runAgentTool(ledger(), "spending_total", { query: "salaire", from: "2026-06" }) as { euros: string; averageEuros?: string };
+    expect(spending.euros).toBe("0.00");
+    expect(spending.averageEuros).toBeUndefined();
+    const income = runAgentTool(ledger(), "spending_total", { query: "salaire", from: "2026-06", basis: "income" }) as {
+      euros: string;
+      averageEuros: string;
+      count: number;
+      matchedCategories: string[];
+      categories: { name: string; euros: string; count: number; averageEuros: string }[];
+      months: { period: string; euros: string }[];
+    };
+    expect(income.count).toBe(2);
+    expect(income.euros).toBe("5458.54");
+    expect(income.averageEuros).toBe("2729.27");
+    expect(income.matchedCategories).toContain("Salaire");
+    expect(income.categories).toEqual([{ name: "Salaire", euros: "5458.54", count: 2, averageEuros: "2729.27" }]);
+    expect(income.months).toEqual([
+      { period: "2026-10", euros: "2700.00" },
+      { period: "2026-11", euros: "2758.54" },
+    ]);
+  });
+
   it("finds a merchant without inventing extra operations", () => {
     const found = runAgentTool(ledger(), "find_operations", { query: "bureau" }) as { count: number; operations: { merchant: string; euros: string }[] };
     expect(found.count).toBe(1);
