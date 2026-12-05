@@ -97,7 +97,7 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
       </button>
       {open && typeof document !== "undefined" && createPortal(
         <>
-          <button type="button" aria-label={t("close")} className="fixed inset-x-0 bottom-0 z-40 lg:hidden" style={{ top: "var(--availo-header)" }} onClick={() => onOpenChange(false)} />
+          <button type="button" aria-label={t("close")} className="fixed inset-x-0 bottom-0 z-[60] bg-black/30 backdrop-blur-lg lg:hidden" style={{ top: "var(--availo-header)" }} onClick={() => onOpenChange(false)} />
           <div className="fixed inset-x-0 z-[70] px-4 lg:hidden" style={{ top: "var(--availo-header)" }}>
             <div className="mx-auto max-w-md overflow-hidden rounded-[24px] border border-[#E6E8EE] bg-white shadow-lg dark:border-[#30323B] dark:bg-[#17191F]">
               <form
