@@ -18,6 +18,30 @@ type Turn = { role: "user" | "assistant"; content: string; chart?: AssistantChar
 
 const ASSISTANT_INTRO_KEY = "availo.assistant-intro";
 
+function useAssistantFrame() {
+  const [frame, setFrame] = useState<{ lift: number; room: number } | null>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => {
+      const lift = Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop));
+      const mobile = window.innerWidth < 1024;
+      const reserved = mobile ? (lift > 0 ? 88 : 176) : 96;
+      setFrame({ lift, room: Math.max(Math.round(viewport.height - reserved), 240) });
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  return frame;
+}
+
 function useAssistantIntro() {
   const [entrance, setEntrance] = useState<"pending" | "intro" | "ready">("pending");
   useLayoutEffect(() => {
@@ -153,6 +177,7 @@ export function AssistantWindow() {
   const entrance = useAssistantIntro();
   const reduceMotion = useReducedMotion();
   const trace = entrance === "intro" && !reduceMotion;
+  const frame = useAssistantFrame();
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -245,8 +270,8 @@ export function AssistantWindow() {
   const suggestions = [t("askThisMonth"), t("askCategories"), t("askCompare")];
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[70] flex justify-center lg:left-60 lg:justify-start">
-      <div className="flex w-full max-w-md justify-end px-4 pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:w-[min(72rem,calc(100vw-15rem))] lg:max-w-none lg:px-8 lg:pb-6">
+    <div className="pointer-events-none fixed inset-x-0 z-[70] flex justify-center lg:left-60 lg:justify-start" style={{ bottom: frame?.lift ?? 0 }}>
+      <div className="flex w-full max-w-md justify-end px-4 pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:w-[min(72rem,calc(100vw-15rem))] lg:max-w-none lg:px-8 lg:pb-6" style={frame && frame.lift > 0 ? { paddingBottom: "0.75rem" } : undefined}>
         <div ref={panel} className="flex w-fit flex-col items-end">
         <AnimatePresence>
         {open && (
@@ -257,7 +282,7 @@ export function AssistantWindow() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduceMotion ? undefined : { opacity: 0, y: 12, scale: 0.98 }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            style={{ transformOrigin: "bottom right" }}
+            style={{ transformOrigin: "bottom right", height: frame ? `min(32rem, ${frame.room}px)` : undefined }}
             className={`pointer-events-auto relative mb-3 flex h-[min(32rem,calc(100dvh-9rem))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-[28px] border border-gray-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#17191F] ${pending ? "assistant-replying" : ""}`}
           >
             <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-white/10">
