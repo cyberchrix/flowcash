@@ -1,0 +1,232 @@
+import { NextResponse } from "next/server";
+import { createCookieClient } from "@/lib/supabase/server";
+import { AgentKind, AgentOperation, buildLedger, operationsFromBank, runAgentTool } from "@/lib/finance/spendingAgent";
+
+const TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "list_periods",
+      description: "Recent periods with income, spending and the number of expenses. The current period is the one that contains today.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "period_detail",
+      description: "Income, net spending, expense count and the largest categories for one period.",
+      parameters: {
+        type: "object",
+        properties: { period: { type: "string", description: "YYYY-MM, current, or previous" } },
+        required: ["period"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "top_merchants",
+      description: "Largest merchants by spending for one period.",
+      parameters: {
+        type: "object",
+        properties: { period: { type: "string", description: "YYYY-MM, current, or previous" } },
+        required: ["period"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "spending_total",
+      description: "Complete spending for a category or merchant between two calendar dates. Use this for any total over more than one period, including questions that start with since.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Word from the category or merchant, such as tabac" },
+          from: { type: "string", description: "Inclusive start, YYYY-MM or YYYY-MM-DD. YYYY-MM starts on the first day." },
+          to: { type: "string", description: "Inclusive end, YYYY-MM or YYYY-MM-DD. Defaults to today." },
+        },
+        required: ["query", "from"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "find_operations",
+      description: "Sample of operations whose merchant or category contains a word. The euros field is the complete total; do not add the sample.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          from: { type: "string", description: "Optional inclusive start, YYYY-MM or YYYY-MM-DD" },
+          to: { type: "string", description: "Optional inclusive end, YYYY-MM or YYYY-MM-DD" },
+          period: { type: "string", description: "Optional YYYY-MM, current, or previous" },
+        },
+        required: ["query"],
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+type ChatMessage = {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  tool_calls?: unknown;
+  tool_call_id?: string;
+};
+
+function cleanHistory(value: unknown): { role: "user" | "assistant"; content: string }[] {
+  if (!Array.isArray(value)) return [];
+  const messages: { role: "user" | "assistant"; content: string }[] = [];
+  for (const item of value.slice(-8)) {
+    if (!item || typeof item !== "object") continue;
+    const message = item as { role?: unknown; content?: unknown };
+    if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string") continue;
+    const content = message.content.replace(/\s+/g, " ").trim().slice(0, 800);
+    if (!content) continue;
+    messages.push({ role: message.role, content });
+  }
+  return messages;
+}
+
+function cleanGuestOperations(value: unknown): AgentOperation[] {
+  if (!Array.isArray(value)) return [];
+  const operations: AgentOperation[] = [];
+  for (const item of value.slice(0, 4000)) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
+    if (typeof row.amountCents !== "number" || !Number.isFinite(row.amountCents)) continue;
+    const kind: AgentKind = row.kind === "income" || row.kind === "transfer" ? row.kind : "expense";
+    operations.push({
+      date: row.date,
+      amountCents: Math.round(row.amountCents),
+      kind,
+      salary: row.salary === true,
+      category: typeof row.category === "string" ? row.category.slice(0, 80) : "Uncategorized",
+      merchant: typeof row.merchant === "string" ? row.merchant.slice(0, 80) : "",
+    });
+  }
+  return operations;
+}
+
+async function accountOperations(locale: "fr" | "en") {
+  const supabase = await createCookieClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: "auth" as const };
+  const { data: categories, error: categoryError } = await supabase.from("categories").select("id, name, name_en, parent_id").eq("user_id", user.id);
+  if (categoryError) return { error: "load" as const };
+  const rows = [];
+  for (let from = 0; from < 8000; from += 1000) {
+    const { data, error } = await supabase
+      .from("transactions")
+      .select("transaction_date, amount_cents, kind, category_id, normalized_merchant, full_label")
+      .eq("user_id", user.id)
+      .gte("transaction_date", "2024-01-01")
+      .order("transaction_date", { ascending: true })
+      .range(from, from + 999);
+    if (error) return { error: "load" as const };
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  return { operations: operationsFromBank(rows, categories ?? [], locale) };
+}
+
+function replyHasDigit(value: string) {
+  return /\d/.test(value);
+}
+
+export async function POST(request: Request) {
+  const body = await request.json().catch(() => null);
+  const locale = body?.locale === "fr" ? "fr" : "en";
+  const discreet = body?.discreet === true;
+  const monthStart = body?.monthStart === "calendar" ? "calendar" : "salary";
+  const history = cleanHistory(body?.messages);
+  const question = history.filter((message) => message.role === "user").at(-1)?.content ?? "";
+  const prior = history.slice(0, -1);
+  if (!question) return NextResponse.json({ error: "empty" }, { status: 400 });
+
+  const loaded = body?.source === "guest"
+    ? { operations: cleanGuestOperations(body?.operations) }
+    : await accountOperations(locale);
+  if ("error" in loaded && loaded.error === "auth") return NextResponse.json({ error: "auth" }, { status: 401 });
+  if ("error" in loaded) return NextResponse.json({ error: "load" }, { status: 500 });
+
+  const today = new Date().toISOString().slice(0, 10);
+  const ledger = buildLedger(loaded.operations, monthStart, today);
+  if (ledger.operations.length === 0) {
+    return NextResponse.json({
+      reply: locale === "fr" ? "Aucune opération n'est disponible pour répondre." : "No operations are available to answer from.",
+    });
+  }
+
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) return NextResponse.json({ error: "unavailable" }, { status: 503 });
+
+  const hidden = locale === "fr"
+    ? "Le mode discret est actif, les montants restent masqués."
+    : "Discreet mode is on, so the amounts stay hidden.";
+  const system = [
+    "You answer questions about one household's spending in Availo.",
+    `Reply in ${locale === "fr" ? "French" : "English"} only.`,
+    "Call a tool before stating any figure. Copy euros values exactly, with a € sign and two decimals. Do not invent an amount, an income, or a budget.",
+    "For a category or merchant across several months, call spending_total and quote its euros field. Never add the sample operations yourself.",
+    "A period key is the salary month when the account uses salary periods. current is the period that contains today.",
+    `Today is ${ledger.today}. The current period is ${ledger.current}.`,
+    "Keep the reply under 80 words.",
+    discreet ? "Discreet mode is on. Do not include any digit, amount, percentage, or currency sign." : "",
+  ].filter(Boolean).join(" ");
+
+  const messages: ChatMessage[] = [
+    { role: "system", content: system },
+    ...prior.map((message) => ({ role: message.role, content: message.content })),
+    { role: "user", content: question },
+  ];
+
+  for (let step = 0; step < 5; step += 1) {
+    const forceAnswer = step === 4;
+    const response = await fetch(process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+        temperature: 0.2,
+        messages,
+        ...(forceAnswer ? {} : { tools: TOOLS, tool_choice: "auto" }),
+      }),
+    });
+    if (response.status === 429) return NextResponse.json({ error: "credit" }, { status: 429 });
+    if (!response.ok) return NextResponse.json({ error: "unavailable" }, { status: 502 });
+    const payload = await response.json();
+    const message = payload.choices?.[0]?.message as { content?: string | null; tool_calls?: { id: string; function?: { name?: string; arguments?: string } }[] } | undefined;
+    if (!message) return NextResponse.json({ error: "unavailable" }, { status: 502 });
+    const calls = message.tool_calls ?? [];
+    if (calls.length === 0 || forceAnswer) {
+      const reply = (message.content ?? "").replace(/\s+/g, " ").trim().slice(0, 1200);
+      if (!reply) return NextResponse.json({ error: "unavailable" }, { status: 502 });
+      return NextResponse.json({ reply: discreet && replyHasDigit(reply) ? hidden : reply });
+    }
+    messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls });
+    for (const call of calls) {
+      let args: Record<string, unknown> = {};
+      try {
+        args = JSON.parse(call.function?.arguments || "{}") as Record<string, unknown>;
+      } catch {
+        args = {};
+      }
+      messages.push({
+        role: "tool",
+        tool_call_id: call.id,
+        content: JSON.stringify(runAgentTool(ledger, call.function?.name ?? "", args)),
+      });
+    }
+  }
+
+  return NextResponse.json({ error: "unavailable" }, { status: 502 });
+}

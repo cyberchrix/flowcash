@@ -9,6 +9,7 @@ import { GlobalModals } from "./GlobalModals";
 import { ScrollToTop } from "./ScrollToTop";
 import { BackgroundGradient } from "./BackgroundGradient";
 import { SideNav } from "./SideNav";
+import { AssistantWindow } from "./AssistantWindow";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -21,6 +22,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <ScrollToTop />
             <SideNav />
             {children}
+            <AssistantWindow />
             <GlobalModals />
           </ToastProvider>
         </ModalProvider>

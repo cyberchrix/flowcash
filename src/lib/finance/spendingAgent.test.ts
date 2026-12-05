@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { buildLedger, runAgentTool, type AgentOperation } from "./spendingAgent";
+
+const operations: AgentOperation[] = [
+  { date: "2026-11-26", amountCents: 275854, kind: "income", salary: true, category: "Salaire", merchant: "Kingfisher" },
+  { date: "2026-12-02", amountCents: -34330, kind: "expense", salary: false, category: "Restaurants", merchant: "Brasserie" },
+  { date: "2026-12-03", amountCents: -540, kind: "expense", salary: false, category: "Restaurants", merchant: "Au Bureau" },
+  { date: "2026-12-04", amountCents: -42845, kind: "expense", salary: false, category: "Crédit conso", merchant: "Cofidis" },
+  { date: "2026-10-27", amountCents: 270000, kind: "income", salary: true, category: "Salaire", merchant: "Kingfisher" },
+  { date: "2026-11-02", amountCents: -20000, kind: "expense", salary: false, category: "Alimentation", merchant: "Carrefour" },
+];
+
+function ledger() {
+  return buildLedger(operations, "salary", "2026-12-05");
+}
+
+describe("spending agent", () => {
+  it("answers the current period from posted operations", () => {
+    const detail = runAgentTool(ledger(), "period_detail", { period: "current" }) as {
+      period: string;
+      spentEuros: string;
+      expenseCount: number;
+      categories: { name: string; euros: string; count: number }[];
+    };
+    expect(detail.period).toBe("2026-12");
+    expect(detail.spentEuros).toBe("777.15");
+    expect(detail.expenseCount).toBe(3);
+    expect(detail.categories[0]).toMatchObject({ name: "Crédit conso", euros: "428.45", count: 1 });
+    expect(detail.categories.find((category) => category.name === "Restaurants")).toMatchObject({ euros: "348.70", count: 2 });
+  });
+
+  it("compares with the previous salary period", () => {
+    const detail = runAgentTool(ledger(), "period_detail", { period: "previous" }) as { period: string; spentEuros: string };
+    expect(detail.period).toBe("2026-11");
+    expect(detail.spentEuros).toBe("200.00");
+  });
+
+  it("totals a category from a calendar month through today", () => {
+    const tobacco: AgentOperation[] = [
+      { date: "2026-05-20", amountCents: -10000, kind: "expense", salary: false, category: "Tabac", merchant: "Tabac Presse" },
+      ...Array.from({ length: 14 }, (_, index) => ({
+        date: `2026-06-${String(index + 1).padStart(2, "0")}`,
+        amountCents: -1000,
+        kind: "expense" as const,
+        salary: false,
+        category: "Tabac",
+        merchant: "Tabac Presse",
+      })),
+      { date: "2026-12-02", amountCents: -3390, kind: "expense", salary: false, category: "Tabac", merchant: "Tabac Presse" },
+    ];
+    const total = runAgentTool(buildLedger(tobacco, "salary", "2026-12-05"), "spending_total", { query: "tabac", from: "2026-06" }) as { euros: string; count: number };
+    expect(total.count).toBe(15);
+    expect(total.euros).toBe("173.90");
+  });
+
+  it("finds a merchant without inventing extra operations", () => {
+    const found = runAgentTool(ledger(), "find_operations", { query: "bureau" }) as { count: number; operations: { merchant: string; euros: string }[] };
+    expect(found.count).toBe(1);
+    expect(found.operations[0]).toMatchObject({ merchant: "Au Bureau", euros: "-5.40" });
+  });
+});

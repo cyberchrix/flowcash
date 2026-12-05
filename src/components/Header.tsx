@@ -16,6 +16,7 @@ const PAGE_TITLE: Record<string, MessageKey> = {
   "/expenses": "expenses",
   "/account": "myAccount",
   "/charts": "charts",
+  "/assistant": "assistant",
   "/parameters": "parameters",
   "/budget": "budget",
   "/history": "history",
