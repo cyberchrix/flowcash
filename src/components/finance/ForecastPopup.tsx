@@ -372,19 +372,19 @@ export function ForecastPopup({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          <section className="rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-4 dark:border-[#30323B] dark:bg-[#12141A]">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
+          <section className="rounded-[20px] border border-[#E6E8EE] bg-white px-4 py-3 dark:border-[#30323B] dark:bg-[#12141A]">
             <p className={muted}>{t("projectedOn", { date: formatLongDayMonth(path.at(-1)?.date ?? periodEnd, locale) })}</p>
-            <p className={`mt-2 text-[34px] font-bold leading-none tracking-tight ${tone(stats.forecastCents)}`}>
+            <p className={`mt-1.5 text-[28px] font-bold leading-none tracking-tight ${tone(stats.forecastCents)}`}>
               {discreet ? "••••" : <Odometer value={money(stats.forecastCents)} />}
             </p>
             {stats.firstNegativeDate ? (
-              <p className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#FF758F]">
-                <ExclamationTriangleIcon className="h-4 w-4 shrink-0" />
-                {t("overdrawnFrom", { date: formatLongDayMonth(stats.firstNegativeDate, locale) })}
+              <p className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-medium text-[#FF758F]">
+                <ExclamationTriangleIcon className="h-3.5 w-3.5 shrink-0" />
+                {t("overdrawnFrom", { date: formatDayMonth(stats.firstNegativeDate, locale) })}
               </p>
             ) : (
-              <p className="mt-3 text-[13px] font-medium text-[#34D399]">{t("balanceSafe")}</p>
+              <p className="mt-1.5 text-[12px] font-medium text-[#34D399]">{t("balanceSafe")}</p>
             )}
           </section>
 
@@ -558,9 +558,11 @@ export function ForecastPopup({
               {t("simulationReset")}
             </button>
           )}
+        </div>
 
+        <div className="shrink-0 border-t border-[#E6E8EE] bg-[#F5F7FA] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] dark:border-[#30323B] dark:bg-[#0B0C10]">
           {simOpen ? (
-            <section className={`${card} space-y-3 px-4 py-4`}>
+            <section className="max-h-[min(24rem,50dvh)] space-y-3 overflow-y-auto">
               <p className="text-[15px] font-semibold text-[#111827] dark:text-[#F8F9FC]">{t("simulationTitle")}</p>
               <div className="grid grid-cols-2 gap-2">
                 {(["expense", "income"] as const).map((kind) => (
@@ -575,20 +577,22 @@ export function ForecastPopup({
                 value={simAmount}
                 onChange={(event) => setSimAmount(event.target.value)}
                 placeholder="0,00"
-                className="w-full rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3 text-base outline-none dark:border-[#30323B] dark:bg-[#12141A]"
+                className="box-border w-full min-w-0 max-w-full rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3 text-base outline-none dark:border-[#30323B] dark:bg-[#12141A]"
               />
-              <input
-                type="date"
-                value={simDate}
-                onChange={(event) => setSimDate(event.target.value)}
-                className="w-full rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3 text-base outline-none dark:border-[#30323B] dark:bg-[#12141A]"
-              />
+              <div className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#E6E8EE] bg-white dark:border-[#30323B] dark:bg-[#12141A]">
+                <input
+                  type="date"
+                  value={simDate}
+                  onChange={(event) => setSimDate(event.target.value)}
+                  className="box-border block w-full min-w-0 max-w-full bg-transparent px-4 py-3 text-base outline-none [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:ml-0"
+                />
+              </div>
               <input
                 type="text"
                 value={simLabel}
                 onChange={(event) => setSimLabel(event.target.value)}
                 placeholder={t("simulationLabel")}
-                className="w-full rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3 text-base outline-none dark:border-[#30323B] dark:bg-[#12141A]"
+                className="box-border w-full min-w-0 max-w-full rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3 text-base outline-none dark:border-[#30323B] dark:bg-[#12141A]"
               />
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" onClick={() => setSimOpen(false)} className="min-h-12 rounded-2xl bg-[#EEF0F5] text-[14px] font-semibold text-[#6B7280] dark:bg-[#12141A] dark:text-[#A6ADBE]">{t("close")}</button>
