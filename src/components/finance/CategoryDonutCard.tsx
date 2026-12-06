@@ -106,7 +106,7 @@ export function CategoryDonutCard({
               <p className={`${centerSize} font-bold leading-none tracking-tight text-[#111827] dark:text-[#F8F9FC]`}>
                 <Odometer value={centerValue} />
               </p>
-              <p className="mt-1 max-w-full text-[13px] leading-snug text-[#6B7280] dark:text-[#9299AC]">{centerCaption}</p>
+              <p className="mt-1 line-clamp-2 max-w-full wrap-anywhere text-[12px] leading-tight text-[#6B7280] dark:text-[#9299AC]">{centerCaption}</p>
             </div>
           </div>
           {active && selectedOperations && (
