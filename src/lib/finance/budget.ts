@@ -98,10 +98,27 @@ export function fixedPlannedCents(
   return { cents, byCategory };
 }
 
-export type UpcomingCharge = { label: string; amountCents: number; due: string };
+export type UpcomingCharge = { label: string; amountCents: number; due: string; categoryId: string | null };
 
 function foldText(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function nameTokens(value: string) {
+  return foldText(value).split(/[^a-z0-9]+/).filter((token) => token.length >= 4);
+}
+
+/** Bank labels often pluralize or drop the personal suffix ("LOCATIONS PC" vs "Location PC Chris"). */
+function nameMatches(needle: string, merchant: string) {
+  const folded = foldText(needle);
+  if (folded.length >= 4 && merchant.includes(folded)) return true;
+  const words = nameTokens(folded);
+  if (words.length === 0) return false;
+  const hits = words.filter((word) => merchant.includes(word));
+  if (hits.length === 0) return false;
+  if (hits.length >= Math.ceil(words.length / 2)) return true;
+  const longest = words.reduce((best, word) => (word.length >= best.length ? word : best));
+  return hits.includes(longest);
 }
 
 function shiftIsoDate(date: string, days: number): string {
@@ -118,7 +135,12 @@ export function nextBusinessDay(date: string) {
   return date;
 }
 
-/** Fixed charges still ahead, including one due today that has not been debited yet. A weekend date stays ahead until the Monday debit. */
+/**
+ * Fixed charges still reserved until the next payday. A charge stays listed until a
+ * matching debit hits the statement, even when its due date is already past. A
+ * weekend due moves to Monday; if that Monday falls after the period end (the day
+ * before payday), the charge belongs to the next salary period.
+ */
 export function upcomingFixedCharges(
   charges: PlannedCharge[],
   range: DateRange,
@@ -126,35 +148,42 @@ export function upcomingFixedCharges(
   posted: { date: string; amountCents: number; kind: string; categoryId: string | null; merchant: string }[],
 ): UpcomingCharge[] {
   const result: UpcomingCharge[] = [];
+  const claimed = new Set<number>();
   for (const charge of charges) {
     if (!charge.active || charge.type === "variable" || charge.amountCents <= 0) continue;
     for (const due of dueDatesInRange(charge, range)) {
       const debit = nextBusinessDay(due);
-      if (debit < today) continue;
-      if (chargeAlreadyPosted(charge, due, posted)) continue;
-      result.push({ label: charge.label?.trim() || "Planned expense", amountCents: charge.amountCents, due: debit });
+      if (debit < range.start || debit > range.end) continue;
+      if (chargeAlreadyPosted(charge, due, posted, claimed)) continue;
+      result.push({ label: charge.label?.trim() || "Planned expense", amountCents: charge.amountCents, due: debit, categoryId: charge.categoryId });
     }
   }
-  return result.sort((left, right) => left.due.localeCompare(right.due));
+  return result.sort((left, right) => left.due.localeCompare(right.due) || left.label.localeCompare(right.label));
 }
 
 function chargeAlreadyPosted(
   charge: PlannedCharge,
   due: string,
   posted: { date: string; amountCents: number; kind: string; categoryId: string | null; merchant: string }[],
+  claimed: Set<number>,
 ) {
-  const label = foldText(charge.label ?? "");
-  const pattern = foldText(charge.matchPattern ?? "");
+  const label = charge.label ?? "";
+  const pattern = charge.matchPattern ?? "";
   const tolerance = Math.max(100, Math.round(charge.amountCents * 0.05));
+  const debit = nextBusinessDay(due);
   const earliest = shiftIsoDate(due, -7);
-  const latest = shiftIsoDate(due, 7);
-  return posted.some((transaction) => {
+  const latest = shiftIsoDate(debit, 7);
+  return posted.some((transaction, index) => {
+    if (claimed.has(index)) return false;
     if (transaction.kind !== "expense" || transaction.amountCents >= 0) return false;
+    if (transaction.date < earliest || transaction.date > latest) return false;
     if (Math.abs(-transaction.amountCents - charge.amountCents) > tolerance) return false;
     const merchant = foldText(transaction.merchant);
-    if (pattern.length >= 4 && merchant.includes(pattern)) return true;
-    if (label.length >= 4 && merchant.includes(label)) return true;
-    return Boolean(charge.categoryId && transaction.categoryId === charge.categoryId && transaction.date >= earliest && transaction.date <= latest);
+    const named = nameMatches(pattern, merchant) || nameMatches(label, merchant);
+    const categorized = Boolean(charge.categoryId && transaction.categoryId === charge.categoryId);
+    if (!named && !categorized) return false;
+    claimed.add(index);
+    return true;
   });
 }
 

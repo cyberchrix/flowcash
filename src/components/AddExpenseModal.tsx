@@ -8,6 +8,7 @@ import { dayToDateString, ordinal } from "@/lib/date";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { expenseCategoryChoices } from "@/lib/transactions/bankCategories";
+import { isVariableSpendCategory } from "@/lib/transactions/categoryNames";
 
 const daysOfMonth = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -89,6 +90,7 @@ export function AddExpenseModal({
         currency: selectedCurrency.code,
         category_id: selectedCategory.id,
         expense_date: dayToDateString(expenseDay),
+        expense_type: isVariableSpendCategory(selectedCategory) ? "variable" : "fixed_recurring",
       });
 
       // Réinitialiser le formulaire et fermer

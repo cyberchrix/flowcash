@@ -1,4 +1,4 @@
-import { upcomingFixedCharges, type PlannedCharge } from "./budget";
+import { nextBusinessDay, upcomingFixedCharges, type PlannedCharge } from "./budget";
 import { daysInMonth, monthRange, monthsTouched, overlaps, parseISODate, shiftDate } from "./period";
 import { expectedPayday } from "./salaryPeriod";
 
@@ -36,9 +36,9 @@ export function nextPaydayOn(paydays: Iterable<string>, today: string): string |
   return null;
 }
 
-/** Next payday from the books, projected from the last one, or five days before the month end. */
+/** Next payday from the books, projected from the last one, or five days before the month end. Weekend paydays move to the following Monday. */
 export function resolveNextPayday(paydays: Iterable<string>, after: string, fundedMonth: string): string {
-  return nextPaydayOn(paydays, after) ?? expectedPayday(fundedMonth);
+  return nextBusinessDay(nextPaydayOn(paydays, after) ?? expectedPayday(fundedMonth));
 }
 
 /** Fixed charges from the period start through the day before payday, including one already due that has not been debited. Variable charges stay out. */
@@ -72,7 +72,11 @@ export function spreadRemainder(days: { cents: number }[], remainderCents: numbe
   });
 }
 
-/** Running balance from today until the day before payday. Unpaid charges are removed on their debit date, not before. */
+/**
+ * Running balance from today until the day before payday.
+ * Charges still fall on their debit date. An unpaid charge whose debit is
+ * already past is taken on today, so the path matches the reserved forecast.
+ */
 export function paydayTrough(input: {
   currentCents: number;
   today: string;
@@ -90,7 +94,9 @@ export function paydayTrough(input: {
   let lowCents = running;
   for (let date = input.today; date <= end; date = shiftDate(date, 1)) {
     for (const charge of charges) {
-      if (charge.due === date) running -= charge.amountCents;
+      const dueToday = charge.due === date;
+      const overdueToday = date === input.today && charge.due < input.today;
+      if (dueToday || overdueToday) running -= charge.amountCents;
     }
     days.push({ date, cents: running });
     if (running < lowCents) {

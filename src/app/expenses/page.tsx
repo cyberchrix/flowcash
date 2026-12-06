@@ -30,8 +30,22 @@ export const dynamic = 'force-dynamic';
 const daysOfMonth = Array.from({ length: 31 }, (_, i) => i + 1);
 
 type Expense = Database["public"]["Tables"]["expenses"]["Row"] & {
-  categories: { name: string; color: string } | null;
+  categories: { name: string; name_en?: string | null; color: string } | null;
 };
+
+function expenseNamedCategory(category: { name: string; nameEn?: string | null; name_en?: string | null; name_fr?: string | null } | null | undefined) {
+  if (!category) return null;
+  return { name: category.name, nameEn: category.nameEn ?? category.name_en ?? null };
+}
+
+function typeForExpense(
+  expenseType: "fixed_recurring" | "fixed_once" | "variable" | null | undefined,
+  category: { name: string; nameEn?: string | null; name_en?: string | null } | null | undefined,
+) {
+  const named = expenseNamedCategory(category);
+  if (named && isVariableSpendCategory(named)) return "variable" as const;
+  return expenseType ?? "fixed_recurring";
+}
 
 export default function ExpensesPage() {
   const { user, loading: authLoading } = useAuth();
@@ -174,9 +188,15 @@ export default function ExpensesPage() {
     setEditAmount(expense.amount.toString());
     setEditCategoryId(expense.category_id || null);
     setEditDay(getDayOfMonth(expense.expense_date));
-    setEditType(expense.expense_type ?? "fixed_recurring");
+    setEditType(typeForExpense(expense.expense_type, expense.categories));
     setEditMatch(expense.match_mode ?? "none");
     setError(null);
+  };
+
+  const handleEditCategory = (categoryId: string | null) => {
+    setEditCategoryId(categoryId);
+    const category = categories.find((item) => item.id === categoryId) ?? null;
+    if (category && isVariableSpendCategory(category)) setEditType("variable");
   };
 
   const handleCancelEdit = () => {
@@ -217,12 +237,13 @@ export default function ExpensesPage() {
     setError(null);
 
     try {
+      const category = categories.find((item) => item.id === editCategoryId) ?? null;
       await updateExpense(expenseId, {
         label: editLabel.trim(),
         amount: parsedAmount,
         category_id: editCategoryId,
         expense_date: dayToDateString(editDay),
-        expense_type: editType,
+        expense_type: typeForExpense(editType, category),
         match_mode: editMatch,
         match_pattern: editMatch === "merchant" ? editLabel.trim() : null,
       });
@@ -508,7 +529,7 @@ export default function ExpensesPage() {
               });
 
               const expenseIsVariable = (expense: Expense) =>
-                expense.expense_type === "variable" || isVariableSpendCategory({ name: expense.categories?.name ?? "" });
+                typeForExpense(expense.expense_type, expense.categories) === "variable";
               const sections = [
                 { key: "fixed", label: t("fixedExpenses"), items: sortedExpenses.filter((expense) => !expenseIsVariable(expense)) },
                 { key: "variable", label: t("variableExpenses"), items: sortedExpenses.filter((expense) => expenseIsVariable(expense)) },
@@ -656,7 +677,7 @@ export default function ExpensesPage() {
                 />
                 <select
                   value={editCategoryId || ""}
-                  onChange={(e) => setEditCategoryId(e.target.value || null)}
+                  onChange={(e) => handleEditCategory(e.target.value || null)}
                   className="w-full text-base text-gray-900 dark:text-white bg-white dark:bg-gray-700 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded focus:border-flow-primary focus:outline-none focus:ring-1 focus:ring-flow-primary mb-1"
                   style={{ fontSize: '16px' }}
                 >

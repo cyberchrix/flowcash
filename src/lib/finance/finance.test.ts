@@ -71,10 +71,45 @@ describe("recurring charges", () => {
     const rent = { categoryId: "rent", amountCents: 80000, type: "fixed_recurring" as const, active: true, day: 5, onceMonth: null, label: "Rent" };
     const phone = { categoryId: "phone", amountCents: 1999, type: "fixed_recurring" as const, active: true, day: 12, onceMonth: null, label: "Disney Plus" };
     const posted = [expense({ date: "2026-12-11", amountCents: -1999, merchant: "disney plus", categoryId: "phone" })];
-    const upcoming = upcomingFixedCharges([rent, phone], { start: "2026-12-01", end: "2026-12-31" }, "2026-12-01", posted);
+    const period = { start: "2026-12-01", end: "2026-12-31" };
+    const upcoming = upcomingFixedCharges([rent, phone], period, "2026-12-01", posted);
     expect(upcoming.map((item) => item.label)).toEqual(["Rent"]);
-    expect(upcomingFixedCharges([rent], { start: "2026-12-01", end: "2026-12-31" }, "2026-12-20", [])).toEqual([]);
-    expect(upcomingFixedCharges([rent], { start: "2026-12-01", end: "2026-12-31" }, "2026-12-06", []).map((item) => item.due)).toEqual(["2026-12-07"]);
+    // Still reserved after the due date until a matching debit is posted.
+    expect(upcomingFixedCharges([rent], period, "2026-12-20", []).map((item) => item.due)).toEqual(["2026-12-07"]);
+    expect(upcomingFixedCharges([rent], period, "2026-12-20", [
+      expense({ date: "2026-12-07", amountCents: -80000, merchant: "Rent", categoryId: "rent" }),
+    ])).toEqual([]);
+    expect(upcomingFixedCharges([rent], period, "2026-12-06", []).map((item) => item.due)).toEqual(["2026-12-07"]);
+  });
+
+  it("matches bank LOCATIONS PC debits to Location PC Chris/Lucas planned charges", () => {
+    const chris = { categoryId: "home", amountCents: 5200, type: "fixed_recurring" as const, active: true, day: 3, onceMonth: null, label: "Location PC Chris" };
+    const lucas = { categoryId: "home", amountCents: 5999, type: "fixed_recurring" as const, active: true, day: 3, onceMonth: null, label: "Location PC Lucas" };
+    const period = { start: "2026-11-28", end: "2026-12-27" };
+    const posted = [
+      expense({ date: "2026-12-03", amountCents: -5200, merchant: "LOCATIONS PC CHRIS", categoryId: "electronics" }),
+      expense({ date: "2026-12-03", amountCents: -5999, merchant: "LOCATIONS PC", categoryId: "electronics" }),
+    ];
+    expect(upcomingFixedCharges([chris, lucas], period, "2026-12-06", posted)).toEqual([]);
+    expect(upcomingFixedCharges([chris, lucas], period, "2026-12-06", []).map((item) => item.label)).toEqual([
+      "Location PC Chris",
+      "Location PC Lucas",
+    ]);
+  });
+
+  it("keeps a weekend due inside the salary period and drops one that lands after payday", () => {
+    const insurance = { categoryId: "ins", amountCents: 30700, type: "fixed_recurring" as const, active: true, day: 5, onceMonth: null, label: "Assurance" };
+    const late = { categoryId: "sub", amountCents: 999, type: "fixed_recurring" as const, active: true, day: 24, onceMonth: null, label: "Abonnement" };
+    // 2026-12-05 Saturday → Monday 7th, still before payday on the 26th.
+    // 2026-12-24 Thursday stays the 24th; with period ending the 25th it stays.
+    // 2026-12-25 Friday period end: a Saturday the 26th debit would be after payday eve.
+    const salaryPeriod = { start: "2026-11-26", end: "2026-12-25" };
+    expect(upcomingFixedCharges([insurance], salaryPeriod, "2026-12-06", []).map((item) => item.due)).toEqual(["2026-12-07"]);
+    expect(upcomingFixedCharges([late], salaryPeriod, "2026-12-06", []).map((item) => item.due)).toEqual(["2026-12-24"]);
+    const endsOnThursday = { start: "2026-11-26", end: "2026-12-24" };
+    expect(upcomingFixedCharges([
+      { categoryId: "sub", amountCents: 999, type: "fixed_recurring" as const, active: true, day: 25, onceMonth: null, label: "iCloud" },
+    ], endsOnThursday, "2026-12-06", []).map((item) => item.due)).toEqual([]);
   });
 
   it("counts a debit after the salary once when the salary month spans two calendar months", () => {

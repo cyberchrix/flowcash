@@ -350,6 +350,51 @@ export default function AnalyticsPage() {
     });
   }, [categories, charges, accountHistory, currency, monthOf, monthKey]);
   const variableCents = periodKind === "current" ? variableProjection.remainingCents : 0;
+  const variableRows = periodKind === "current"
+    ? variableProjection.rows
+      .filter((row) => row.remainingCents > 0)
+      .map((row) => {
+        const category = categories.find((item) => item.id === row.id);
+        return {
+          label: category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : row.id,
+          usualCents: row.typicalCents,
+          spentCents: row.spentCents,
+          remainingCents: row.remainingCents,
+        };
+      })
+      .sort((left, right) => right.remainingCents - left.remainingCents)
+    : [];
+  const upcomingRows = (() => {
+    if (upcoming.length === 0) return [] as { label: string; hint: string; amountCents: number }[];
+    const rootOf = (categoryId: string | null) => {
+      let current = categories.find((item) => item.id === categoryId) ?? null;
+      while (current?.parentId) {
+        const parent = categories.find((item) => item.id === current?.parentId);
+        if (!parent) break;
+        current = parent;
+      }
+      return current;
+    };
+    const groups = new Map<string, { label: string; amountCents: number; count: number }>();
+    for (const charge of upcoming) {
+      const root = rootOf(charge.categoryId);
+      const key = root?.id ?? "other";
+      const label = root
+        ? (locale === "fr" ? root.name : categoryDisplayName(root))
+        : t("otherCategories");
+      const current = groups.get(key) ?? { label, amountCents: 0, count: 0 };
+      current.amountCents += charge.amountCents;
+      current.count += 1;
+      groups.set(key, current);
+    }
+    return [...groups.values()]
+      .sort((left, right) => right.amountCents - left.amountCents)
+      .map((group) => ({
+        label: group.label,
+        hint: t("upcomingGroupCount", { count: group.count }),
+        amountCents: group.amountCents,
+      }));
+  })();
   const forecastBalance = {
     ...balance,
     forecastCents: balance.forecastCents - variableCents,
@@ -644,7 +689,9 @@ export default function AnalyticsPage() {
               forecastLabel={t("projectedOn", { date: formatLongDayMonth(periodEnd, locale) })}
               money={money}
               onEditOpening={() => openBalance(monthKey, beforePayday)}
-              variableCents={periodKind === "current" ? variableProjection.remainingCents : 0}
+              variableCents={variableCents}
+              variableRows={variableRows}
+              upcomingRows={upcomingRows}
               collapsed={balanceCollapsed}
               pinned
               barRef={balanceStickyRef}
@@ -653,20 +700,32 @@ export default function AnalyticsPage() {
                 cents: forecastBalance.forecastCents,
                 days: forecastPath.days.map((day) => ({ date: day.date, label: formatDayMonth(day.date, locale), cents: day.cents })),
                 charges: [
-                  ...forecastPath.charges.map((charge) => ({
-                    date: charge.due,
-                    label: charge.label,
-                    dueLabel: formatDayMonth(charge.due, locale),
-                    amountCents: charge.amountCents,
-                  })),
+                  ...forecastPath.charges.map((charge) => {
+                    const match = upcoming.find((item) => item.label === charge.label && item.due === charge.due && item.amountCents === charge.amountCents);
+                    const category = categories.find((item) => item.id === match?.categoryId);
+                    const date = charge.due < today ? today : charge.due;
+                    return {
+                      date,
+                      label: charge.label,
+                      dueLabel: formatDayMonth(charge.due, locale),
+                      amountCents: charge.amountCents,
+                      iconName: category ? `${category.name} ${categoryDisplayName(category)}` : charge.label,
+                      color: category?.color ?? "#6D4AFF",
+                    };
+                  }),
                   ...(variableCents > 0 ? [{
                     date: periodEnd,
                     label: t("variableExpected"),
                     dueLabel: t("spreadUntil", { date: formatDayMonth(periodEnd, locale) }),
                     amountCents: variableCents,
+                    iconName: "Groceries",
+                    color: "#A78BFA",
                   }] : []),
                 ],
               } : null}
+              today={today}
+              periodEnd={periodEnd}
+              locale={locale}
               t={t}
             />
           </div>
@@ -703,7 +762,12 @@ export default function AnalyticsPage() {
                 money={money}
                 onEditOpening={() => openBalance(cardKey, view?.beforePayday ?? beforePayday)}
                 variableCents={cardKind === "current" ? cardRemaining : 0}
+                variableRows={cardKind === "current" ? variableRows : []}
+                upcomingRows={cardKind === "current" ? upcomingRows : []}
                 accounts={accounts.length > 1 ? { items: accounts, selectedId: settled.selectedId, defaultId: settled.defaultId, onSelect: selectAccount } : null}
+                today={today}
+                periodEnd={view?.periodEnd ?? periodEnd}
+                locale={locale}
                 t={t}
               />
             </div>

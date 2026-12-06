@@ -19,8 +19,10 @@ describe("payday trough", () => {
     expect(expectedPayday("2026-12")).toBe("2026-12-26");
     expect(expectedPayday("2026-11")).toBe("2026-11-25");
     expect(expectedPayday("2026-02")).toBe("2026-02-23");
-    expect(resolveNextPayday([], "2026-12-06", "2026-12")).toBe("2026-12-26");
-    expect(resolveNextPayday(["2026-11-26"], "2026-11-26", "2026-12")).toBe("2026-12-26");
+    // 2026-12-26 is a Saturday → Monday the 28th.
+    expect(resolveNextPayday([], "2026-12-06", "2026-12")).toBe("2026-12-28");
+    expect(resolveNextPayday(["2026-11-26"], "2026-11-26", "2026-12")).toBe("2026-12-28");
+    expect(resolveNextPayday(["2026-11-26", "2026-12-24"], "2026-12-06", "2026-12")).toBe("2026-12-24");
   });
 
   it("keeps fixed charges dated before payday and leaves variable spending out", () => {
@@ -63,6 +65,21 @@ describe("payday trough", () => {
     expect(trough?.lowDate).toBe("2026-12-06");
     expect(trough?.lowCents).toBe(55115);
     expect(trough?.causes).toEqual([]);
+  });
+
+  it("takes an unpaid past-due charge on today so the path matches the reserved forecast", () => {
+    const trough = paydayTrough({
+      currentCents: 55115,
+      today: "2026-12-06",
+      payday: "2026-12-28",
+      charges: [
+        { label: "Retard", amountCents: 11199, due: "2026-12-03" },
+        { label: "Loyer", amountCents: 100000, due: "2026-12-10" },
+      ],
+    });
+    expect(trough?.days[0]).toEqual({ date: "2026-12-06", cents: 43916 });
+    expect(trough?.days.at(-1)?.cents).toBe(55115 - 11199 - 100000);
+    expect(trough?.days.at(-1)?.cents).toBe(-56084);
   });
 
   it("spreads a remainder across the remaining days and keeps the full amount on the last day", () => {
