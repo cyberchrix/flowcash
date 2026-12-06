@@ -76,8 +76,8 @@ const UNCATEGORIZED = "uncategorized";
 
 type TransactionsCache = {
   userId: string;
-  month: string;
-  categoryId: string;
+  from: string;
+  to: string;
   transactions: TransactionListItem[];
   categories: CategoryOption[];
   rules: { pattern: string; categoryName: string; amountCents: number | null }[];
@@ -86,10 +86,21 @@ type TransactionsCache = {
 
 let transactionsCache: TransactionsCache | null = null;
 
-function cachedTransactions(userId: string, month: string, categoryId: string) {
+function cachedTransactions(userId: string, from: string, to: string) {
   if (!transactionsCache) return null;
-  if (transactionsCache.userId !== userId || transactionsCache.month !== month || transactionsCache.categoryId !== categoryId) return null;
+  if (transactionsCache.userId !== userId || transactionsCache.from !== from || transactionsCache.to !== to) return null;
   return transactionsCache;
+}
+
+function orderedPeriod(from: string, to: string) {
+  if (from && to && from > to) return { from: to, to: from };
+  return { from, to };
+}
+
+function shiftMonthKey(month: string, delta: number) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, monthNumber - 1 + delta, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 const KIND_LABEL: Record<TransactionKind, string> = {
@@ -98,11 +109,11 @@ const KIND_LABEL: Record<TransactionKind, string> = {
   transfer: "Transfer",
 };
 
-function inFundedMonth(
+function inFundedPeriod(
   rows: TransactionListItem[],
   categories: { id: string; name: string; parent_id: string | null }[],
-  month: string,
-  categoryId: string,
+  from: string,
+  to: string,
   monthStart: MonthStart,
 ) {
   const salaryIds = incomeCategoryIds(categories.map((category) => ({ id: category.id, name: category.name, parentId: category.parent_id })));
@@ -112,12 +123,11 @@ function inFundedMonth(
     merchant: `${row.normalized_merchant} ${row.full_label}`,
     categoryId: row.category_id,
   })), salaryIds);
-  const selected = new Set(categories.filter((category) => category.id === categoryId || category.parent_id === categoryId).map((category) => category.id));
   return rows.filter((row) => {
-    if (transactionMonth(row.transaction_date, paydays, monthStart) !== month) return false;
-    if (!categoryId) return true;
-    if (categoryId === UNCATEGORIZED) return !row.category_id;
-    return row.category_id != null && selected.has(row.category_id);
+    const key = transactionMonth(row.transaction_date, paydays, monthStart);
+    if (from && key < from) return false;
+    if (to && key > to) return false;
+    return true;
   });
 }
 
@@ -143,8 +153,15 @@ export function TransactionsView() {
   const [transactions, setTransactions] = useState<TransactionListItem[]>([]);
   const searchParams = useSearchParams();
   const queryParam = searchParams.get("q") ?? "";
-  const [month, setMonth] = useState(queryParam ? "" : (searchParams.get("month") ?? ""));
-  const [categoryId, setCategoryId] = useState(searchParams.get("category") ?? "");
+  const initialMonth = queryParam ? "" : (searchParams.get("month") ?? "");
+  const [periodFrom, setPeriodFrom] = useState(initialMonth);
+  const [periodTo, setPeriodTo] = useState(initialMonth);
+  const [categoryIds, setCategoryIds] = useState<string[]>(() => queryParam ? [] : [...new Set([
+    ...(searchParams.get("category") ? [searchParams.get("category") as string] : []),
+    ...(searchParams.get("categories") ?? "").split(",").filter(Boolean),
+  ])]);
+  const [categoryQuery, setCategoryQuery] = useState("");
+  const [openBound, setOpenBound] = useState<"from" | "to" | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -173,14 +190,14 @@ export function TransactionsView() {
 
   useLayoutEffect(() => {
     if (!user) return;
-    const cached = cachedTransactions(user.id, month, categoryId);
+    const cached = cachedTransactions(user.id, periodFrom, periodTo);
     if (!cached) return;
     setCategories(cached.categories);
     setTransactions(cached.transactions);
     setUncategorizedCount(cached.uncategorizedCount);
     setRules(cached.rules);
     setLoading(false);
-  }, [user, month, categoryId]);
+  }, [user, periodFrom, periodTo]);
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
@@ -199,17 +216,18 @@ export function TransactionsView() {
   const load = async (options?: { silent?: boolean }) => {
     if (!user) return;
     const id = ++loadId.current;
-    const cached = cachedTransactions(user.id, month, categoryId);
+    const cached = cachedTransactions(user.id, periodFrom, periodTo);
     if (!options?.silent && !cached && transactions.length === 0) setLoading(true);
     try {
       const monthStart = await loadMonthStart(user.id);
-      const bounds = month ? monthPeriodBounds(month, monthStart) : null;
-      const transactionFilters = bounds
-        ? { start: bounds.start, end: bounds.end }
-        : {
-            categoryId: categoryId && categoryId !== UNCATEGORIZED ? categoryId : undefined,
-            uncategorized: categoryId === UNCATEGORIZED,
-          };
+      const period = orderedPeriod(periodFrom, periodTo);
+      const bounds = period.from || period.to
+        ? {
+            start: period.from ? monthPeriodBounds(period.from, monthStart).start : undefined,
+            end: period.to ? monthPeriodBounds(period.to, monthStart).end : undefined,
+          }
+        : null;
+      const transactionFilters = bounds ? { start: bounds.start, end: bounds.end } : {};
       const [categoryRows, transactionRows, ruleRows, missingCategory] = await Promise.all([
         getCategories(user.id),
         getTransactions(user.id, transactionFilters),
@@ -225,7 +243,7 @@ export function TransactionsView() {
         color: category.color,
         parentId: category.parent_id ?? null,
       }));
-      const transactionsNext = month ? inFundedMonth(transactionRows, categoryRows, month, categoryId, monthStart) : transactionRows;
+      const transactionsNext = period.from || period.to ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart) : transactionRows;
       const rulesNext = ruleRows.map((rule) => ({
         pattern: rule.pattern,
         categoryName: rule.categoryName,
@@ -237,8 +255,8 @@ export function TransactionsView() {
       setRules(rulesNext);
       transactionsCache = {
         userId: user.id,
-        month,
-        categoryId,
+        from: period.from,
+        to: period.to,
         transactions: transactionsNext,
         categories: categoriesNext,
         rules: rulesNext,
@@ -259,10 +277,10 @@ export function TransactionsView() {
           countUncategorizedTransactions(user.id),
         ]);
         if (id !== loadId.current) return;
-        const freshTransactions = month ? inFundedMonth(freshRows, categoryRows, month, categoryId, monthStart) : freshRows;
+        const freshTransactions = period.from || period.to ? inFundedPeriod(freshRows, categoryRows, period.from, period.to, monthStart) : freshRows;
         setTransactions(freshTransactions);
         setUncategorizedCount(freshMissing);
-        if (transactionsCache && transactionsCache.userId === user.id && transactionsCache.month === month && transactionsCache.categoryId === categoryId) {
+        if (transactionsCache && transactionsCache.userId === user.id && transactionsCache.from === period.from && transactionsCache.to === period.to) {
           transactionsCache = { ...transactionsCache, transactions: freshTransactions, uncategorizedCount: freshMissing };
         }
       }
@@ -326,17 +344,16 @@ export function TransactionsView() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, month, categoryId]);
+  }, [user, periodFrom, periodTo]);
 
   useEffect(() => {
     if (queryParam === appliedQuery.current) return;
     appliedQuery.current = queryParam;
     if (!queryParam) return;
     setQuery(queryParam);
-    setMonth("");
+    setPeriodFrom("");
+    setPeriodTo("");
   }, [queryParam]);
-
-  const categoryGroup = (searchParams.get("categories") ?? "").split(",").filter(Boolean);
   const ledgerTab = searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
   const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
   const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(transactions.map((transaction) => ({
@@ -352,9 +369,10 @@ export function TransactionsView() {
     const scoped = accounts.length > 1 && settled.selectedId
       ? transactions.filter((transaction) => accountKey(transaction.account_number, transaction.account_label) === settled.selectedId)
       : transactions;
-    const grouped = categoryGroup.length === 0 ? scoped : scoped.filter((transaction) => {
-      const id = transaction.category_id ?? "none";
-      return categoryGroup.includes(id) || (categoryGroup.includes("uncategorized") && !transaction.category_id);
+    const selectedCategories = new Set(categories.filter((category) => categoryIds.includes(category.id) || (category.parentId != null && categoryIds.includes(category.parentId))).map((category) => category.id));
+    const grouped = categoryIds.length === 0 ? scoped : scoped.filter((transaction) => {
+      if (!transaction.category_id) return categoryIds.includes(UNCATEGORIZED);
+      return selectedCategories.has(transaction.category_id);
     });
     const needle = fold(query.trim());
     if (!needle) return grouped;
@@ -371,7 +389,7 @@ export function TransactionsView() {
       ].join(" "));
       return haystack.includes(needle);
     });
-  }, [accounts.length, categoryGroup, query, settled.selectedId, transactions]);
+  }, [accounts.length, categories, categoryIds, query, settled.selectedId, transactions]);
 
   const displayedTotals = useMemo(() => {
     let incoming = 0;
@@ -490,8 +508,9 @@ export function TransactionsView() {
       const result = await saveBankImport(user.id, filename, preview);
       const importedMonths = [...new Set(preview.filter((row) => !row.duplicate).map((row) => row.transactionDate.slice(0, 7)))].sort();
       setPreview(null);
-      const hadMonth = Boolean(month || searchParams.get("month"));
-      setMonth("");
+      const hadMonth = Boolean(periodFrom || periodTo || searchParams.get("month"));
+      setPeriodFrom("");
+      setPeriodTo("");
       if (searchParams.get("month")) {
         const params = new URLSearchParams(searchParams.toString());
         params.delete("month");
@@ -598,17 +617,40 @@ export function TransactionsView() {
   if (!user) return null;
 
   const newRows = preview?.filter((row) => !row.duplicate) ?? [];
-  const activeFilters = (month ? 1 : 0) + (categoryId ? 1 : 0);
-  const selectedCategory = categories.find((category) => category.id === categoryId);
-  const categoryFilterLabel = categoryId === UNCATEGORIZED
-    ? t("uncategorized")
-    : selectedCategory
-      ? locale === "fr" ? selectedCategory.name : categoryDisplayName(selectedCategory)
-      : "";
+  const period = orderedPeriod(periodFrom, periodTo);
+  const periodActive = Boolean(period.from || period.to);
+  const periodText = !periodActive
+    ? t("allDates")
+    : period.from && period.to && period.from !== period.to
+      ? `${formatMonthLabel(period.from, locale)} – ${formatMonthLabel(period.to, locale)}`
+      : formatMonthLabel(period.from || period.to, locale);
+  const categoryLabel = (id: string) => {
+    if (id === UNCATEGORIZED) return t("uncategorized");
+    const category = categories.find((item) => item.id === id);
+    if (!category) return "";
+    return locale === "fr" ? category.name : categoryDisplayName(category);
+  };
+  const activeFilters = (periodActive ? 1 : 0) + categoryIds.length;
   const appliedFilters = [
-    month ? { key: "month", label: formatMonthLabel(month, locale), clear: () => setMonth("") } : null,
-    categoryId && categoryFilterLabel ? { key: "category", label: categoryFilterLabel, clear: () => setCategoryId("") } : null,
+    periodActive ? { key: "period", label: periodText, clear: () => { setPeriodFrom(""); setPeriodTo(""); } } : null,
+    ...categoryIds.map((id) => {
+      const label = categoryLabel(id);
+      return label ? { key: id, label, clear: () => setCategoryIds((current) => current.filter((item) => item !== id)) } : null;
+    }),
   ].flatMap((filter) => filter ? [filter] : []);
+  const now = new Date();
+  const todayMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const categoryNeedle = fold(categoryQuery.trim());
+  const categoryChoices = categoryNeedle
+    ? categories
+      .map((category) => ({ id: category.id, name: locale === "fr" ? category.name : categoryDisplayName(category) }))
+      .filter((category) => fold(category.name).includes(categoryNeedle))
+      .sort((left, right) => left.name.localeCompare(right.name, locale === "fr" ? "fr" : "en"))
+    : [];
+  const showUncategorized = Boolean(categoryNeedle) && fold(t("uncategorized")).includes(categoryNeedle);
+  const toggleCategory = (id: string) => {
+    setCategoryIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  };
 
   return (
     <div className="relative mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
@@ -714,7 +756,7 @@ export function TransactionsView() {
           />
         )}
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
-          <p className="text-sm font-semibold text-gray-900 dark:text-white">{month ? formatMonthLabel(month, locale) : t("allDates")}</p>
+          <p className="text-sm font-semibold text-gray-900 dark:text-white">{periodText}</p>
           <p className="mt-3 text-sm text-gray-500">{t("netFlow")}</p>
           <p className={`text-[34px] font-bold leading-none tracking-tight tabular-nums ${displayedTotals.net < 0 ? "text-red-400" : "text-[#34D399]"}`}>
             {signedMoney(displayedTotals.net, locale)}
@@ -961,12 +1003,12 @@ export function TransactionsView() {
             );
           })}
         </div>
-        {ledgerTab === "upcoming" && user ? <UpcomingPeriod userId={user.id} month={month} /> : visibleTransactions.length === 0 ? (
+        {ledgerTab === "upcoming" && user ? <UpcomingPeriod userId={user.id} month={period.to || period.from} /> : visibleTransactions.length === 0 ? (
           <div className="px-2 py-6 text-center">
             <p className="text-sm text-gray-500">
               {query.trim()
                 ? t("noSearchResults")
-                : categoryId === UNCATEGORIZED
+                : categoryIds.length === 1 && categoryIds[0] === UNCATEGORIZED
                   ? t("everyCategorized")
                   : t("noFilterResults")}
             </p>
@@ -1017,57 +1059,146 @@ export function TransactionsView() {
       {filtersOpen && createPortal(
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40" onClick={() => setFiltersOpen(false)}>
           <form
-            className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] dark:bg-[#18191E]"
+            className="flex max-h-[min(40rem,90dvh)] w-full max-w-md flex-col rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] dark:bg-[#18191E]"
             onClick={(event) => event.stopPropagation()}
             onSubmit={(event) => {
               event.preventDefault();
+              setOpenBound(null);
               setFiltersOpen(false);
             }}
           >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white">{t("filters")}</h2>
-              <button type="button" onClick={() => setFiltersOpen(false)} className="text-sm text-gray-500">{t("close")}</button>
+            <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-white">{t("filters")}</h2>
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+              <div>
+                <p className="text-sm text-gray-500">{t("period")}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {[
+                    { label: t("allDates"), from: "", to: "", active: !period.from && !period.to },
+                    { label: t("currentMonth"), from: todayMonth, to: todayMonth, active: period.from === todayMonth && period.to === todayMonth },
+                    { label: t("threeMonths"), from: shiftMonthKey(todayMonth, -2), to: todayMonth, active: period.from === shiftMonthKey(todayMonth, -2) && period.to === todayMonth },
+                    { label: t("thisYear"), from: `${now.getFullYear()}-01`, to: todayMonth, active: period.from === `${now.getFullYear()}-01` && period.to === todayMonth },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      aria-pressed={preset.active}
+                      onClick={() => {
+                        setPeriodFrom(preset.from);
+                        setPeriodTo(preset.to);
+                      }}
+                      className={`rounded-full px-3 py-1.5 text-sm ${preset.active ? "bg-flow-primary text-white" : "bg-[#F5F7FA] text-gray-700 dark:bg-white/10 dark:text-gray-200"}`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-3 flex gap-2">
+                  {([
+                    ["from", t("periodFrom"), periodFrom],
+                    ["to", t("periodTo"), periodTo],
+                  ] as const).map(([bound, label, value]) => (
+                    <button
+                      key={bound}
+                      type="button"
+                      aria-expanded={openBound === bound}
+                      onClick={() => setOpenBound((current) => current === bound ? null : bound)}
+                      className={`block min-w-0 flex-1 rounded-2xl border px-3 py-2 text-left ${openBound === bound ? "border-flow-primary" : "border-[#E6E8EE] dark:border-white/10"} bg-[#F5F7FA] dark:bg-[#23262F]`}
+                    >
+                      <span className="block text-xs text-gray-500">{label}</span>
+                      <span className="mt-1 block truncate text-base text-gray-900 dark:text-white">{value ? formatMonthLabel(value, locale).replace(/^./, (letter) => letter.toLocaleUpperCase(locale === "fr" ? "fr-FR" : "en-US")) : t("choosePeriod")}</span>
+                    </button>
+                  ))}
+                </div>
+                {openBound && (
+                  <div className="mt-2 max-h-44 overflow-y-auto rounded-2xl border border-[#E6E8EE] dark:border-white/10">
+                    {Array.from({ length: 36 }, (_, index) => shiftMonthKey(todayMonth, -index)).map((month) => {
+                      const selected = (openBound === "from" ? periodFrom : periodTo) === month;
+                      const label = formatMonthLabel(month, locale).replace(/^./, (letter) => letter.toLocaleUpperCase(locale === "fr" ? "fr-FR" : "en-US"));
+                      return (
+                        <button
+                          key={month}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => {
+                            if (openBound === "from") setPeriodFrom(month);
+                            else setPeriodTo(month);
+                            setOpenBound(null);
+                          }}
+                          className={`block w-full px-3 py-2.5 text-left text-sm ${selected ? "bg-flow-primary/15 font-semibold text-flow-primary" : "text-gray-900 dark:text-white"}`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div>
+                <p className="text-sm text-gray-500">{t("category")}</p>
+                <input
+                  type="search"
+                  value={categoryQuery}
+                  onChange={(event) => setCategoryQuery(event.target.value)}
+                  placeholder={t("searchCategories")}
+                  aria-label={t("searchCategories")}
+                  className="mt-2 w-full rounded-2xl border border-[#E6E8EE] bg-[#F5F7FA] px-3 py-3 text-base text-gray-900 dark:border-white/10 dark:bg-[#23262F] dark:text-white"
+                />
+                {categoryIds.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {categoryIds.map((id) => (
+                      <button key={id} type="button" onClick={() => toggleCategory(id)} className="inline-flex max-w-full items-center gap-1 rounded-full bg-flow-primary/15 py-1 pl-3 pr-2 text-sm text-gray-900 dark:text-white">
+                        <span className="truncate">{categoryLabel(id)}</span>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="mt-2 max-h-48 overflow-y-auto">
+                  {showUncategorized && (
+                    <button type="button" onClick={() => toggleCategory(UNCATEGORIZED)} className="flex w-full items-center gap-3 py-2 text-left" aria-pressed={categoryIds.includes(UNCATEGORIZED)}>
+                      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${categoryIds.includes(UNCATEGORIZED) ? "border-flow-primary bg-flow-primary text-white" : "border-gray-400"}`}>
+                        {categoryIds.includes(UNCATEGORIZED) && <svg viewBox="0 0 16 16" className="h-3 w-3"><path d="M3.5 8.2 6.4 11l6.1-6.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm text-gray-900 dark:text-white">{t("uncategorized")}</span>
+                      <span className="text-xs text-gray-500">{uncategorizedCount}</span>
+                    </button>
+                  )}
+                  {categoryChoices.map((category) => {
+                    const selected = categoryIds.includes(category.id);
+                    return (
+                      <button key={category.id} type="button" onClick={() => toggleCategory(category.id)} className="flex w-full items-center gap-3 py-2 text-left" aria-pressed={selected}>
+                        <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${selected ? "border-flow-primary bg-flow-primary text-white" : "border-gray-400"}`}>
+                          {selected && <svg viewBox="0 0 16 16" className="h-3 w-3"><path d="M3.5 8.2 6.4 11l6.1-6.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-sm text-gray-900 dark:text-white">{category.name}</span>
+                      </button>
+                    );
+                  })}
+                  {categoryNeedle && categoryChoices.length === 0 && !showUncategorized && (
+                    <p className="py-3 text-sm text-gray-500">{t("noCategoryMatch")}</p>
+                  )}
+                </div>
+              </div>
             </div>
-            <label className="block text-sm text-gray-500">
-              {t("chooseMonth")}
-              <input
-                type="month"
-                value={month}
-                onChange={(event) => setMonth(event.target.value)}
-                className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              />
-            </label>
-            <label className="mt-3 block text-sm text-gray-500">
-              {t("category")}
-              <select
-                value={categoryId}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  if (value === UNCATEGORIZED) setMonth("");
-                  setCategoryId(value);
+            <div className="mt-4 flex shrink-0 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPeriodFrom("");
+                  setPeriodTo("");
+                  setCategoryIds([]);
+                  setCategoryQuery("");
+                  setOpenBound(null);
                 }}
-                className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                disabled={activeFilters === 0}
+                className="h-12 flex-1 rounded-xl bg-gray-100 px-3 text-sm font-medium text-gray-800 disabled:opacity-40 dark:bg-white/10 dark:text-gray-100"
               >
-                <option value="">{t("allCategories")}</option>
-                <option value={UNCATEGORIZED}>{t("uncategorized")} · {uncategorizedCount}</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {locale === "fr" ? category.name : categoryDisplayName(category)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={() => {
-                setMonth("");
-                setCategoryId("");
-              }}
-              disabled={activeFilters === 0}
-              className="mt-4 w-full rounded-xl bg-gray-100 px-3 py-3 text-sm font-medium text-gray-800 disabled:opacity-40 dark:bg-white/10 dark:text-gray-100"
-            >
-              {t("resetFilters")}
-            </button>
+                {t("resetFilters")}
+              </button>
+              <button type="submit" className="h-12 flex-1 rounded-xl bg-flow-primary px-3 text-sm font-semibold text-white">
+                {t("applyFilters")}
+              </button>
+            </div>
           </form>
         </div>,
         document.body,
@@ -1076,7 +1207,7 @@ export function TransactionsView() {
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !clearing && setConfirmClear(false)}>
           <div className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] dark:bg-[#18191E] sm:rounded-3xl" onClick={(event) => event.stopPropagation()}>
             <p className="text-sm text-gray-700 dark:text-gray-200">
-              {month || categoryId || query.trim() ? t("clearDespiteFilters") : t("clearAll")}
+              {periodActive || categoryIds.length > 0 || query.trim() ? t("clearDespiteFilters") : t("clearAll")}
             </p>
             <div className="mt-4 flex gap-2">
               <button type="button" onClick={() => setConfirmClear(false)} disabled={clearing} className="h-11 flex-1 rounded-xl bg-gray-100 text-sm font-medium text-gray-900 dark:bg-white/10 dark:text-white">{t("cancel")}</button>
