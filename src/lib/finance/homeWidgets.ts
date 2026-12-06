@@ -20,6 +20,23 @@ export const HOME_LAYOUT_VERSION = 2;
 
 export type HomeWidget = (typeof HOME_WIDGETS)[number];
 
+export const HOME_WIDGET_LABEL = {
+  balance: "accountBalance",
+  shortfall: "periodAlert",
+  categoryDonut: "spendingByCategory",
+  operations: "operationsTitle",
+  months: "monthLedger",
+  forecast: "forecastLeft",
+  spending: "monthSpending",
+  categories: "topCategories",
+  transactions: "latestOperations",
+  upcoming: "upcoming",
+  chart: "sixMonths",
+  savings: "savings",
+  merchants: "topMerchants",
+  figures: "moreFigures",
+} as const;
+
 export const DEFAULT_WIDE_WIDGETS: HomeWidget[] = ["balance", "shortfall", "months", "forecast", "savings"];
 
 export const CHART_WIDGETS: HomeWidget[] = ["categoryDonut", "months", "chart", "savings"];

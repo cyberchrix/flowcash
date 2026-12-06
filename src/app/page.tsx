@@ -4,10 +4,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { AdjustmentsHorizontalIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
+import { ForecastPopup } from "@/components/finance/ForecastPopup";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
 import { accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
@@ -26,14 +28,15 @@ import { getCategories } from "@/lib/supabase/categories";
 import { getCategoryBudgets } from "@/lib/supabase/budgets";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
-import { loadCategoryView, loadHomeWidgets, loadMonthStart, storedHomeLayout } from "@/lib/supabase/settings";
-import { HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
+import { loadCategoryView, loadHomeWidgets, loadMonthStart, saveHomeWidgets, storedHomeLayout } from "@/lib/supabase/settings";
+import { HOME_WIDGET_LABEL, HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 import { ensureTransactionSync, getTransactions, loadLatestImportAt } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharges } from "@/lib/finance/budget";
 import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { accountBalance } from "@/lib/finance/accountBalance";
+import { clipForecastDays, forecastStats, type ForecastOperation } from "@/lib/finance/forecastView";
 import { periodAlert } from "@/lib/finance/periodAlert";
 import { paydayTrough, resolveNextPayday, spreadRemainder } from "@/lib/finance/paydayTrough";
 import { monthLedger } from "@/lib/finance/monthLedger";
@@ -76,6 +79,12 @@ function isVariableSpendCategory(category: { name: string; nameEn?: string | nul
   return name === "Groceries" || name === "Restaurants" || name === "Tobacco" || name === "Fuel";
 }
 
+function synthesisCategoryHref(month: string, selected: string, others: string[]) {
+  const ids = (selected === "others" ? others : [selected]).map((id) => id === "none" ? "uncategorized" : id);
+  const params = new URLSearchParams({ month, categories: ids.join(","), source: "synthesis" });
+  return `/transactions?${params}`;
+}
+
 function monthKeysBetween(start: string, end: string) {
   const keys: string[] = [];
   let cursor = start <= end ? start : end;
@@ -108,9 +117,12 @@ export default function AnalyticsPage() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const [categoryView, setCategoryView] = useState<"bars" | "rings">("bars");
-  const initialBoard = onCharts ? storedHomeLayout().charts : storedHomeLayout();
-  const [widgetOrder, setWidgetOrder] = useState<HomeWidget[]>(() => visibleHomeWidgets(initialBoard));
-  const [wideWidgets, setWideWidgets] = useState<HomeWidget[]>(() => initialBoard.wide);
+  const [widgetLayout, setWidgetLayout] = useState(storedHomeLayout);
+  const [widgetsReady, setWidgetsReady] = useState(false);
+  const [savingWidgets, setSavingWidgets] = useState(false);
+  const widgetBoard = onCharts ? widgetLayout.charts : widgetLayout;
+  const widgetOrder = useMemo(() => visibleHomeWidgets(widgetBoard), [widgetBoard]);
+  const wideWidgets = widgetBoard.wide;
   const [opsTab, setOpsTab] = useState<"posted" | "upcoming">("posted");
   const [spendFilter, setSpendFilter] = useState<string | null>(null);
   const [chartRange, setChartRange] = useState<{ start: string; end: string } | null>(null);
@@ -128,6 +140,7 @@ export default function AnalyticsPage() {
   const swipeLock = useRef(0);
   const unit: PeriodUnit = "month";
   const [anchor, setAnchor] = useState(() => formatISODate(new Date()));
+  const [forecastOpen, setForecastOpen] = useState(false);
   const [anchorReady, setAnchorReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const currency = "EUR";
@@ -158,14 +171,23 @@ export default function AnalyticsPage() {
   const fetchEnd = onCharts ? "2099-12-31" : range.end;
 
   useEffect(() => {
+    if (!user) return;
+    let active = true;
+    loadHomeWidgets(user.id).then((layout) => {
+      if (active) setWidgetLayout(layout);
+    }).catch(() => {
+      if (active) setWidgetLayout(storedHomeLayout());
+    }).finally(() => {
+      if (active) setWidgetsReady(true);
+    });
+    return () => { active = false; };
+  }, [user]);
+
+  useEffect(() => {
     const load = async () => {
       if (!user) return;
       setMonthStart(await loadMonthStart(user.id));
       setCategoryView(await loadCategoryView(user.id));
-      const widgets = await loadHomeWidgets(user.id);
-      const board = onCharts ? widgets.charts : widgets;
-      setWidgetOrder(visibleHomeWidgets(board));
-      setWideWidgets(board.wide);
       const historyStart = ["2000-01-01", salaryFetchStart(range, unit), salaryFetchStart(previousRange, unit)].sort()[0];
       const [categoryRows, rows, budgetRows, expenseRows, openingRows] = await Promise.all([
         getCategories(user.id),
@@ -410,6 +432,7 @@ export default function AnalyticsPage() {
   if (forecastPath) spreadRemainder(forecastPath.days, variableCents);
   useEffect(() => {
     setSpendFilter(null);
+    setForecastOpen(false);
   }, [monthKey]);
   useEffect(() => {
     if (!widgetOrder.includes("categoryDonut")) setSpendFilter(null);
@@ -615,6 +638,64 @@ export default function AnalyticsPage() {
   const chartStart = chartRange?.start ?? shiftAnchor("month", `${monthKey}-01`, -6, 1).slice(0, 7);
   const chartEnd = chartRange?.end ?? monthKey;
   const chartView = onCharts ? buildRange(chartStart, chartEnd) : null;
+  const forecastDays = forecastPath?.days.map((day) => ({
+    ...day,
+    label: formatDayMonth(day.date, locale),
+  })) ?? [];
+  const forecastOperations: ForecastOperation[] = forecastPath?.charges.map((charge, index) => {
+    const match = upcoming.find((item) => item.label === charge.label && item.due === charge.due && item.amountCents === charge.amountCents);
+    const category = categories.find((item) => item.id === match?.categoryId);
+    return {
+      id: `charge-${index}`,
+      date: charge.due < today ? today : charge.due,
+      label: charge.label,
+      dueLabel: formatDayMonth(charge.due, locale),
+      amountCents: charge.amountCents,
+      kind: "expense",
+      iconName: category ? `${category.name} ${categoryDisplayName(category)}` : charge.label,
+      color: category?.color ?? "#6D4AFF",
+    };
+  }) ?? [];
+  const low = forecastStats(clipForecastDays(forecastDays, today, "period", periodEnd));
+  const lowDate = low.lowDate;
+  const shortfall = lowDate && low.lowCents < 0 ? {
+    amount: money(low.lowCents),
+    date: t("forecastLowOn", { date: formatDayMonth(lowDate, locale) }),
+    chargesTitle: t("chargesBeforeLow"),
+    charges: forecastOperations.filter((charge) => charge.date <= lowDate).slice(0, 2).map((charge) => ({
+      id: charge.id,
+      label: charge.label,
+      amount: money(-charge.amountCents),
+    })),
+    action: t("openForecast"),
+    onOpen: () => setForecastOpen(true),
+  } : undefined;
+  if (forecastPath && variableCents > 0) {
+    forecastOperations.push({
+      id: "forecast-variable",
+      date: periodEnd,
+      label: t("variableExpected"),
+      dueLabel: t("spreadUntil", { date: formatDayMonth(periodEnd, locale) }),
+      amountCents: variableCents,
+      kind: "expense",
+      iconName: "Groceries",
+      color: "#A78BFA",
+    });
+  }
+
+  const setWidgetVisible = async (id: HomeWidget, visible: boolean) => {
+    const hidden = visible ? widgetLayout.hidden.filter((item) => item !== id) : [...widgetLayout.hidden, id];
+    const next = { ...widgetLayout, hidden };
+    setWidgetLayout(next);
+    setSavingWidgets(true);
+    try {
+      await saveHomeWidgets(user.id, next);
+    } catch {
+      showError(t("widgetVisibilitySaveError"));
+    } finally {
+      setSavingWidgets(false);
+    }
+  };
 
   return (
     <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
@@ -635,6 +716,20 @@ export default function AnalyticsPage() {
           setAnchor((current) => current === anchor ? `${currentMonth}-01` : current);
         }}
       />
+      {!onCharts && forecastPath && (
+        <ForecastPopup
+          open={forecastOpen}
+          onClose={() => setForecastOpen(false)}
+          periodEnd={periodEnd}
+          today={today}
+          currentCents={forecastBalance.currentCents}
+          days={forecastDays}
+          operations={forecastOperations}
+          money={money}
+          locale={locale}
+          t={t}
+        />
+      )}
       <main
         ref={mainRef}
         onScroll={(event) => {
@@ -697,6 +792,31 @@ export default function AnalyticsPage() {
           setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
+        {!onCharts && (
+          <details className="relative -order-2 px-1 lg:col-span-2 [&:not([open])]:-mb-7">
+            <summary
+              title={t("chooseWidgets")}
+              className="ml-auto flex size-11 cursor-pointer list-none items-center justify-center rounded-full text-gray-500 hover:bg-gray-200/50 hover:text-gray-900 dark:text-[#9299AC] dark:hover:bg-white/5 dark:hover:text-white [&::-webkit-details-marker]:hidden"
+            >
+              <AdjustmentsHorizontalIcon aria-hidden="true" className="size-[18px]" />
+              <span className="sr-only">{t("chooseWidgets")}</span>
+            </summary>
+            <fieldset disabled={!widgetsReady || savingWidgets} className="mt-1 grid min-w-0 gap-x-5 rounded-2xl border border-gray-200 bg-white px-3 py-1 dark:border-white/10 dark:bg-[#17191F] sm:grid-cols-2">
+              <legend className="sr-only">{t("homeWidgets")}</legend>
+              {widgetLayout.order.map((id) => (
+                <label key={id} className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm text-gray-900 dark:text-white">
+                  <span>{t(HOME_WIDGET_LABEL[id])}</span>
+                  <input
+                    type="checkbox"
+                    checked={!widgetLayout.hidden.includes(id)}
+                    onChange={(event) => void setWidgetVisible(id, event.currentTarget.checked)}
+                    className="size-4 shrink-0 accent-flow-primary"
+                  />
+                </label>
+              ))}
+            </fieldset>
+          </details>
+        )}
         {widgetOrder.includes("balance") && !onCharts && (
           <div className="contents">
             <AccountBalanceCard
@@ -712,36 +832,7 @@ export default function AnalyticsPage() {
               pinned
               barRef={balanceStickyRef}
               accounts={accounts.length > 1 ? { items: accounts, selectedId: settled.selectedId, defaultId: settled.defaultId, onSelect: selectAccount } : null}
-              trough={forecastPath ? {
-                cents: forecastBalance.forecastCents,
-                days: forecastPath.days.map((day) => ({ date: day.date, label: formatDayMonth(day.date, locale), cents: day.cents })),
-                charges: [
-                  ...forecastPath.charges.map((charge) => {
-                    const match = upcoming.find((item) => item.label === charge.label && item.due === charge.due && item.amountCents === charge.amountCents);
-                    const category = categories.find((item) => item.id === match?.categoryId);
-                    const date = charge.due < today ? today : charge.due;
-                    return {
-                      date,
-                      label: charge.label,
-                      dueLabel: formatDayMonth(charge.due, locale),
-                      amountCents: charge.amountCents,
-                      iconName: category ? `${category.name} ${categoryDisplayName(category)}` : charge.label,
-                      color: category?.color ?? "#6D4AFF",
-                    };
-                  }),
-                  ...(variableCents > 0 ? [{
-                    date: periodEnd,
-                    label: t("variableExpected"),
-                    dueLabel: t("spreadUntil", { date: formatDayMonth(periodEnd, locale) }),
-                    amountCents: variableCents,
-                    iconName: "Groceries",
-                    color: "#A78BFA",
-                  }] : []),
-                ],
-              } : null}
-              today={today}
-              periodEnd={periodEnd}
-              locale={locale}
+              onOpenForecast={forecastPath ? () => setForecastOpen(true) : undefined}
               t={t}
             />
           </div>
@@ -781,9 +872,6 @@ export default function AnalyticsPage() {
                 variableRows={cardKind === "current" ? variableRows : []}
                 upcomingRows={cardKind === "current" ? upcomingRows : []}
                 accounts={accounts.length > 1 ? { items: accounts, selectedId: settled.selectedId, defaultId: settled.defaultId, onSelect: selectAccount } : null}
-                today={today}
-                periodEnd={view?.periodEnd ?? periodEnd}
-                locale={locale}
                 t={t}
               />
             </div>
@@ -798,6 +886,7 @@ export default function AnalyticsPage() {
               <PeriodAlertCard
                 title={t("periodAlert")}
                 alert={cardAlert.kind !== "safe"}
+                shortfall={onCharts ? undefined : shortfall}
                 message={t(cardAlert.kind === "already" ? "alertAlready" : cardAlert.kind === "charges" ? "alertCharges" : cardAlert.kind === "pace" ? "alertPace" : "alertSafe", { date: formatDayMonth(cardAlert.date, locale) })}
               />
             </div>
@@ -832,6 +921,10 @@ export default function AnalyticsPage() {
                 }}
                 money={money}
                 href={`/transactions?month=${cardKey}`}
+                selectedOperations={!onCharts && spendFilter ? {
+                  href: synthesisCategoryHref(cardKey, spendFilter, donut.otherIds),
+                  label: (name) => t("viewCategoryOperations", { category: name }),
+                } : undefined}
                 shareLabel={(percent, count) => t("categoryShare", { percent, operations: count === 1 ? t("oneTransaction") : t("transactionCount", { count }) })}
               />
             </div>
@@ -864,6 +957,7 @@ export default function AnalyticsPage() {
                   .filter((transaction) => {
                     if (!spendFilter) return true;
                     if (transaction.kind !== "expense") return false;
+                    if (!onCharts && transaction.currency !== currency) return false;
                     const id = transaction.categoryId ?? "none";
                     if (spendFilter === "others") return donut.otherIds.includes(id);
                     return id === spendFilter;
@@ -887,7 +981,7 @@ export default function AnalyticsPage() {
                   iconName: charge.label,
                   color: "#6D4AFF",
                 }))}
-                postedHref={`/transactions?month=${cardKey}${spendFilter && spendFilter !== "others" ? `&category=${spendFilter}` : ""}${spendFilter === "others" ? `&categories=${donut.otherIds.join(",")}` : ""}`}
+                postedHref={!onCharts && spendFilter ? synthesisCategoryHref(cardKey, spendFilter, donut.otherIds) : `/transactions?month=${cardKey}${spendFilter && spendFilter !== "others" ? `&category=${spendFilter}` : ""}${spendFilter === "others" ? `&categories=${donut.otherIds.join(",")}` : ""}`}
                 upcomingHref={`/transactions?month=${cardKey}&tab=upcoming`}
                 money={money}
                 onClearFilter={() => setSpendFilter(null)}
@@ -1295,7 +1389,7 @@ export default function AnalyticsPage() {
         {widgetOrder.length === 0 && (
           <div className="px-1">
             <p className="text-sm text-gray-500">{t("noWidgets")}</p>
-            <Link href={onCharts ? "/parameters#charts-widgets" : "/parameters#synthesis-widgets"} className="mt-3 inline-flex rounded-full bg-flow-primary px-4 py-2 text-sm font-semibold text-white">{t("chooseWidgets")}</Link>
+            {onCharts && <Link href="/parameters#charts-widgets" className="mt-3 inline-flex rounded-full bg-flow-primary px-4 py-2 text-sm font-semibold text-white">{t("chooseWidgets")}</Link>}
           </div>
         )}
       </main>

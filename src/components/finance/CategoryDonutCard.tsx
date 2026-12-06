@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import { Odometer } from "@/components/finance/Odometer";
 import { displayPercents, DonutSlice } from "@/lib/finance/categoryDonut";
 
@@ -20,6 +21,7 @@ export function CategoryDonutCard({
   money,
   shareLabel,
   href,
+  selectedOperations,
 }: {
   title: string;
   periodLabel: string;
@@ -32,6 +34,7 @@ export function CategoryDonutCard({
   money: (cents: number) => string;
   shareLabel: (percent: number, count: number) => string;
   href?: string;
+  selectedOperations?: { href: string; label: (name: string) => string };
 }) {
   const radius = 68;
   const width = 22;
@@ -106,6 +109,12 @@ export function CategoryDonutCard({
               <p className="mt-1 max-w-full text-[13px] leading-snug text-[#6B7280] dark:text-[#9299AC]">{centerCaption}</p>
             </div>
           </div>
+          {active && selectedOperations && (
+            <Link href={selectedOperations.href} className="mt-4 flex min-h-11 items-center justify-between gap-2 rounded-xl bg-flow-primary/10 px-3 py-2 text-sm font-semibold text-[#A2185C] hover:underline dark:text-[#FF74B1]">
+              {selectedOperations.label(active.name)}
+              <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0" />
+            </Link>
+          )}
           <ul className="mt-6 border-t border-[#E6E8EE] dark:border-[#353842]">
             {slices.map((slice, index) => {
               const pressed = selected === slice.id;

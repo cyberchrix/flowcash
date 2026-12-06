@@ -8,7 +8,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { CategoryView, getUserSettings, loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, saveMonthStart, storedHomeLayout, updateUserSettings } from "@/lib/supabase/settings";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
-import { HomeLayout, HomeWidget, WidgetBoard } from "@/lib/finance/homeWidgets";
+import { HOME_WIDGET_LABEL, HomeLayout, HomeWidget, WidgetBoard } from "@/lib/finance/homeWidgets";
 import { MonthStart } from "@/lib/finance/salaryPeriod";
 import { getCategories, createCategory, deleteCategory, updateCategory } from "@/lib/supabase/categories";
 import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon, Bars3Icon } from "@heroicons/react/24/outline";
@@ -50,23 +50,6 @@ function categoryForest(categories: CategoryItem[]) {
   }
   return byParent;
 }
-
-const TILE_LABEL = {
-  balance: "accountBalance",
-  shortfall: "periodAlert",
-  categoryDonut: "spendingByCategory",
-  operations: "operationsTitle",
-  months: "monthLedger",
-  forecast: "forecastLeft",
-  spending: "monthSpending",
-  categories: "topCategories",
-  transactions: "latestOperations",
-  upcoming: "upcoming",
-  chart: "sixMonths",
-  savings: "savings",
-  merchants: "topMerchants",
-  figures: "moreFigures",
-} as const;
 
 function reorderTiles(order: HomeWidget[], from: number, to: number): HomeWidget[] {
   if (from === to) return order;
@@ -138,7 +121,7 @@ function TileOrder({ layout, onChange }: { layout: WidgetBoard; onChange: (next:
   return (
     <div ref={listRef} className="relative flex flex-col gap-2" style={drag?.lifted ? { paddingBottom: step } : undefined}>
       {order.map((id, index) => {
-        const label = t(TILE_LABEL[id]);
+        const label = t(HOME_WIDGET_LABEL[id]);
         const shown = !layout.hidden.includes(id);
         const lifted = drag?.lifted === true && drag.index === index;
         const natural = drag?.lifted && index > drag.index ? index - 1 : index;

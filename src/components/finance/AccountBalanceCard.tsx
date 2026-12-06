@@ -4,12 +4,10 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { EyeIcon, EyeSlashIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
-import { ForecastPopup } from "@/components/finance/ForecastPopup";
 import { Odometer } from "@/components/finance/Odometer";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { AccountSelect } from "@/components/finance/AccountSelect";
 import { AccountBalance } from "@/lib/finance/accountBalance";
-import type { ForecastOperation } from "@/lib/finance/forecastView";
 import type { MessageKey } from "@/lib/i18n/messages";
 
 const shell = "rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-3 dark:border-[#30323B] dark:bg-[#12141A]";
@@ -21,9 +19,6 @@ function tone(cents: number) {
   if (cents > 0) return "text-[#34D399]";
   return "text-[#111827] dark:text-[#F8F9FC]";
 }
-
-type ForecastDay = { date: string; label: string; cents: number };
-type ForecastCharge = { date: string; label: string; dueLabel: string; amountCents: number; iconName?: string; color?: string };
 
 export function AccountBalanceCard({
   balance,
@@ -38,10 +33,7 @@ export function AccountBalanceCard({
   pinned = false,
   barRef,
   accounts,
-  trough = null,
-  today,
-  periodEnd,
-  locale,
+  onOpenForecast,
   t,
 }: {
   balance: AccountBalance;
@@ -61,18 +53,10 @@ export function AccountBalanceCard({
     defaultId: string;
     onSelect: (id: string) => void;
   } | null;
-  trough?: {
-    cents: number;
-    days: ForecastDay[];
-    charges: ForecastCharge[];
-  } | null;
-  today: string;
-  periodEnd: string;
-  locale: "fr" | "en";
+  onOpenForecast?: () => void;
   t: (key: MessageKey, values?: Record<string, string | number>) => string;
 }) {
   const [open, setOpen] = useState(false);
-  const [chartOpen, setChartOpen] = useState(false);
   const [returnedShine, setReturnedShine] = useState(false);
   const wasCollapsed = useRef(collapsed);
   useEffect(() => {
@@ -112,16 +96,6 @@ export function AccountBalanceCard({
     rows.push({ label: t("forecastBalance"), cents: balance.forecastCents, emphasize: true });
   }
   const glide = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.7 };
-  const forecastOperations: ForecastOperation[] = (trough?.charges ?? []).map((charge, index) => ({
-    id: `${charge.date}-${charge.label}-${index}`,
-    date: charge.date,
-    label: charge.label,
-    dueLabel: charge.dueLabel,
-    amountCents: charge.amountCents,
-    kind: "expense" as const,
-    iconName: charge.iconName ?? charge.label,
-    color: charge.color ?? "#6D4AFF",
-  }));
   const calculationButton = !collapsed ? (
     <button type="button" onClick={() => setOpen(true)} aria-label={t("showCalculation")} aria-haspopup="dialog" className="-my-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#9299AC] hover:text-[#6B7280] dark:hover:text-[#F8F9FC]">
       <InformationCircleIcon className="h-6 w-6" />
@@ -167,6 +141,7 @@ export function AccountBalanceCard({
       {accounts && (
         <div className="mb-3">
           <AccountSelect
+            disabled={collapsed}
             accounts={accounts.items}
             selectedId={accounts.selectedId}
             defaultId={accounts.defaultId}
@@ -180,10 +155,10 @@ export function AccountBalanceCard({
       {showForecast && (
         <>
           <div className={`mt-3 border-t ${line}`} />
-          {trough ? (
+          {onOpenForecast ? (
             <button
               type="button"
-              onClick={() => setChartOpen(true)}
+              onClick={onOpenForecast}
               className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-left"
               aria-haspopup="dialog"
               tabIndex={collapsed ? -1 : undefined}
@@ -214,20 +189,6 @@ export function AccountBalanceCard({
       </div>
     </section>
     </div>
-    {trough && (
-      <ForecastPopup
-        open={chartOpen}
-        onClose={() => setChartOpen(false)}
-        periodEnd={periodEnd}
-        today={today}
-        currentCents={balance.currentCents}
-        days={trough.days}
-        operations={forecastOperations}
-        money={money}
-        locale={locale}
-        t={t}
-      />
-    )}
     {open && typeof document !== "undefined" && createPortal(
       <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/30 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-lg sm:items-center" onClick={() => setOpen(false)}>
         <div role="dialog" aria-modal="true" aria-label={t("showCalculation")} className="flex max-h-[min(40rem,100%)] w-full max-w-md flex-col overflow-hidden rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-4 dark:border-[#30323B] dark:bg-[#12141A]" onClick={(event) => event.stopPropagation()}>

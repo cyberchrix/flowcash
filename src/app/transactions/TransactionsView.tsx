@@ -76,6 +76,7 @@ const UNCATEGORIZED = "uncategorized";
 
 type TransactionsCache = {
   userId: string;
+  synthesisScope: boolean;
   from: string;
   to: string;
   transactions: TransactionListItem[];
@@ -86,9 +87,9 @@ type TransactionsCache = {
 
 let transactionsCache: TransactionsCache | null = null;
 
-function cachedTransactions(userId: string, from: string, to: string) {
+function cachedTransactions(userId: string, from: string, to: string, synthesisScope: boolean) {
   if (!transactionsCache) return null;
-  if (transactionsCache.userId !== userId || transactionsCache.from !== from || transactionsCache.to !== to) return null;
+  if (transactionsCache.userId !== userId || transactionsCache.from !== from || transactionsCache.to !== to || transactionsCache.synthesisScope !== synthesisScope) return null;
   return transactionsCache;
 }
 
@@ -115,16 +116,26 @@ function inFundedPeriod(
   from: string,
   to: string,
   monthStart: MonthStart,
+  synthesisScope: boolean,
 ) {
   const salaryIds = incomeCategoryIds(categories.map((category) => ({ id: category.id, name: category.name, parentId: category.parent_id })));
-  const paydays = paydayByFundedMonth(rows.map((row) => ({
+  const accountOf = (row: TransactionListItem) => synthesisScope ? accountKey(row.account_number, row.account_label) : "";
+  const byAccount = new Map<string, TransactionListItem[]>();
+  for (const row of rows) {
+    const account = accountOf(row);
+    const entries = byAccount.get(account) ?? [];
+    entries.push(row);
+    byAccount.set(account, entries);
+  }
+  const paydays = new Map([...byAccount].map(([account, entries]) => [account, paydayByFundedMonth(entries.map((row) => ({
     date: row.transaction_date,
     kind: row.kind,
-    merchant: `${row.normalized_merchant} ${row.full_label}`,
+    merchant: synthesisScope ? row.normalized_merchant : `${row.normalized_merchant} ${row.full_label}`,
     categoryId: row.category_id,
-  })), salaryIds);
+  })), salaryIds)]));
+  const noPaydays = new Map<string, string>();
   return rows.filter((row) => {
-    const key = transactionMonth(row.transaction_date, paydays, monthStart);
+    const key = transactionMonth(row.transaction_date, paydays.get(accountOf(row)) ?? noPaydays, monthStart);
     if (from && key < from) return false;
     if (to && key > to) return false;
     return true;
@@ -158,6 +169,7 @@ export function TransactionsView() {
   const toParam = searchParams.get("to") ?? "";
   const categoryParam = searchParams.get("category") ?? "";
   const categoriesParam = searchParams.get("categories") ?? "";
+  const synthesisScope = searchParams.get("source") === "synthesis" && !queryParam;
   const initialFrom = queryParam ? "" : (fromParam || monthParam);
   const initialTo = queryParam ? "" : (toParam || monthParam);
   const [periodFrom, setPeriodFrom] = useState(initialFrom);
@@ -196,14 +208,14 @@ export function TransactionsView() {
 
   useLayoutEffect(() => {
     if (!user) return;
-    const cached = cachedTransactions(user.id, periodFrom, periodTo);
+    const cached = cachedTransactions(user.id, periodFrom, periodTo, synthesisScope);
     if (!cached) return;
     setCategories(cached.categories);
     setTransactions(cached.transactions);
     setUncategorizedCount(cached.uncategorizedCount);
     setRules(cached.rules);
     setLoading(false);
-  }, [user, periodFrom, periodTo]);
+  }, [user, periodFrom, periodTo, synthesisScope]);
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
@@ -222,14 +234,16 @@ export function TransactionsView() {
   const load = async (options?: { silent?: boolean }) => {
     if (!user) return;
     const id = ++loadId.current;
-    const cached = cachedTransactions(user.id, periodFrom, periodTo);
+    const cached = cachedTransactions(user.id, periodFrom, periodTo, synthesisScope);
     if (!options?.silent && !cached && transactions.length === 0) setLoading(true);
     try {
       const monthStart = await loadMonthStart(user.id);
       const period = orderedPeriod(periodFrom, periodTo);
       const bounds = period.from || period.to
         ? {
-            start: period.from ? monthPeriodBounds(period.from, monthStart).start : undefined,
+            start: period.from
+              ? synthesisScope && monthStart === "salary" ? "2000-01-01" : monthPeriodBounds(period.from, monthStart).start
+              : undefined,
             end: period.to ? monthPeriodBounds(period.to, monthStart).end : undefined,
           }
         : null;
@@ -249,7 +263,7 @@ export function TransactionsView() {
         color: category.color,
         parentId: category.parent_id ?? null,
       }));
-      const transactionsNext = period.from || period.to ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart) : transactionRows;
+      const transactionsNext = period.from || period.to ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart, synthesisScope) : transactionRows;
       const rulesNext = ruleRows.map((rule) => ({
         pattern: rule.pattern,
         categoryName: rule.categoryName,
@@ -261,6 +275,7 @@ export function TransactionsView() {
       setRules(rulesNext);
       transactionsCache = {
         userId: user.id,
+        synthesisScope,
         from: period.from,
         to: period.to,
         transactions: transactionsNext,
@@ -283,10 +298,10 @@ export function TransactionsView() {
           countUncategorizedTransactions(user.id),
         ]);
         if (id !== loadId.current) return;
-        const freshTransactions = period.from || period.to ? inFundedPeriod(freshRows, categoryRows, period.from, period.to, monthStart) : freshRows;
+        const freshTransactions = period.from || period.to ? inFundedPeriod(freshRows, categoryRows, period.from, period.to, monthStart, synthesisScope) : freshRows;
         setTransactions(freshTransactions);
         setUncategorizedCount(freshMissing);
-        if (transactionsCache && transactionsCache.userId === user.id && transactionsCache.from === period.from && transactionsCache.to === period.to) {
+        if (transactionsCache && transactionsCache.userId === user.id && transactionsCache.from === period.from && transactionsCache.to === period.to && transactionsCache.synthesisScope === synthesisScope) {
           transactionsCache = { ...transactionsCache, transactions: freshTransactions, uncategorizedCount: freshMissing };
         }
       }
@@ -350,7 +365,7 @@ export function TransactionsView() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, periodFrom, periodTo]);
+  }, [user, periodFrom, periodTo, synthesisScope]);
 
   useEffect(() => {
     if (queryParam === appliedQuery.current) return;
@@ -387,8 +402,9 @@ export function TransactionsView() {
     const scoped = accounts.length > 1 && settled.selectedId
       ? transactions.filter((transaction) => accountKey(transaction.account_number, transaction.account_label) === settled.selectedId)
       : transactions;
-    const selectedCategories = new Set(categories.filter((category) => categoryIds.includes(category.id) || (category.parentId != null && categoryIds.includes(category.parentId))).map((category) => category.id));
+    const selectedCategories = new Set(synthesisScope ? categoryIds : categories.filter((category) => categoryIds.includes(category.id) || (category.parentId != null && categoryIds.includes(category.parentId))).map((category) => category.id));
     const grouped = categoryIds.length === 0 ? scoped : scoped.filter((transaction) => {
+      if (synthesisScope && (transaction.kind !== "expense" || (transaction.currency || "EUR") !== "EUR")) return false;
       if (!transaction.category_id) return categoryIds.includes(UNCATEGORIZED);
       return selectedCategories.has(transaction.category_id);
     });
@@ -407,7 +423,7 @@ export function TransactionsView() {
       ].join(" "));
       return haystack.includes(needle);
     });
-  }, [accounts.length, categories, categoryIds, query, settled.selectedId, transactions]);
+  }, [accounts.length, categories, categoryIds, query, settled.selectedId, synthesisScope, transactions]);
 
   const displayedTotals = useMemo(() => {
     let incoming = 0;
