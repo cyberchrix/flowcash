@@ -25,7 +25,13 @@ const PAGE_TITLE: Record<string, MessageKey> = {
   "/add-expense": "addExpense",
 };
 
-export function Header({ title, center, trailing, month }: { title?: string; center?: React.ReactNode; trailing?: React.ReactNode; month?: string }) {
+export function Header({ title, center, trailing, month, isCurrentMonth }: {
+  title?: string;
+  center?: React.ReactNode;
+  trailing?: React.ReactNode;
+  month?: string;
+  isCurrentMonth?: boolean;
+}) {
   const { user } = useAuth();
   const { locale, t } = useLocale();
   const [syncedAt, setSyncedAt] = useState<string | null>(() => (user && !isGuestUser(user.id) ? rememberedLatestImportAt(user.id) : null));
@@ -246,7 +252,15 @@ export function Header({ title, center, trailing, month }: { title?: string; cen
         </div>
         {home && (month || syncLabel) && (
           <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1 px-14">
-            {month && <p key={month} className="synthesis-month max-w-full truncate text-[12px] font-medium leading-none tracking-wide text-[#9299AC]">{month}</p>}
+            {month && (
+              <p
+                key={month}
+                aria-current={isCurrentMonth ? "date" : undefined}
+                className={`synthesis-month max-w-full truncate leading-4 ${isCurrentMonth ? "text-sm font-semibold tracking-tight text-gray-900 dark:text-white" : "text-xs font-medium tracking-wide text-gray-500 dark:text-[#9299AC]"}`}
+              >
+                {month}
+              </p>
+            )}
             {syncLabel && <SyncPill label={syncLabel} shown={syncShown} onClick={() => importInput.current?.click()} />}
             <input
               ref={importInput}

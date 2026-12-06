@@ -618,7 +618,10 @@ export default function AnalyticsPage() {
 
   return (
     <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
-      <Header month={onCharts ? undefined : `${formatMonthName(monthKey, locale)} ${monthKey.slice(0, 4)}`} />
+      <Header
+        month={onCharts ? undefined : `${formatMonthName(monthKey, locale)} ${monthKey.slice(0, 4)}`}
+        isCurrentMonth={periodKind === "current"}
+      />
       <main
         ref={mainRef}
         onScroll={(event) => {
