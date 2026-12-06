@@ -93,4 +93,29 @@ describe("spending agent", () => {
     expect(found.count).toBe(1);
     expect(found.operations[0]).toMatchObject({ merchant: "Au Bureau", euros: "-5.40" });
   });
+
+  it("keeps the category ids behind a total so the answer can link to them", () => {
+    const books = buildLedger([
+      { date: "2026-12-02", amountCents: -1000, kind: "expense", salary: false, category: "Restaurants", categoryId: "restaurants", merchant: "Brasserie" },
+    ], "salary", "2026-12-06");
+    const total = runAgentTool(books, "spending_total", { query: "restaurants", from: "2026-12" }) as { source: { from: string; categoryIds: string[] } };
+    expect(total.source).toEqual({ from: "2026-12", to: "2026-12", categoryIds: ["restaurants"] });
+  });
+
+  it("quotes the same forecast as the home balance", () => {
+    const books = buildLedger([], "calendar", "2026-12-06");
+    books.outlook = {
+      applyOpening: true,
+      openings: { "2026-12": -70000 },
+      categories: [],
+      charges: [],
+      transactions: [
+        { id: "1", date: "2026-12-02", amountCents: 100000, kind: "income", categoryId: null, merchant: "Pay", currency: "EUR" },
+      ],
+    };
+    const outlook = runAgentTool(books, "period_outlook", { period: "current" }) as { currentEuros: string; forecastEuros: string; period: string };
+    expect(outlook.period).toBe("2026-12");
+    expect(outlook.currentEuros).toBe("300.00");
+    expect(outlook.forecastEuros).toBe("300.00");
+  });
 });

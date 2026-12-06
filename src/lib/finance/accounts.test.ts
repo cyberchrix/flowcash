@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountCatalogKey, collectAccounts, rememberAccounts, settleAccounts } from "./accounts";
+import { accountCatalogKey, collectAccounts, openingApplies, rememberAccounts, settleAccounts } from "./accounts";
 
 describe("bank accounts", () => {
   const courant = { accountId: "0001\u0000Compte courant", accountName: "Compte courant", date: "2026-12-01" };
@@ -38,5 +38,11 @@ describe("bank accounts", () => {
     expect(rememberAccounts("guest", [], store).map((account) => account.name)).toEqual(["Compte courant"]);
     expect(accountCatalogKey("guest")).not.toBe(accountCatalogKey("user"));
     expect(store.getItem("availo.account-catalog")).toBeNull();
+  });
+
+  it("keeps the opening balance on the default account when several exist", () => {
+    expect(openingApplies(["a", "b"], "a", "a")).toBe(true);
+    expect(openingApplies(["a", "b"], "b", "a")).toBe(false);
+    expect(openingApplies(["a"], "b", "a")).toBe(true);
   });
 });

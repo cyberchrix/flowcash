@@ -1,7 +1,11 @@
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
-import { fundedMonth, isSalaryIncome, salaryPeriodMonth } from "./salaryPeriod";
+import { HistorySource } from "./assistantSource";
+import { periodOutlook, type OutlookCategory } from "./periodOutlook";
+import type { PlannedCharge } from "./budget";
+import { fundedMonth, isSalaryIncome, salaryPeriodMonth, type MonthStart } from "./salaryPeriod";
+import type { SpendingTransaction } from "./spending";
 
 export type AgentKind = "expense" | "income" | "transfer";
 
@@ -11,8 +15,17 @@ export type AgentOperation = {
   kind: AgentKind;
   salary: boolean;
   category: string;
+  categoryId?: string | null;
   group?: string;
   merchant: string;
+};
+
+export type OutlookContext = {
+  transactions: SpendingTransaction[];
+  charges: PlannedCharge[];
+  openings: Record<string, number>;
+  categories: OutlookCategory[];
+  applyOpening: boolean;
 };
 
 type Prepared = AgentOperation & { period: string };
@@ -20,7 +33,9 @@ type Prepared = AgentOperation & { period: string };
 export type AgentLedger = {
   today: string;
   current: string;
+  monthStart: MonthStart;
   operations: Prepared[];
+  outlook?: OutlookContext;
 };
 
 function euros(cents: number) {
@@ -50,7 +65,7 @@ export function buildLedger(operations: AgentOperation[], monthStart: "salary" |
   const prepared = operations
     .filter((operation) => /^\d{4}-\d{2}-\d{2}$/.test(operation.date))
     .map((operation) => ({ ...operation, period: periodOf(operation.date) }));
-  return { today, current: periodOf(today), operations: prepared };
+  return { today, current: periodOf(today), monthStart, operations: prepared };
 }
 
 function rowsFor(ledger: AgentLedger, period: string) {
@@ -118,6 +133,15 @@ function resolvePeriod(ledger: AgentLedger, requested: string) {
   return /^\d{4}-\d{2}$/.test(requested) ? requested : null;
 }
 
+function historySource(rows: Prepared[], from: string | null, to: string | null): HistorySource {
+  const periods = [...new Set(rows.map((row) => row.period))].sort();
+  return {
+    from: (from ? from.slice(0, 7) : periods[0]) ?? null,
+    to: (to ? to.slice(0, 7) : periods[periods.length - 1]) ?? null,
+    categoryIds: [...new Set(rows.map((row) => row.categoryId).filter((id): id is string => Boolean(id)))],
+  };
+}
+
 function periodSummary(ledger: AgentLedger, period: string) {
   const rows = rowsFor(ledger, period);
   const spend = netSpend(rows);
@@ -129,6 +153,7 @@ function periodSummary(ledger: AgentLedger, period: string) {
     spentEuros: euros(spend.spentCents),
     netEuros: euros(income - spend.spentCents),
     expenseCount: spend.count,
+    source: { from: period, to: period, categoryIds: [] as string[] },
   };
 }
 
@@ -148,6 +173,26 @@ function categoriesFor(rows: Prepared[]) {
 }
 
 export function runAgentTool(ledger: AgentLedger, name: string, args: Record<string, unknown>) {
+  if (name === "period_outlook") {
+    const period = resolvePeriod(ledger, typeof args.period === "string" ? args.period : "current");
+    if (!ledger.outlook) return { error: "The forecast is not available." };
+    if (!period) return { error: "Unknown period. Use YYYY-MM, current, or previous." };
+    const outlook = periodOutlook({ ...ledger.outlook, monthStart: ledger.monthStart, today: ledger.today, period });
+    return {
+      period: outlook.period,
+      current: outlook.current,
+      openingEuros: euros(outlook.openingCents),
+      incomeEuros: euros(outlook.incomeCents),
+      spentEuros: euros(outlook.spentCents),
+      upcomingEuros: euros(outlook.upcomingCents),
+      variableEuros: euros(outlook.variableCents),
+      currentEuros: euros(outlook.currentCents),
+      forecastEuros: euros(outlook.forecastCents),
+      note: "These match the home balance. Quote them exactly. forecastEuros already subtracts upcoming charges and, for the current period, variable spending still expected.",
+      source: { from: outlook.period, to: outlook.period, categoryIds: [] as string[] },
+    };
+  }
+
   if (name === "list_periods") {
     const periods = [...new Set(ledger.operations.map((operation) => operation.period))].sort().slice(-8);
     return { today: ledger.today, current: ledger.current, periods: periods.map((period) => periodSummary(ledger, period)) };
@@ -169,6 +214,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
     }
     return {
       period,
+      source: { from: period, to: period, categoryIds: [] as string[] },
       merchants: [...merchants.entries()]
         .sort((left, right) => right[1].cents - left[1].cents || left[0].localeCompare(right[0]))
         .slice(0, 8)
@@ -222,6 +268,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
           .map(([name, value]) => ({ name, euros: euros(value.cents), count: value.count, averageEuros: euros(Math.round(value.cents / value.count)) })),
       } : {}),
       months: months.map((month) => ({ period: month.period, euros: euros(month.cents) })),
+      source: historySource(income ? received as Prepared[] : matches, from, to),
     };
     if (name === "spending_total") return total;
     return {
@@ -267,6 +314,7 @@ export function operationsFromBank(rows: BankRow[], categories: BankCategory[], 
       kind: row.kind,
       salary: isSalaryIncome({ kind: row.kind, merchant: row.normalized_merchant || "", categoryId: row.category_id }, incomeIds),
       category: label.slice(0, 80),
+      categoryId: row.category_id,
       group: group.slice(0, 80),
       merchant: displayMerchant(row.full_label || row.normalized_merchant || "").slice(0, 80),
     };

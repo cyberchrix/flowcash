@@ -153,12 +153,18 @@ export function TransactionsView() {
   const [transactions, setTransactions] = useState<TransactionListItem[]>([]);
   const searchParams = useSearchParams();
   const queryParam = searchParams.get("q") ?? "";
-  const initialMonth = queryParam ? "" : (searchParams.get("month") ?? "");
-  const [periodFrom, setPeriodFrom] = useState(initialMonth);
-  const [periodTo, setPeriodTo] = useState(initialMonth);
+  const monthParam = searchParams.get("month") ?? "";
+  const fromParam = searchParams.get("from") ?? "";
+  const toParam = searchParams.get("to") ?? "";
+  const categoryParam = searchParams.get("category") ?? "";
+  const categoriesParam = searchParams.get("categories") ?? "";
+  const initialFrom = queryParam ? "" : (fromParam || monthParam);
+  const initialTo = queryParam ? "" : (toParam || monthParam);
+  const [periodFrom, setPeriodFrom] = useState(initialFrom);
+  const [periodTo, setPeriodTo] = useState(initialTo);
   const [categoryIds, setCategoryIds] = useState<string[]>(() => queryParam ? [] : [...new Set([
-    ...(searchParams.get("category") ? [searchParams.get("category") as string] : []),
-    ...(searchParams.get("categories") ?? "").split(",").filter(Boolean),
+    ...(categoryParam ? [categoryParam] : []),
+    ...categoriesParam.split(",").filter(Boolean),
   ])]);
   const [categoryQuery, setCategoryQuery] = useState("");
   const [openBound, setOpenBound] = useState<"from" | "to" | null>(null);
@@ -354,6 +360,18 @@ export function TransactionsView() {
     setPeriodFrom("");
     setPeriodTo("");
   }, [queryParam]);
+
+  const filterKey = `${monthParam}|${fromParam}|${toParam}|${categoryParam}|${categoriesParam}`;
+  const appliedFilter = useRef(filterKey);
+  useEffect(() => {
+    if (queryParam || appliedFilter.current === filterKey) return;
+    appliedFilter.current = filterKey;
+    if (!monthParam && !fromParam && !toParam && !categoryParam && !categoriesParam) return;
+    setPeriodFrom(fromParam || monthParam);
+    setPeriodTo(toParam || monthParam);
+    const ids = [...new Set([...(categoryParam ? [categoryParam] : []), ...categoriesParam.split(",").filter(Boolean)])];
+    if (ids.length > 0) setCategoryIds(ids);
+  }, [categoriesParam, categoryParam, filterKey, fromParam, monthParam, queryParam, toParam]);
   const ledgerTab = searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
   const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
   const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(transactions.map((transaction) => ({

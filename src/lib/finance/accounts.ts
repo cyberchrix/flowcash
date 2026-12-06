@@ -18,6 +18,13 @@ export function accountKey(number?: string | null, label?: string | null) {
   return id === "\u0000" ? "account" : id;
 }
 
+export function openingApplies(accountIds: string[], selectedId: string, defaultId: string) {
+  const distinct = [...new Set(accountIds.filter((id) => id.length > 0))];
+  if (distinct.length <= 1) return true;
+  const selected = selectedId || defaultId;
+  return selected === (defaultId || distinct[0]);
+}
+
 export function accountName(number?: string | null, label?: string | null) {
   return (label ?? "").trim() || (number ?? "").trim();
 }

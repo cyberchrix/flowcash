@@ -1,20 +1,22 @@
 "use client";
 
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUpIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { useLocale } from "@/contexts/LocaleContext";
+import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { isGuestUser } from "@/lib/guest/session";
-import { guestCategories, guestTransactions } from "@/lib/guest/data";
+import { guestCategories, guestExpenses, guestOpenings, guestTransactions } from "@/lib/guest/data";
 import { AssistantChart, AssistantBar } from "@/lib/finance/assistantChart";
 import { assistantBlocks } from "@/lib/finance/assistantReply";
 import { operationsFromBank } from "@/lib/finance/spendingAgent";
 import { formatMoney, formatShortMonth } from "@/lib/i18n/messages";
 
-type Turn = { role: "user" | "assistant"; content: string; chart?: AssistantChart | null };
+type Turn = { role: "user" | "assistant"; content: string; chart?: AssistantChart | null; source?: string | null };
 
 const ASSISTANT_INTRO_KEY = "availo.assistant-intro";
 
@@ -149,7 +151,7 @@ function readChart(value: unknown): AssistantChart | null {
   return bars.length >= 2 ? { type: chart.type, bars } : null;
 }
 
-function AssistantReply({ text, chart, locale }: { text: string; chart?: AssistantChart | null; locale: "fr" | "en" }) {
+function AssistantReply({ text, chart, source, locale, sourceLabel, onOpenSource }: { text: string; chart?: AssistantChart | null; source?: string | null; locale: "fr" | "en"; sourceLabel: string; onOpenSource: () => void }) {
   return (
     <div className="space-y-2">
       {assistantBlocks(text).map((block, index) => block.type === "paragraph" ? (
@@ -165,6 +167,11 @@ function AssistantReply({ text, chart, locale }: { text: string; chart?: Assista
       ))}
       {chart?.type === "histogram" && <AssistantHistogram bars={chart.bars} locale={locale} />}
       {chart?.type === "bars" && <AssistantBars bars={chart.bars} locale={locale} />}
+      {source && (
+        <Link href={source} onClick={onOpenSource} className="inline-flex pt-1 text-sm font-medium text-flow-primary">
+          {sourceLabel}
+        </Link>
+      )}
     </div>
   );
 }
@@ -172,6 +179,7 @@ function AssistantReply({ text, chart, locale }: { text: string; chart?: Assista
 export function AssistantWindow() {
   const pathname = usePathname();
   const { user } = useAuth();
+  const { selectedId, defaultId } = useAccountChoice();
   const { locale, t } = useLocale();
   const { discreet } = useDiscreet();
   const entrance = useAssistantIntro();
@@ -230,6 +238,8 @@ export function AssistantWindow() {
     setPending(true);
     try {
       const guest = isGuestUser(user.id);
+      const guestRows = guest ? guestTransactions({ start: "2024-01-01", end: "2099-12-31" }) : [];
+      const guestNamed = guest ? guestCategories().map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en })) : [];
       const response = await fetch("/api/assistant", {
         method: "POST",
         credentials: "include",
@@ -237,9 +247,23 @@ export function AssistantWindow() {
         body: JSON.stringify({
           locale,
           discreet,
+          accountId: selectedId ?? "",
+          defaultAccountId: defaultId ?? "",
           monthStart: window.localStorage.getItem("availo.month-start") === "calendar" ? "calendar" : "salary",
           source: guest ? "guest" : "account",
-          operations: guest ? operationsFromBank(guestTransactions({ start: "2024-01-01", end: "2099-12-31" }), guestCategories(), locale) : undefined,
+          operations: guest ? operationsFromBank(guestRows, guestCategories(), locale) : undefined,
+          outlook: guest ? {
+            categories: guestNamed,
+            charges: guestExpenses(),
+            openings: Object.fromEntries(guestOpenings().map((opening) => [opening.month.slice(0, 7), opening.amountCents])),
+            transactions: guestRows.map((row) => ({
+              date: row.transaction_date,
+              amountCents: Number(row.amount_cents),
+              kind: row.kind,
+              categoryId: row.category_id,
+              merchant: `${row.normalized_merchant} ${row.full_label}`,
+            })),
+          } : undefined,
           messages: history,
         }),
       });
@@ -248,7 +272,8 @@ export function AssistantWindow() {
         ? payload.reply
         : t(payload?.error === "credit" ? "assistantCredit" : payload?.error === "auth" ? "assistantSignIn" : "assistantUnavailable");
       memory.current = [...memory.current, { role: "assistant", content: reply }];
-      setTurns((current) => [...current, { role: "assistant", content: reply, chart: readChart(payload?.chart) }]);
+      const source = typeof payload?.source === "string" && payload.source.startsWith("/transactions?") ? payload.source : null;
+      setTurns((current) => [...current, { role: "assistant", content: reply, chart: readChart(payload?.chart), source }]);
     } catch {
       const reply = t("assistantUnavailable");
       memory.current = [...memory.current, { role: "assistant", content: reply }];
@@ -324,7 +349,7 @@ export function AssistantWindow() {
               )}
               {turns.map((turn, index) => (
                 <div key={`${turn.role}-${index}`} className={`max-w-[92%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${turn.role === "user" ? "ml-auto bg-[#6D4AFF] text-white" : "w-full bg-gray-100 text-gray-900 dark:bg-[#262A35] dark:text-gray-100"}`}>
-                  {turn.role === "assistant" ? <AssistantReply text={turn.content} chart={turn.chart} locale={locale} /> : turn.content}
+                  {turn.role === "assistant" ? <AssistantReply text={turn.content} chart={turn.chart} source={turn.source} locale={locale} sourceLabel={t("assistantOperations")} onOpenSource={() => setOpen(false)} /> : turn.content}
                 </div>
               ))}
               {pending && <p className="assistant-thinking text-sm">{t("assistantThinking")}</p>}
