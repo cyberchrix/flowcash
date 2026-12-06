@@ -110,7 +110,15 @@ function shiftIsoDate(date: string, days: number): string {
   return formatISODate(parsed);
 }
 
-/** Fixed charges still ahead, including one due today that has not been debited yet. */
+/** A weekend debit is taken on the next Monday. */
+export function nextBusinessDay(date: string) {
+  const day = parseISODate(date).getUTCDay();
+  if (day === 6) return shiftIsoDate(date, 2);
+  if (day === 0) return shiftIsoDate(date, 1);
+  return date;
+}
+
+/** Fixed charges still ahead, including one due today that has not been debited yet. A weekend date stays ahead until the Monday debit. */
 export function upcomingFixedCharges(
   charges: PlannedCharge[],
   range: DateRange,
@@ -121,9 +129,10 @@ export function upcomingFixedCharges(
   for (const charge of charges) {
     if (!charge.active || charge.type === "variable" || charge.amountCents <= 0) continue;
     for (const due of dueDatesInRange(charge, range)) {
-      if (due < today) continue;
+      const debit = nextBusinessDay(due);
+      if (debit < today) continue;
       if (chargeAlreadyPosted(charge, due, posted)) continue;
-      result.push({ label: charge.label?.trim() || "Planned expense", amountCents: charge.amountCents, due });
+      result.push({ label: charge.label?.trim() || "Planned expense", amountCents: charge.amountCents, due: debit });
     }
   }
   return result.sort((left, right) => left.due.localeCompare(right.due));

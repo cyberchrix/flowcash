@@ -9,6 +9,7 @@ import { formatCents } from "@/components/finance/PeriodControls";
 import { expenseStatus, planSummary, PlannedExpense } from "@/lib/finance/reconcile";
 import { SpendingTransaction } from "@/lib/finance/spending";
 import { formatISODate, shiftDate } from "@/lib/finance/period";
+import { resolveNextPayday } from "@/lib/finance/paydayTrough";
 import { monthPeriodBounds, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { getDayOfMonth } from "@/lib/date";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
@@ -75,8 +76,9 @@ export function ReconciliationSummary({
       const paydays = paydayByFundedMonth(rows, salaryIds);
       const funded = transactionMonth(today, paydays, monthStart);
       const periodStart = monthStart === "calendar" ? `${funded}-01` : paydays.get(funded) ?? monthPeriodBounds(funded, monthStart).start;
-      const nextPayday = [...paydays.values()].filter((date) => date > periodStart).sort()[0];
-      const periodEnd = monthStart === "calendar" || !nextPayday ? monthPeriodBounds(funded, monthStart).end : shiftDate(nextPayday, -1);
+      const periodEnd = monthStart === "calendar"
+        ? monthPeriodBounds(funded, monthStart).end
+        : shiftDate(resolveNextPayday(paydays.values(), periodStart, funded), -1);
       const periodRows = rows.filter((row) => row.date >= periodStart && row.date <= periodEnd);
       const plannedExpenses: PlannedExpense[] = expenses.filter((expense) => expense.active !== false).map((expense) => ({
           id: expense.id,

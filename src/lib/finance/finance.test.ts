@@ -4,7 +4,7 @@ import { percentChange } from "./insights";
 import { projectedSalaryLeftCents, spendingPace } from "./pace";
 import { daysInMonth, isLeapYear, weekRange } from "./period";
 import { allocationFits, expenseStatus, planSummary, suggestLinks } from "./reconcile";
-import { fundedMonth, monthPeriodBounds, paydayByFundedMonth, salaryFetchStart, salaryPeriodMonth, transactionInPeriod } from "./salaryPeriod";
+import { expectedPayday, fundedMonth, monthPeriodBounds, paydayByFundedMonth, salaryFetchStart, salaryPeriodMonth, transactionInPeriod } from "./salaryPeriod";
 import { categoryAverageDelta, categoryAverageMonths, savingsByMonth, spendingCents, subscriptionCandidates, totalsFor } from "./spending";
 import { SpendingTransaction } from "./spending";
 
@@ -74,6 +74,7 @@ describe("recurring charges", () => {
     const upcoming = upcomingFixedCharges([rent, phone], { start: "2026-12-01", end: "2026-12-31" }, "2026-12-01", posted);
     expect(upcoming.map((item) => item.label)).toEqual(["Rent"]);
     expect(upcomingFixedCharges([rent], { start: "2026-12-01", end: "2026-12-31" }, "2026-12-20", [])).toEqual([]);
+    expect(upcomingFixedCharges([rent], { start: "2026-12-01", end: "2026-12-31" }, "2026-12-06", []).map((item) => item.due)).toEqual(["2026-12-07"]);
   });
 
   it("counts a debit after the salary once when the salary month spans two calendar months", () => {
@@ -174,6 +175,7 @@ describe("salary period", () => {
     expect(salaryFetchStart(november, "month")).toBe("2026-10-25");
     expect(monthPeriodBounds("2026-12")).toEqual({ start: "2026-11-25", end: "2026-12-31" });
     expect(monthPeriodBounds("2026-12", "calendar")).toEqual({ start: "2026-12-01", end: "2026-12-31" });
+    expect(expectedPayday("2026-12")).toBe("2026-12-26");
     const paydays = paydayByFundedMonth([pay("2026-11-26"), pay("2026-11-25", "expense")], salaryIds);
     expect(salaryPeriodMonth("2026-11-26", paydays)).toBe("2026-12");
     expect(salaryPeriodMonth("2026-11-25", paydays)).toBe("2026-11");

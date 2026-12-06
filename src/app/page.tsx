@@ -35,6 +35,7 @@ import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { accountBalance } from "@/lib/finance/accountBalance";
 import { periodAlert } from "@/lib/finance/periodAlert";
+import { paydayTrough, resolveNextPayday, spreadRemainder } from "@/lib/finance/paydayTrough";
 import { monthLedger } from "@/lib/finance/monthLedger";
 import { variableForecast } from "@/lib/finance/variableForecast";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
@@ -248,9 +249,10 @@ export default function AnalyticsPage() {
     range,
   );
   const payday = paydays.get(monthKey) ?? range.start;
-  const nextPayday = [...paydays.values()].filter((date) => date > payday).sort()[0];
-  const periodEnd = monthStart === "calendar" ? range.end : nextPayday ? shiftDate(nextPayday, -1) : range.end;
   const periodStart = monthStart === "calendar" ? range.start : payday;
+  const periodEnd = monthStart === "calendar"
+    ? range.end
+    : shiftDate(resolveNextPayday(paydays.values(), payday, monthKey), -1);
   const planned = fixedPlannedCents(charges, { start: periodStart, end: periodEnd });
   const plannedTotal = allowance.cents + planned.cents;
   const variableAllowances = useMemo(() => {
@@ -347,10 +349,20 @@ export default function AnalyticsPage() {
       categoryIds: [...ids],
     });
   }, [categories, charges, accountHistory, currency, monthOf, monthKey]);
+  const variableCents = periodKind === "current" ? variableProjection.remainingCents : 0;
   const forecastBalance = {
     ...balance,
-    forecastCents: balance.forecastCents - (periodKind === "current" ? variableProjection.remainingCents : 0),
+    forecastCents: balance.forecastCents - variableCents,
   };
+  const forecastPath = periodKind === "current" && today <= periodEnd
+    ? paydayTrough({
+        currentCents: balance.currentCents,
+        today,
+        payday: shiftDate(periodEnd, 1),
+        charges: upcoming.map((charge) => ({ label: charge.label, amountCents: charge.amountCents, due: charge.due })),
+      })
+    : null;
+  if (forecastPath) spreadRemainder(forecastPath.days, variableCents);
   useEffect(() => {
     setSpendFilter(null);
   }, [monthKey]);
@@ -411,10 +423,11 @@ export default function AnalyticsPage() {
   function periodBounds(key: string) {
     const periodRange = rangeFor("month", `${key}-01`, 1);
     const paydayDate = paydays.get(key) ?? periodRange.start;
-    const followingPayday = [...paydays.values()].filter((date) => date > paydayDate).sort()[0];
     return {
       start: monthStart === "calendar" ? periodRange.start : paydayDate,
-      end: monthStart === "calendar" ? periodRange.end : followingPayday ? shiftDate(followingPayday, -1) : periodRange.end,
+      end: monthStart === "calendar"
+        ? periodRange.end
+        : shiftDate(resolveNextPayday(paydays.values(), paydayDate, key), -1),
     };
   }
 
@@ -636,6 +649,24 @@ export default function AnalyticsPage() {
               pinned
               barRef={balanceStickyRef}
               accounts={accounts.length > 1 ? { items: accounts, selectedId: settled.selectedId, defaultId: settled.defaultId, onSelect: selectAccount } : null}
+              trough={forecastPath ? {
+                cents: forecastBalance.forecastCents,
+                days: forecastPath.days.map((day) => ({ date: day.date, label: formatDayMonth(day.date, locale), cents: day.cents })),
+                charges: [
+                  ...forecastPath.charges.map((charge) => ({
+                    date: charge.due,
+                    label: charge.label,
+                    dueLabel: formatDayMonth(charge.due, locale),
+                    amountCents: charge.amountCents,
+                  })),
+                  ...(variableCents > 0 ? [{
+                    date: periodEnd,
+                    label: t("variableExpected"),
+                    dueLabel: t("spreadUntil", { date: formatDayMonth(periodEnd, locale) }),
+                    amountCents: variableCents,
+                  }] : []),
+                ],
+              } : null}
               t={t}
             />
           </div>

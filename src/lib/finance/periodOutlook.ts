@@ -5,6 +5,7 @@ import { accountBalance } from "./accountBalance";
 import { upcomingFixedCharges, type PlannedCharge } from "./budget";
 import { openingBalanceCents, monthFlowsFromTransactions } from "./openingBalance";
 import { rangeFor, shiftDate } from "./period";
+import { resolveNextPayday } from "./paydayTrough";
 import { paydayByFundedMonth, transactionMonth, type MonthStart } from "./salaryPeriod";
 import { totalsFor, type SpendingTransaction } from "./spending";
 import { variableForecast } from "./variableForecast";
@@ -64,9 +65,10 @@ export function periodOutlook(input: {
   const totals = totalsFor(periodRows, "EUR");
   const range = rangeFor("month", `${input.period}-01`, 1);
   const payday = paydays.get(input.period) ?? range.start;
-  const nextPayday = [...paydays.values()].filter((date) => date > payday).sort()[0];
-  const periodEnd = input.monthStart === "calendar" ? range.end : nextPayday ? shiftDate(nextPayday, -1) : range.end;
   const periodStart = input.monthStart === "calendar" ? range.start : payday;
+  const periodEnd = input.monthStart === "calendar"
+    ? range.end
+    : shiftDate(resolveNextPayday(paydays.values(), payday, input.period), -1);
   const upcoming = upcomingFixedCharges(input.charges, { start: periodStart, end: periodEnd }, input.today, periodRows);
   const upcomingCents = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
   const balance = accountBalance({

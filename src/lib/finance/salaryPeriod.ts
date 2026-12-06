@@ -1,6 +1,16 @@
-import { DateRange, PeriodUnit } from "./period";
+import { DateRange, PeriodUnit, daysInMonth } from "./period";
 
 const SALARY_FROM_DAY = 25;
+/** Usual gap between payday and the last day of that calendar month. */
+export const SALARY_DAYS_BEFORE_MONTH_END = 5;
+
+/** Payday expected late in the month when no salary is on the books yet. */
+export function expectedPayday(month: string): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const last = daysInMonth(year, monthNumber);
+  const day = Math.max(1, last - SALARY_DAYS_BEFORE_MONTH_END);
+  return `${month}-${String(day).padStart(2, "0")}`;
+}
 
 export function isSalaryIncome(
   transaction: { kind: string; merchant: string; categoryId: string | null },

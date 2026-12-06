@@ -6,6 +6,7 @@ import { useLocale } from "@/contexts/LocaleContext";
 import { getDayOfMonth } from "@/lib/date";
 import { upcomingFixedCharges } from "@/lib/finance/budget";
 import { formatISODate, shiftDate } from "@/lib/finance/period";
+import { resolveNextPayday } from "@/lib/finance/paydayTrough";
 import { MonthStart, monthPeriodBounds, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { formatDayMonth, formatMoney } from "@/lib/i18n/messages";
 import { getCategories } from "@/lib/supabase/categories";
@@ -44,11 +45,12 @@ export function UpcomingPeriod({ userId, month }: { userId: string; month: strin
       }));
       const paydays = paydayByFundedMonth(history, salaryIds);
       const payday = paydays.get(month) ?? bounds?.start ?? `${month}-01`;
-      const nextPayday = [...paydays.values()].filter((date) => date > payday).sort()[0];
       const period = month
         ? {
           start: monthStart === "calendar" ? `${month}-01` : payday,
-          end: monthStart === "calendar" ? (bounds?.end ?? `${month}-28`) : nextPayday ? shiftDate(nextPayday, -1) : (bounds?.end ?? `${month}-28`),
+          end: monthStart === "calendar"
+            ? (bounds?.end ?? `${month}-28`)
+            : shiftDate(resolveNextPayday(paydays.values(), payday, month), -1),
         }
         : { start: "2000-01-01", end: formatISODate(new Date()) };
       const posted = history.filter((row) => !month || transactionMonth(row.date, paydays, monthStart as MonthStart) === month);
