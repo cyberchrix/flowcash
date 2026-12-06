@@ -197,14 +197,14 @@ export function AccountBalanceCard({
             <button
               type="button"
               onClick={onOpenForecast}
-              className={`flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl py-2 text-left ${highlighted ? "group focus-visible:outline-white" : ""}`}
+              className={`flex min-h-11 w-full items-center justify-between gap-x-3 gap-y-1 rounded-xl py-2 text-left ${highlighted ? "group focus-visible:outline-white" : "flex-wrap"}`}
               aria-haspopup="dialog"
               tabIndex={collapsed ? -1 : undefined}
             >
-              <span className={`text-sm ${highlighted ? "font-medium text-white" : "text-[#6B7280] dark:text-[#A6ADBE]"}`}>
+              <span className={`text-sm ${highlighted ? "min-w-0 break-words font-medium leading-snug text-white" : "text-[#6B7280] dark:text-[#A6ADBE]"}`}>
                 {forecastLabel}
               </span>
-              <span className={`ml-auto flex items-center gap-1.5 ${highlighted ? `-mr-3 rounded-full px-3 py-2 group-hover:brightness-110 group-focus-visible:brightness-110 ${forecastFill}` : forecastTone}`}>
+              <span className={`ml-auto flex items-center gap-1.5 ${highlighted ? `-mr-3 shrink-0 rounded-full px-3 py-2 group-hover:brightness-110 group-focus-visible:brightness-110 ${forecastFill}` : forecastTone}`}>
                 {highlighted && <ArrowTrendingUpIcon aria-hidden="true" className="size-4 shrink-0" />}
                 <span className="whitespace-nowrap text-[17px] font-semibold leading-none tracking-tight">
                   <Odometer value={money(balance.forecastCents)} />
