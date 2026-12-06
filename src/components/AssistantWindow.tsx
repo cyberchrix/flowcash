@@ -299,7 +299,12 @@ export function AssistantWindow() {
       const account = typeof scope?.account === "string" ? scope.account : guest && scope ? guestRows[0]?.account_label : "";
       const forecast = typeof payload?.forecast === "string" && /^\d{4}-\d{2}$/.test(payload.forecast) ? payload.forecast : undefined;
       const evidence = payload?.evidence;
-      const source = forecast ? "/" : evidence && Array.isArray(evidence.ids) ? saveAssistantEvidence(user.id, evidence) : null;
+      const categoryIds = Array.isArray(scope?.categoryIds)
+        ? scope.categoryIds.filter((id: unknown): id is string => typeof id === "string")
+        : [];
+      const source = forecast ? "/" : evidence && Array.isArray(evidence.ids)
+        ? saveAssistantEvidence(user.id, evidence, { from, to, categoryIds })
+        : null;
       const context = [payload?.estimate === true ? t("assistantEstimate") : "", period, account].filter(Boolean).join(" · ");
       setTurns((current) => [...current, {
         role: "assistant", content: reply, chart: readChart(payload?.chart), source, context, forecast, accountId: selectedId ?? "",

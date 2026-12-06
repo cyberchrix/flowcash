@@ -382,7 +382,7 @@ export function TransactionsView() {
     setPeriodTo("");
   }, [queryParam]);
 
-  const filterKey = `${monthParam}|${fromParam}|${toParam}|${categoryParam}|${categoriesParam}`;
+  const filterKey = `${monthParam}|${fromParam}|${toParam}|${categoryParam}|${categoriesParam}|${evidenceKey}`;
   const appliedFilter = useRef(filterKey);
   useEffect(() => {
     if (queryParam || appliedFilter.current === filterKey) return;
@@ -391,8 +391,8 @@ export function TransactionsView() {
     setPeriodFrom(fromParam || monthParam);
     setPeriodTo(toParam || monthParam);
     const ids = [...new Set([...(categoryParam ? [categoryParam] : []), ...categoriesParam.split(",").filter(Boolean)])];
-    if (ids.length > 0) setCategoryIds(ids);
-  }, [categoriesParam, categoryParam, filterKey, fromParam, monthParam, queryParam, toParam]);
+    if (ids.length > 0 || evidenceKey) setCategoryIds(ids);
+  }, [categoriesParam, categoryParam, evidenceKey, filterKey, fromParam, monthParam, queryParam, toParam]);
   const ledgerTab = !evidenceKey && searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
   const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
   const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(transactions.map((transaction) => ({
@@ -405,12 +405,13 @@ export function TransactionsView() {
     if (!evidenceKey) ensureChoice(accounts);
   }, [accounts, ensureChoice, evidenceKey]);
   const visibleTransactions = useMemo(() => {
-    if (evidenceKey) return transactions.filter((transaction) => evidenceIds.has(transaction.id));
     const scoped = accounts.length > 1 && settled.selectedId
       ? transactions.filter((transaction) => accountKey(transaction.account_number, transaction.account_label) === settled.selectedId)
       : transactions;
     const selectedCategories = new Set(synthesisScope ? categoryIds : categories.filter((category) => categoryIds.includes(category.id) || (category.parentId != null && categoryIds.includes(category.parentId))).map((category) => category.id));
-    const grouped = categoryIds.length === 0 ? scoped : scoped.filter((transaction) => {
+    const grouped = evidenceKey
+      ? transactions.filter((transaction) => evidenceIds.has(transaction.id))
+      : categoryIds.length === 0 ? scoped : scoped.filter((transaction) => {
       if (synthesisScope && (transaction.kind !== "expense" || (transaction.currency || "EUR") !== "EUR")) return false;
       if (!transaction.category_id) return categoryIds.includes(UNCATEGORIZED);
       return selectedCategories.has(transaction.category_id);
@@ -671,12 +672,32 @@ export function TransactionsView() {
     if (!category) return "";
     return locale === "fr" ? category.name : categoryDisplayName(category);
   };
+  const updateFilters = (from: string, to: string, ids: string[]) => {
+    const changed = from !== periodFrom || to !== periodTo || ids.join(",") !== categoryIds.join(",");
+    if (!changed) return;
+    setPeriodFrom(from);
+    setPeriodTo(to);
+    setCategoryIds(ids);
+    if (!evidenceKey) return;
+
+    // Editing an assistant filter starts a regular search from the selected criteria.
+    const params = new URLSearchParams(searchParams.toString());
+    for (const key of ["assistant", "month", "from", "to", "category", "categories"]) params.delete(key);
+    if (from && from === to) params.set("month", from);
+    else {
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+    }
+    if (ids.length === 1) params.set("category", ids[0]);
+    else if (ids.length > 1) params.set("categories", ids.join(","));
+    router.replace(`/transactions${params.size ? `?${params}` : ""}`, { scroll: false });
+  };
   const activeFilters = (periodActive ? 1 : 0) + categoryIds.length;
   const appliedFilters = [
-    periodActive ? { key: "period", label: periodText, clear: () => { setPeriodFrom(""); setPeriodTo(""); } } : null,
+    periodActive ? { key: "period", label: periodText, clear: () => updateFilters("", "", categoryIds) } : null,
     ...categoryIds.map((id) => {
       const label = categoryLabel(id);
-      return label ? { key: id, label, clear: () => setCategoryIds((current) => current.filter((item) => item !== id)) } : null;
+      return label ? { key: id, label, clear: () => updateFilters(periodFrom, periodTo, categoryIds.filter((item) => item !== id)) } : null;
     }),
   ].flatMap((filter) => filter ? [filter] : []);
   const now = new Date();
@@ -690,7 +711,8 @@ export function TransactionsView() {
     : [];
   const showUncategorized = Boolean(categoryNeedle) && fold(t("uncategorized")).includes(categoryNeedle);
   const toggleCategory = (id: string) => {
-    setCategoryIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    const ids = categoryIds.includes(id) ? categoryIds.filter((item) => item !== id) : [...categoryIds, id];
+    updateFilters(periodFrom, periodTo, ids);
   };
 
   return (
@@ -799,8 +821,13 @@ export function TransactionsView() {
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
           {evidenceKey ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <p className="font-semibold text-gray-900 dark:text-white">{t(evidence ? "assistantOperations" : "assistantSourceUnavailable")}</p>
-              <Link href="/transactions" className="font-medium text-[#A2185C] dark:text-[#FF74B1]">{t("assistantAllOperations")}</Link>
+              <p className="font-semibold text-gray-900 dark:text-white">{evidence ? (periodActive ? periodText : t("assistantOperations")) : t("assistantSourceUnavailable")}</p>
+              <Link href="/transactions" onClick={() => {
+                setPeriodFrom("");
+                setPeriodTo("");
+                setCategoryIds([]);
+                setQuery("");
+              }} className="font-medium text-[#A2185C] dark:text-[#FF74B1]">{t("assistantAllOperations")}</Link>
             </div>
           ) : <p className="text-sm font-semibold text-gray-900 dark:text-white">{periodText}</p>}
           <p className="mt-3 text-sm text-gray-500">{t("netFlow")}</p>
@@ -1129,10 +1156,7 @@ export function TransactionsView() {
                       key={preset.label}
                       type="button"
                       aria-pressed={preset.active}
-                      onClick={() => {
-                        setPeriodFrom(preset.from);
-                        setPeriodTo(preset.to);
-                      }}
+                      onClick={() => updateFilters(preset.from, preset.to, categoryIds)}
                       className={`rounded-full px-3 py-1.5 text-sm ${preset.active ? "bg-flow-primary text-white" : "bg-[#F5F7FA] text-gray-700 dark:bg-white/10 dark:text-gray-200"}`}
                     >
                       {preset.label}
@@ -1167,8 +1191,7 @@ export function TransactionsView() {
                           type="button"
                           aria-pressed={selected}
                           onClick={() => {
-                            if (openBound === "from") setPeriodFrom(month);
-                            else setPeriodTo(month);
+                            updateFilters(openBound === "from" ? month : periodFrom, openBound === "to" ? month : periodTo, categoryIds);
                             setOpenBound(null);
                           }}
                           className={`block w-full px-3 py-2.5 text-left text-sm ${selected ? "bg-flow-primary/15 font-semibold text-flow-primary" : "text-gray-900 dark:text-white"}`}
@@ -1231,9 +1254,7 @@ export function TransactionsView() {
               <button
                 type="button"
                 onClick={() => {
-                  setPeriodFrom("");
-                  setPeriodTo("");
-                  setCategoryIds([]);
+                  updateFilters("", "", []);
                   setCategoryQuery("");
                   setOpenBound(null);
                 }}

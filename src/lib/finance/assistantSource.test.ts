@@ -14,6 +14,12 @@ describe("assistant history link", () => {
     );
   });
 
+  it("keeps the displayed filters alongside the exact operation reference", () => {
+    expect(historyHref({ from: "2026-12-01", to: "2026-12-06", categoryIds: ["restaurants"] }, "ref")).toBe(
+      "/transactions?month=2026-12&category=restaurants&assistant=ref",
+    );
+  });
+
   it("stays empty when the answer has no period and no category", () => {
     expect(historyHref({ from: null, to: null, categoryIds: [] })).toBeNull();
     expect(historyHref(null)).toBeNull();

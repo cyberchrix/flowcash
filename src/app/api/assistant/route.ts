@@ -3,6 +3,7 @@ import { createCookieClient } from "@/lib/supabase/server";
 import { accountKey, openingApplies } from "@/lib/finance/accounts";
 import { assistantChart, collectChartSource, type ChartSources } from "@/lib/finance/assistantChart";
 import { formatAssistantReply } from "@/lib/finance/assistantReply";
+import { assistantMonthArguments, resolveAssistantMonth } from "@/lib/finance/assistantPeriod";
 import { type HistorySource, type AssistantEvidence } from "@/lib/finance/assistantSource";
 import { chargesFromExpenses, variableCategoryIds, type OutlookExpense } from "@/lib/finance/periodOutlook";
 import { AgentKind, AgentOperation, buildLedger, categoryCatalog, incomeCatalog, operationsFromBank, OutlookContext, runAgentTool } from "@/lib/finance/spendingAgent";
@@ -301,6 +302,8 @@ export async function POST(request: Request) {
   if ("error" in loaded) return NextResponse.json({ error: "load" }, { status: 500 });
 
   const today = new Date().toISOString().slice(0, 10);
+  const previousQuestion = prior.findLast((message) => message.role === "user")?.content ?? "";
+  const requestedMonth = resolveAssistantMonth(question, previousQuestion, today);
   const ledger = buildLedger(loaded.operations, monthStart, today);
   if (loaded.outlook) {
     ledger.outlook = {
@@ -324,18 +327,21 @@ export async function POST(request: Request) {
     "You answer questions about one household's spending in Availo.",
     `Reply in ${locale === "fr" ? "French" : "English"} only.`,
     "Call a tool before stating any figure. Copy euros values exactly, with a € sign and two decimals. Do not invent an amount, an income, a budget, or a forecast.",
-    "For the balance, the forecast, money left, upcoming charges, or variable spending still expected, call period_outlook and quote its euros fields.",
+    "Distinguish posted spending, money received, the available balance now, and the projected balance at the end of the period. For a balance, upcoming charges, or expected spending, call period_outlook. Use currentEuros for money available now, forecastEuros for the expected closing balance, and the relevant charge field for spending still to come.",
     "For a category or merchant across several months, call spending_total and quote its euros field. Never add the sample operations yourself.",
     "You choose spending_total basis. Use income when the question is about money received. The default basis is spending.",
     `Income category names: ${incomeCatalog(ledger).join(", ")}.`,
     "For income, pass one of those names as query. The result lists matchedCategories and, for income, categories with their own averageEuros. Quote the category the question means. If the match is a different category, call the tool again with the right name. Quote averageEuros only when it covers the category you mean.",
-    "A follow-up such as 'since June' keeps the subject of the previous question.",
+    "Use the latest user message first. A follow-up changes only what the user specifies. For example, 'and in November?' keeps the previous category and measure, while 'and for groceries?' keeps the previous period and measure. A new standalone question starts a new subject. Honor explicit corrections from the user over any earlier answer.",
     `Category names: ${categoryCatalog(ledger).join(", ")}.`,
-    "The user may use everyday words that are not in that list. Pass query as the category name they mean. If a tool returns no matching category, call it again with one name from the list it returns. Do not answer that nothing was spent until a category name matches.",
+    "Everyday words can refer to a category or a merchant. Use the user's words or a clear synonym. If a tool finds no match, retry with a known category only when it clearly means the same thing. A failed match does not establish a zero total.",
+    "If the conversation leaves two materially different interpretations of the measure, period, merchant, or category, ask one short question with the relevant choices. Do not call tools or report an amount until the user clarifies. For example, for 'est-ce que ça a augmenté ?' with no antecedent, ask which amount or category they want to compare.",
     "A period key is the salary month when the account uses salary periods. current is the period that contains today.",
     `Today is ${ledger.today}. The current period is ${ledger.current}.`,
+    "For an unqualified month, use its most recent occurrence relative to today, except when the user explicitly established a year for this follow-up. Never infer the year from an earlier assistant answer. If the user is comparing several explicit years and a follow-up leaves the year unclear, ask which year.",
+    requestedMonth ? `The latest user question explicitly narrows the request to month ${requestedMonth}. Preserve its subject from the conversation. Use exactly this month and year for the tool and the answer.` : "",
     "Start with a short, standalone direct answer on the first line. Put any explanation or markdown list on later lines. Wrap key amounts in **bold**.",
-    "After the tools, reply with JSON only: {\"reply\":\"the markdown answer\",\"chart\":\"histogram\"|\"bars\"|\"none\"}. Use histogram to compare months or periods, bars to compare categories or merchants, and none for a single amount. Do not invent chart values. Also include source, the sourceRef from the tool result that supports the headline, or null if several incompatible scopes are needed. Set estimate to true when the headline reports a forecast or expected spending, and false for posted amounts and the current balance.",
+    "Reply with JSON only, with keys reply, chart, source, and estimate. Use histogram to compare months or periods, bars to compare categories or merchants, and none for a single amount. Do not invent chart values. Set source to the sourceRef from the tool result that supports the headline, or null if several incompatible scopes are needed. Set estimate to true for a forecast or expected spending, and false for posted amounts and the current balance. For a clarification, put only the question in reply and use chart none, source null, and estimate false.",
     discreet ? "Discreet mode is on. Do not include any digit, amount, percentage, or currency sign." : "",
   ].filter(Boolean).join(" ");
 
@@ -380,7 +386,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         reply: discreet && replyHasDigit(reply) ? hidden : reply,
         chart: discreet ? null : assistantChart(answer.chart, chartSource),
-        context: source ? { from: source.period.from, to: source.period.to, account: loaded.accountLabel } : null,
+        context: source ? { ...source.period, account: loaded.accountLabel } : null,
         evidence: source?.evidence ?? null,
         estimate,
         forecast: estimate ? source?.forecast ?? null : null,
@@ -395,10 +401,11 @@ export async function POST(request: Request) {
         args = {};
       }
       const name = call.function?.name ?? "";
+      args = assistantMonthArguments(name, args, requestedMonth);
       const result = runAgentTool(ledger, name, args);
       const { evidence, ...toolResult } = result as typeof result & { evidence?: AssistantEvidence | null };
       const period = readSource(toolResult);
-      if (period && "from" in toolResult && "to" in toolResult) {
+      if (period && "from" in toolResult && "to" in toolResult && typeof args.period !== "string") {
         period.from = typeof toolResult.from === "string" ? toolResult.from : period.from;
         period.to = typeof toolResult.to === "string" ? toolResult.to : period.to;
       }

@@ -139,7 +139,7 @@ function historySource(rows: Prepared[], from: string | null, to: string | null)
   return {
     from: (from ? from.slice(0, 7) : periods[0]) ?? null,
     to: (to ? to.slice(0, 7) : periods[periods.length - 1]) ?? null,
-    categoryIds: [...new Set(rows.map((row) => row.categoryId).filter((id): id is string => Boolean(id)))],
+    categoryIds: [...new Set(rows.map((row) => row.categoryId || "uncategorized"))],
   };
 }
 
@@ -272,6 +272,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
       current.count += 1;
       byCategory.set(row.category, current);
     }
+    const counted = income ? received : matches.filter((row) => row.kind === "expense" && includedPeriods.has(row.period));
     const total = {
       query,
       basis: income ? "income" : "spending",
@@ -287,8 +288,8 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
           .map(([name, value]) => ({ name, euros: euros(value.cents), count: value.count, averageEuros: euros(Math.round(value.cents / value.count)) })),
       } : {}),
       months: months.map((month) => ({ period: month.period, euros: euros(month.cents) })),
-      source: historySource(income ? received : matches, from, to),
-      evidence: evidenceFor(income ? received : matches.filter((row) => row.kind === "expense" && includedPeriods.has(row.period))),
+      source: historySource(counted, period ?? from, period ?? to),
+      evidence: evidenceFor(counted),
     };
     if (name === "spending_total") return total;
     return {
