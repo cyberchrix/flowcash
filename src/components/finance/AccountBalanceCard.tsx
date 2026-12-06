@@ -133,7 +133,9 @@ export function AccountBalanceCard({
     <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${collapsed ? "balance-collapsing !px-4 !py-3" : ""} ${returnedShine ? "balance-shining" : ""}`}>
       <div className={collapsed ? "flex items-center gap-2" : undefined}>
         <div className={collapsed ? "contents" : "flex items-center gap-2"}>
-          <motion.p layout="position" transition={glide} className={muted}>{title}</motion.p>
+          <motion.p layout="position" transition={glide} className={muted}>
+            {pinned && !collapsed && periodKind === "current" ? t("availableToday") : title}
+          </motion.p>
           <button
             type="button"
             onClick={toggleDiscreet}
@@ -179,13 +181,19 @@ export function AccountBalanceCard({
         <>
           <div className={`mt-3 border-t ${line}`} />
           {trough ? (
-            <button type="button" onClick={() => setChartOpen(true)} className="mt-3 block w-full text-left" aria-haspopup="dialog">
-              <span className={`block ${muted}`}>{forecastLabel}</span>
-              <span className="mt-2 flex items-center gap-1.5">
-                <span className={`text-[32px] font-bold leading-none tracking-tight ${tone(balance.forecastCents)}`}>
+            <button
+              type="button"
+              onClick={() => setChartOpen(true)}
+              className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-left"
+              aria-haspopup="dialog"
+              tabIndex={collapsed ? -1 : undefined}
+            >
+              <span className="text-sm text-[#6B7280] dark:text-[#A6ADBE]">{forecastLabel}</span>
+              <span className="ml-auto flex items-center gap-1.5">
+                <span className={`whitespace-nowrap text-[17px] font-semibold leading-none tracking-tight ${tone(balance.forecastCents)}`}>
                   <Odometer value={money(balance.forecastCents)} />
                 </span>
-                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/70 text-[#FF2D8A] dark:bg-[#2A2438] dark:text-[#A78BFA]">
+                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[#A2185C] dark:text-[#A78BFA]">
                   <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5">
                     <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>

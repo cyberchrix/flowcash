@@ -621,6 +621,19 @@ export default function AnalyticsPage() {
       <Header
         month={onCharts ? undefined : `${formatMonthName(monthKey, locale)} ${monthKey.slice(0, 4)}`}
         isCurrentMonth={periodKind === "current"}
+        onCurrentMonth={async () => {
+          let currentMonth = monthOf(today);
+          if (monthStart === "salary" && fetchEnd < today) {
+            try {
+              const rows = await getTransactions(user.id, { start: today.slice(0, 7) + "-01", end: today });
+              const currentRows = rows.map(toHistoryRow).filter((row) => !settled.selectedId || row.accountId === settled.selectedId);
+              currentMonth = transactionMonth(today, paydayByFundedMonth(currentRows, salaryCategoryIds), monthStart);
+            } catch {
+              // The loaded history still provides a navigation target if the read fails.
+            }
+          }
+          setAnchor((current) => current === anchor ? `${currentMonth}-01` : current);
+        }}
       />
       <main
         ref={mainRef}

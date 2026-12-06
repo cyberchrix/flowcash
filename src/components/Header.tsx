@@ -25,12 +25,13 @@ const PAGE_TITLE: Record<string, MessageKey> = {
   "/add-expense": "addExpense",
 };
 
-export function Header({ title, center, trailing, month, isCurrentMonth }: {
+export function Header({ title, center, trailing, month, isCurrentMonth, onCurrentMonth }: {
   title?: string;
   center?: React.ReactNode;
   trailing?: React.ReactNode;
   month?: string;
   isCurrentMonth?: boolean;
+  onCurrentMonth?: () => void;
 }) {
   const { user } = useAuth();
   const { locale, t } = useLocale();
@@ -253,13 +254,24 @@ export function Header({ title, center, trailing, month, isCurrentMonth }: {
         {home && (month || syncLabel) && (
           <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1 px-14">
             {month && (
-              <p
-                key={month}
-                aria-current={isCurrentMonth ? "date" : undefined}
-                className={`synthesis-month max-w-full truncate leading-4 ${isCurrentMonth ? "text-sm font-semibold tracking-tight text-gray-900 dark:text-white" : "text-xs font-medium tracking-wide text-gray-500 dark:text-[#9299AC]"}`}
-              >
-                {month}
-              </p>
+              <div className="flex max-w-full items-center justify-center gap-2">
+                <p
+                  key={month}
+                  aria-current={isCurrentMonth ? "date" : undefined}
+                  className={`synthesis-month max-w-full truncate leading-4 ${isCurrentMonth ? "text-sm font-semibold tracking-tight text-gray-900 dark:text-white" : "text-xs font-medium tracking-wide text-gray-500 dark:text-[#9299AC]"}`}
+                >
+                  {month}
+                </p>
+                {!isCurrentMonth && onCurrentMonth && (
+                  <button
+                    type="button"
+                    onClick={onCurrentMonth}
+                    className="pointer-events-auto relative shrink-0 rounded-sm text-xs font-semibold text-[#A2185C] before:absolute before:inset-x-0 before:-inset-y-3 hover:underline dark:text-[#FF74B1]"
+                  >
+                    {t("currentMonth")}
+                  </button>
+                )}
+              </div>
             )}
             {syncLabel && <SyncPill label={syncLabel} shown={syncShown} onClick={() => importInput.current?.click()} />}
             <input
