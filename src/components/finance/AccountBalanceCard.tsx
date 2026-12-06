@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { motion } from "framer-motion";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Odometer } from "@/components/finance/Odometer";
 import { useDiscreet } from "@/hooks/useDiscreet";
+import { AccountSelect } from "@/components/finance/AccountSelect";
 import { AccountBalance, expectedChangeCents } from "@/lib/finance/accountBalance";
 
 const shell = "rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-3 dark:border-[#30323B] dark:bg-[#12141A]";
@@ -27,6 +28,7 @@ export function AccountBalanceCard({
   collapsed = false,
   pinned = false,
   barRef,
+  accounts,
   t,
 }: {
   balance: AccountBalance;
@@ -38,9 +40,29 @@ export function AccountBalanceCard({
   collapsed?: boolean;
   pinned?: boolean;
   barRef?: Ref<HTMLDivElement>;
-  t: (key: "currentBalance" | "closingBalance" | "futureForecast" | "showCalculation" | "hideCalculation" | "openingBalance" | "incomeReceived" | "postedSpending" | "upcomingRemaining" | "forecastBalance" | "editBalance" | "variableExpected" | "expectedChange" | "variableRemainingNote" | "showAmounts" | "hideAmounts", values?: Record<string, string | number>) => string;
+  accounts?: {
+    items: { id: string; name: string }[];
+    selectedId: string;
+    defaultId: string;
+    onSelect: (id: string) => void;
+  } | null;
+  t: (key: "currentBalance" | "closingBalance" | "futureForecast" | "showCalculation" | "hideCalculation" | "openingBalance" | "incomeReceived" | "postedSpending" | "upcomingRemaining" | "forecastBalance" | "editBalance" | "variableExpected" | "expectedChange" | "variableRemainingNote" | "showAmounts" | "hideAmounts" | "selectAccount" | "defaultAccount" | "accountName", values?: Record<string, string | number>) => string;
 }) {
   const [open, setOpen] = useState(false);
+  const [returnedShine, setReturnedShine] = useState(false);
+  const wasCollapsed = useRef(collapsed);
+  useEffect(() => {
+    const was = wasCollapsed.current;
+    wasCollapsed.current = collapsed;
+    if (!was || collapsed) return;
+    setReturnedShine(false);
+    const start = window.requestAnimationFrame(() => setReturnedShine(true));
+    const timer = window.setTimeout(() => setReturnedShine(false), 1000);
+    return () => {
+      window.cancelAnimationFrame(start);
+      window.clearTimeout(timer);
+    };
+  }, [collapsed]);
   const { discreet, toggleDiscreet } = useDiscreet();
   const title = periodKind === "past" ? t("closingBalance") : periodKind === "future" ? t("futureForecast") : t("currentBalance");
   const change = expectedChangeCents(balance.currentCents, balance.forecastCents);
@@ -70,7 +92,7 @@ export function AccountBalanceCard({
   return (
     <>
     <div ref={barRef} className={pinned ? `sticky top-0 z-20 lg:col-span-2 ${collapsed ? "bg-[#F5F7FA] py-4 -mb-4 dark:bg-[#0B0C10]" : "pt-4"}` : "pt-4"} style={pinned ? { order: -1 } : undefined}>
-    <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${collapsed ? "balance-collapsing !px-4 !py-3" : ""}`}>
+    <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${collapsed ? "balance-collapsing !px-4 !py-3" : ""} ${returnedShine ? "balance-shining" : ""}`}>
       <div className={collapsed ? "flex items-center gap-2" : undefined}>
         <div className={collapsed ? "contents" : "flex items-center gap-2"}>
           <motion.p layout="position" transition={glide} className={muted}>{title}</motion.p>
@@ -99,6 +121,19 @@ export function AccountBalanceCard({
       </div>
       <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
       <div className="min-h-0 overflow-hidden">
+      {accounts && (
+        <div className="mb-3">
+          <AccountSelect
+            accounts={accounts.items}
+            selectedId={accounts.selectedId}
+            defaultId={accounts.defaultId}
+            onSelect={accounts.onSelect}
+            chooseLabel={t("selectAccount")}
+            defaultLabel={t("defaultAccount")}
+            fallbackName={t("accountName")}
+          />
+        </div>
+      )}
       {showForecast && (
         <>
           <div className={`mt-3 border-t ${line}`} />
@@ -134,7 +169,7 @@ export function AccountBalanceCard({
                 <span className={`shrink-0 text-right tabular-nums ${row.cents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>{money(row.cents)}</span>
               </>
             );
-            return row.label === t("openingBalance") ? (
+            return row.label === t("openingBalance") && accounts?.selectedId === accounts?.defaultId ? (
               <button key={row.label} type="button" onClick={onEditOpening} aria-label={t("editBalance")} className="flex min-h-11 w-full items-center justify-between gap-3 text-left">
                 {content}
               </button>

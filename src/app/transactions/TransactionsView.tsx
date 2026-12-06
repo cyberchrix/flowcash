@@ -8,12 +8,15 @@ import { BottomNav } from "@/components/BottomNav";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
+import { AccountSelect } from "@/components/finance/AccountSelect";
 import { useLocale } from "@/contexts/LocaleContext";
 import { formatMoney, formatMonthLabel, formatTransactionDate, Locale } from "@/lib/i18n/messages";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 import { useDiscreet } from "@/hooks/useDiscreet";
+import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
+import { accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
 import { useToast } from "@/contexts/ToastContext";
 import { getCategories } from "@/lib/supabase/categories";
 import {
@@ -335,8 +338,21 @@ export function TransactionsView() {
 
   const categoryGroup = (searchParams.get("categories") ?? "").split(",").filter(Boolean);
   const ledgerTab = searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
+  const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
+  const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(transactions.map((transaction) => ({
+    accountId: accountKey(transaction.account_number, transaction.account_label),
+    accountName: accountName(transaction.account_number, transaction.account_label),
+    date: transaction.transaction_date,
+  })))), [transactions, user?.id]);
+  const settled = useMemo(() => settleAccounts(accounts, selectedId, defaultId), [accounts, selectedId, defaultId]);
+  useEffect(() => {
+    ensureChoice(accounts);
+  }, [accounts, ensureChoice]);
   const visibleTransactions = useMemo(() => {
-    const grouped = categoryGroup.length === 0 ? transactions : transactions.filter((transaction) => {
+    const scoped = accounts.length > 1 && settled.selectedId
+      ? transactions.filter((transaction) => accountKey(transaction.account_number, transaction.account_label) === settled.selectedId)
+      : transactions;
+    const grouped = categoryGroup.length === 0 ? scoped : scoped.filter((transaction) => {
       const id = transaction.category_id ?? "none";
       return categoryGroup.includes(id) || (categoryGroup.includes("uncategorized") && !transaction.category_id);
     });
@@ -355,7 +371,7 @@ export function TransactionsView() {
       ].join(" "));
       return haystack.includes(needle);
     });
-  }, [query, transactions, categoryGroup]);
+  }, [accounts.length, categoryGroup, query, settled.selectedId, transactions]);
 
   const displayedTotals = useMemo(() => {
     let incoming = 0;
@@ -686,6 +702,17 @@ export function TransactionsView() {
         }
       />
       <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4 ${importHint ? "pt-[calc(var(--availo-header)+4rem)]" : "pt-[var(--availo-header)]"}`}>
+        {accounts.length > 1 && (
+          <AccountSelect
+            accounts={accounts}
+            selectedId={settled.selectedId}
+            defaultId={settled.defaultId}
+            onSelect={selectAccount}
+            chooseLabel={t("selectAccount")}
+            defaultLabel={t("defaultAccount")}
+            fallbackName={t("accountName")}
+          />
+        )}
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
           <p className="text-sm font-semibold text-gray-900 dark:text-white">{month ? formatMonthLabel(month, locale) : t("allDates")}</p>
           <p className="mt-3 text-sm text-gray-500">{t("netFlow")}</p>

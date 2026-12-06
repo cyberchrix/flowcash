@@ -9,6 +9,8 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
+import { accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
+import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { PeriodAlertCard } from "@/components/finance/PeriodAlertCard";
 import { CategoryDonutCard } from "@/components/finance/CategoryDonutCard";
 import { OperationsCard } from "@/components/finance/OperationsCard";
@@ -51,7 +53,22 @@ import { formatDayMonth, formatLongDayMonth, formatMoney, formatMonthLabel, form
 export const dynamic = "force-dynamic";
 
 type CategoryRow = { id: string; name: string; nameEn: string | null; color: string; parentId: string | null };
-type HistoryRow = SpendingTransaction & { name: string };
+type HistoryRow = SpendingTransaction & { name: string; accountId: string; accountName: string };
+
+function toHistoryRow(row: { id: string; transaction_date: string; amount_cents: number | string; kind: HistoryRow["kind"]; category_id: string | null; normalized_merchant: string; full_label: string; currency?: string | null; account_number: string | null; account_label: string | null }): HistoryRow {
+  return {
+    id: row.id,
+    date: row.transaction_date,
+    amountCents: Number(row.amount_cents),
+    kind: row.kind,
+    categoryId: row.category_id,
+    merchant: row.normalized_merchant,
+    name: displayMerchant(row.full_label || row.normalized_merchant),
+    currency: row.currency || "EUR",
+    accountId: accountKey(row.account_number, row.account_label),
+    accountName: accountName(row.account_number, row.account_label),
+  };
+}
 
 function isVariableSpendCategory(category: { name: string; nameEn?: string | null; name_en?: string | null }) {
   const name = categoryDisplayName(category);
@@ -172,16 +189,7 @@ export default function AnalyticsPage() {
           matchPattern: expense.match_pattern ?? null,
         })));
       setOpenings(Object.fromEntries(openingRows.map((row) => [row.month, row.amountCents])));
-      const mapped = rows.map((row) => ({
-        id: row.id,
-        date: row.transaction_date,
-        amountCents: Number(row.amount_cents),
-        kind: row.kind,
-        categoryId: row.category_id,
-        merchant: row.normalized_merchant,
-        name: displayMerchant(row.full_label || row.normalized_merchant),
-        currency: row.currency || "EUR",
-      }));
+      const mapped = rows.map(toHistoryRow);
       setHistory(mapped);
       setLoading(false);
       const [model, synced] = await Promise.all([
@@ -190,38 +198,39 @@ export default function AnalyticsPage() {
       ]);
       if (model.updated + synced > 0) {
         const fresh = await getTransactions(user.id, { start: historyStart, end: fetchEnd });
-        setHistory(fresh.map((row) => ({
-          id: row.id,
-          date: row.transaction_date,
-          amountCents: Number(row.amount_cents),
-          kind: row.kind,
-          categoryId: row.category_id,
-          merchant: row.normalized_merchant,
-          name: displayMerchant(row.full_label || row.normalized_merchant),
-          currency: row.currency || "EUR",
-        })));
+        setHistory(fresh.map(toHistoryRow));
       }
     };
     load();
   }, [user, onCharts, range.start, fetchEnd, previousRange.start, previousRange.end]);
 
+  const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
+  const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(history)), [history, user?.id]);
+  const settled = useMemo(() => settleAccounts(accounts, selectedId, defaultId), [accounts, selectedId, defaultId]);
+  useEffect(() => {
+    ensureChoice(accounts);
+  }, [accounts, ensureChoice]);
+  const accountHistory = useMemo(
+    () => settled.selectedId ? history.filter((row) => row.accountId === settled.selectedId) : history,
+    [history, settled.selectedId],
+  );
   const salaryCategoryIds = useMemo(
     () => incomeCategoryIds(categories),
     [categories]
   );
   const paydays = useMemo(
-    () => paydayByFundedMonth(history, salaryCategoryIds),
-    [history, salaryCategoryIds],
+    () => paydayByFundedMonth(accountHistory, salaryCategoryIds),
+    [accountHistory, salaryCategoryIds],
   );
   const monthKey = range.start.slice(0, 7);
   const previousMonthKey = previousRange.start.slice(0, 7);
-  const transactions = history.filter((row) => transactionMonth(row.date, paydays, monthStart) === monthKey);
-  const previous = history.filter((row) => transactionMonth(row.date, paydays, monthStart) === previousMonthKey);
+  const transactions = accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart) === monthKey);
+  const previous = accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart) === previousMonthKey);
   const totals = totalsFor(transactions, currency);
   const previousTotals = totalsFor(previous, currency);
   const flows = useMemo(
-    () => monthFlowsFromTransactions(history, salaryCategoryIds, currency, monthStart),
-    [history, salaryCategoryIds, monthStart],
+    () => monthFlowsFromTransactions(accountHistory, salaryCategoryIds, currency, monthStart),
+    [accountHistory, salaryCategoryIds, monthStart],
   );
   const budgetParents = useMemo(
     () => bankParentIds(categories, transactions.map((transaction) => transaction.categoryId).filter((id): id is string => Boolean(id))),
@@ -252,7 +261,10 @@ export default function AnalyticsPage() {
     }
     return amounts;
   }, [charges]);
-  const openingMap = useMemo(() => new Map(Object.entries(openings)), [openings]);
+  const openingMap = useMemo(
+    () => new Map(Object.entries(accounts.length > 1 && settled.selectedId !== settled.defaultId ? {} : openings)),
+    [accounts.length, openings, settled.defaultId, settled.selectedId],
+  );
   const beforePayday = openingBalanceCents(monthKey, flows, openingMap);
   const today = formatISODate(new Date());
   const upcoming = upcomingFixedCharges(
@@ -284,8 +296,8 @@ export default function AnalyticsPage() {
   const byCategory = spendByCategory(transactions, currency);
   const monthOf = useMemo(() => (date: string) => transactionMonth(date, paydays, monthStart), [paydays, monthStart]);
   const averageBreakdown = useMemo(
-    () => averageCategoryId ? categoryAverageMonths(history, currency, monthKey, averageCategoryId, monthOf) : null,
-    [averageCategoryId, history, monthKey, monthOf],
+    () => averageCategoryId ? categoryAverageMonths(accountHistory, currency, monthKey, averageCategoryId, monthOf) : null,
+    [averageCategoryId, accountHistory, monthKey, monthOf],
   );
   const categoryCounts = operationCountByCategory(transactions, currency);
   const slices = [...byCategory.entries()]
@@ -322,7 +334,7 @@ export default function AnalyticsPage() {
       if (charge.active && charge.type === "variable" && charge.categoryId) ids.add(charge.categoryId);
     }
     const spentByPeriod = new Map<string, Record<string, number>>();
-    for (const row of history) {
+    for (const row of accountHistory) {
       if (row.currency !== currency || row.kind !== "expense" || row.amountCents >= 0 || !row.categoryId || !ids.has(row.categoryId)) continue;
       const key = monthOf(row.date);
       const bucket = spentByPeriod.get(key) ?? {};
@@ -334,7 +346,7 @@ export default function AnalyticsPage() {
       currentKey: monthKey,
       categoryIds: [...ids],
     });
-  }, [categories, charges, history, currency, monthOf, monthKey]);
+  }, [categories, charges, accountHistory, currency, monthOf, monthKey]);
   const forecastBalance = {
     ...balance,
     forecastCents: balance.forecastCents - (periodKind === "current" ? variableProjection.remainingCents : 0),
@@ -380,12 +392,12 @@ export default function AnalyticsPage() {
 
   const money = (cents: number) => formatMoney(cents, locale);
   const ledgerMonthKeys = Array.from({ length: 7 }, (_, index) => shiftAnchor("month", anchor, index - 6, 1).slice(0, 7));
-  const ledger = monthLedger({ months: ledgerMonthKeys, transactions: history, currency, monthOf });
+  const ledger = monthLedger({ months: ledgerMonthKeys, transactions: accountHistory, currency, monthOf });
   const monthName = (key: string) => formatShortMonth(key, locale).replace(/\.$/, "");
-  const chartMax = Math.max(...months.map((item) => totalsFor(history.filter((row) => transactionMonth(row.date, paydays, monthStart) === item.slice(0, 7)), currency).netSpend), 1);
+  const chartMax = Math.max(...months.map((item) => totalsFor(accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart) === item.slice(0, 7)), currency).netSpend), 1);
   const unfinished = today >= periodStart && today < periodEnd;
   const savingsMonthKeys = Array.from({ length: 7 }, (_, index) => shiftAnchor("month", anchor, index - 6, 1).slice(0, 7));
-  const savings = savingsByMonth(history, currency, savingsMonthKeys, (date) => transactionMonth(date, paydays, monthStart), unfinished ? monthKey : null);
+  const savings = savingsByMonth(accountHistory, currency, savingsMonthKeys, (date) => transactionMonth(date, paydays, monthStart), unfinished ? monthKey : null);
   const openBalance = (key = monthKey, cents = beforePayday) => {
     const decimal = locale === "fr" ? "," : ".";
     setBalanceMonth(key);
@@ -411,13 +423,13 @@ export default function AnalyticsPage() {
     const first = keys[0];
     const last = keys[keys.length - 1];
     const window = { start: periodBounds(first).start, end: periodBounds(last).end };
-    const periodTransactions = history.filter((row) => keys.includes(monthOf(row.date)));
+    const periodTransactions = accountHistory.filter((row) => keys.includes(monthOf(row.date)));
     const periodTotals = totalsFor(periodTransactions, currency);
     const previousKeys = monthKeysBetween(
       shiftAnchor("month", `${first}-01`, -(keys.length), 1).slice(0, 7),
       shiftAnchor("month", `${first}-01`, -1, 1).slice(0, 7),
     );
-    const periodPreviousTotals = totalsFor(history.filter((row) => previousKeys.includes(monthOf(row.date))), currency);
+    const periodPreviousTotals = totalsFor(accountHistory.filter((row) => previousKeys.includes(monthOf(row.date))), currency);
     const kind = today < window.start ? "future" as const : today > window.end ? "past" as const : "current" as const;
     const periodCounts = operationCountByCategory(periodTransactions, currency);
     const periodSlices = [...spendByCategory(periodTransactions, currency).entries()]
@@ -466,7 +478,7 @@ export default function AnalyticsPage() {
       if (charge.active && charge.type === "variable" && charge.categoryId) variableIds.add(charge.categoryId);
     }
     const spentByPeriod = new Map<string, Record<string, number>>();
-    for (const row of history) {
+    for (const row of accountHistory) {
       if (row.currency !== currency || row.kind !== "expense" || row.amountCents >= 0 || !row.categoryId || !variableIds.has(row.categoryId)) continue;
       const period = monthOf(row.date);
       const bucket = spentByPeriod.get(period) ?? {};
@@ -491,9 +503,9 @@ export default function AnalyticsPage() {
       periodEnd,
       today,
     }) : null;
-    const periodLedger = monthLedger({ months: keys, transactions: history, currency, monthOf });
+    const periodLedger = monthLedger({ months: keys, transactions: accountHistory, currency, monthOf });
     const periodUnfinished = today >= focus.start && today < focus.end && keys.includes(monthKey);
-    const periodSavings = savingsByMonth(history, currency, keys, monthOf, periodUnfinished ? monthKey : null);
+    const periodSavings = savingsByMonth(accountHistory, currency, keys, monthOf, periodUnfinished ? monthKey : null);
     const merchantMap = new Map<string, { total: number; count: number; categoryId: string | null }>();
     for (const transaction of periodTransactions) {
       if (transaction.currency !== currency || transaction.kind !== "expense" || transaction.amountCents >= 0) continue;
@@ -504,7 +516,7 @@ export default function AnalyticsPage() {
       merchantMap.set(label, current);
     }
     const monthAnchors = keys.map((key) => `${key}-01`);
-    const periodChartMax = Math.max(...keys.map((key) => totalsFor(history.filter((row) => monthOf(row.date) === key), currency).netSpend), 1);
+    const periodChartMax = Math.max(...keys.map((key) => totalsFor(accountHistory.filter((row) => monthOf(row.date) === key), currency).netSpend), 1);
     const rangeTitle = (key: string) => {
       const label = formatMonthLabel(key, locale);
       return label.charAt(0).toLocaleUpperCase(locale === "fr" ? "fr" : "en") + label.slice(1);
@@ -548,7 +560,7 @@ export default function AnalyticsPage() {
 
   return (
     <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
-      <Header />
+      <Header month={onCharts ? undefined : `${formatMonthName(monthKey, locale)} ${monthKey.slice(0, 4)}`} />
       <main
         ref={mainRef}
         onScroll={(event) => {
@@ -623,6 +635,7 @@ export default function AnalyticsPage() {
               collapsed={balanceCollapsed}
               pinned
               barRef={balanceStickyRef}
+              accounts={accounts.length > 1 ? { items: accounts, selectedId: settled.selectedId, defaultId: settled.defaultId, onSelect: selectAccount } : null}
               t={t}
             />
           </div>
@@ -659,6 +672,7 @@ export default function AnalyticsPage() {
                 money={money}
                 onEditOpening={() => openBalance(cardKey, view?.beforePayday ?? beforePayday)}
                 variableCents={cardKind === "current" ? cardRemaining : 0}
+                accounts={accounts.length > 1 ? { items: accounts, selectedId: settled.selectedId, defaultId: settled.defaultId, onSelect: selectAccount } : null}
                 t={t}
               />
             </div>
@@ -1068,7 +1082,7 @@ export default function AnalyticsPage() {
               <div className="mt-4 flex h-28 items-end gap-2 lg:h-48">
                 {cardMonths.map((monthAnchor, index) => {
                   const key = monthAnchor.slice(0, 7);
-                  const amount = totalsFor(history.filter((row) => monthOf(row.date) === key), currency).netSpend;
+                  const amount = totalsFor(accountHistory.filter((row) => monthOf(row.date) === key), currency).netSpend;
                   const selected = key === cardKey;
                   return (
                     <div key={monthAnchor} className="flex flex-1 flex-col items-center gap-1">

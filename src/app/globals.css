@@ -214,7 +214,8 @@ body {
   inherits: false;
 }
 
-.balance-collapsing::after {
+.balance-collapsing::after,
+.balance-shining::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -257,6 +258,33 @@ body {
   }
 }
 
+.search-scroll-hint {
+  animation: search-scroll-hint 1.1s ease-in-out infinite;
+}
+
+.synthesis-month {
+  animation: synthesis-month 0.28s ease-out;
+}
+
+@keyframes synthesis-month {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes search-scroll-hint {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(5px);
+  }
+}
+
 @keyframes balance-shine {
   0% {
     --balance-shine: 0deg;
@@ -277,7 +305,10 @@ body {
   .assistant-replying::before,
   .assistant-thinking,
   .balance-collapsing::after,
-  .balance-forecast-slide {
+  .balance-shining::after,
+  .balance-forecast-slide,
+  .search-scroll-hint,
+  .synthesis-month {
     animation: none;
   }
 

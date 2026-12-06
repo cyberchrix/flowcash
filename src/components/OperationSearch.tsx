@@ -10,6 +10,8 @@ import { useDiscreet } from "@/hooks/useDiscreet";
 import { formatDayMonth, formatMoney } from "@/lib/i18n/messages";
 import { getTransactions, TransactionListItem } from "@/lib/supabase/transactions";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
+import { accountKey } from "@/lib/finance/accounts";
+import { useAccountChoice } from "@/hooks/useAccountChoice";
 
 const cache = new Map<string, TransactionListItem[]>();
 
@@ -22,9 +24,12 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
   const { locale, t } = useLocale();
   const router = useRouter();
   useDiscreet();
+  const { selectedId } = useAccountChoice();
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<TransactionListItem[] | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -63,6 +68,7 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
   const matches = useMemo(() => {
     if (!needle || !rows) return [];
     return rows.filter((transaction) => {
+      if (selectedId && accountKey(transaction.account_number, transaction.account_label) !== selectedId) return false;
       const amount = (Math.abs(Number(transaction.amount_cents)) / 100).toFixed(2);
       const haystack = fold([
         transaction.full_label,
@@ -75,7 +81,24 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
       ].join(" "));
       return haystack.includes(needle);
     });
-  }, [needle, rows]);
+  }, [needle, rows, selectedId]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const mark = () => {
+      const more = list.scrollHeight - list.scrollTop - list.clientHeight > 12;
+      setMoreBelow((current) => current === more ? current : more);
+    };
+    mark();
+    const observer = new ResizeObserver(mark);
+    observer.observe(list);
+    list.addEventListener("scroll", mark, { passive: true });
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", mark);
+    };
+  }, [matches, open]);
 
   const showResults = () => {
     const term = query.trim();
@@ -99,8 +122,9 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
         <>
           <button type="button" aria-label={t("close")} className="fixed inset-x-0 bottom-0 z-[60] bg-black/30 backdrop-blur-lg lg:hidden" style={{ top: "var(--availo-header)" }} onClick={() => onOpenChange(false)} />
           <div className="fixed inset-x-0 z-[70] px-4 lg:hidden" style={{ top: "var(--availo-header)" }}>
-            <div className="mx-auto max-w-md overflow-hidden rounded-[24px] border border-[#E6E8EE] bg-white shadow-lg dark:border-[#30323B] dark:bg-[#17191F]">
+            <div className="mx-auto flex max-h-[min(24rem,calc(100dvh-var(--availo-header)-8.5rem-env(safe-area-inset-bottom)))] max-w-md flex-col overflow-hidden rounded-[24px] border border-[#E6E8EE] bg-white shadow-lg dark:border-[#30323B] dark:bg-[#17191F]">
               <form
+                className="shrink-0"
                 onSubmit={(event) => {
                   event.preventDefault();
                   showResults();
@@ -118,7 +142,8 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
               </form>
               {needle && rows && (
                 <>
-                  <ul className="max-h-[min(22rem,calc(100dvh-var(--availo-header)-8rem))] overflow-y-auto border-t border-[#E6E8EE] dark:border-[#30323B]">
+                  <div className="relative">
+                  <ul ref={listRef} className="max-h-[min(18rem,calc(100dvh-var(--availo-header)-8.5rem-env(safe-area-inset-bottom)-6rem))] overflow-y-auto border-t border-[#E6E8EE] dark:border-[#30323B]">
                     {matches.map((transaction) => {
                       const cents = Number(transaction.amount_cents);
                       const name = displayMerchant(transaction.full_label || transaction.normalized_merchant);
@@ -140,8 +165,18 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
                     })}
                     {matches.length === 0 && <li className="px-4 py-3 text-sm text-[#6B7280] dark:text-[#A6ADBE]">{t("noSearchResults")}</li>}
                   </ul>
+                  {moreBelow && (
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 flex h-12 items-end justify-center bg-gradient-to-t from-white to-transparent pb-1.5 dark:from-[#17191F]">
+                      <span className="search-scroll-hint flex h-6 w-6 items-center justify-center rounded-full bg-[#A78BFA] text-white shadow-md">
+                        <svg viewBox="0 0 20 20" className="h-4 w-4">
+                          <path d="M5 7.5 10 12.5 15 7.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </span>
+                    </span>
+                  )}
+                  </div>
                   {matches.length > 0 && (
-                    <button type="button" onClick={showResults} className="w-full border-t border-[#E6E8EE] px-4 py-3 text-left text-[15px] font-medium text-flow-primary dark:border-[#30323B]">
+                    <button type="button" onClick={showResults} className="w-full shrink-0 border-t border-[#E6E8EE] px-4 py-3 text-left text-[15px] font-medium text-flow-primary dark:border-[#30323B]">
                       {t("seeAll")}
                     </button>
                   )}

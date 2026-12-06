@@ -25,7 +25,7 @@ const PAGE_TITLE: Record<string, MessageKey> = {
   "/add-expense": "addExpense",
 };
 
-export function Header({ title, center, trailing }: { title?: string; center?: React.ReactNode; trailing?: React.ReactNode }) {
+export function Header({ title, center, trailing, month }: { title?: string; center?: React.ReactNode; trailing?: React.ReactNode; month?: string }) {
   const { user } = useAuth();
   const { locale, t } = useLocale();
   const [syncedAt, setSyncedAt] = useState<string | null>(() => (user && !isGuestUser(user.id) ? rememberedLatestImportAt(user.id) : null));
@@ -244,9 +244,10 @@ export function Header({ title, center, trailing }: { title?: string; center?: R
         <div className="min-w-0 flex-1">
           {home ? null : center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
         </div>
-        {home && syncLabel && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-center px-14">
-            <SyncPill label={syncLabel} shown={syncShown} onClick={() => importInput.current?.click()} />
+        {home && (month || syncLabel) && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1 px-14">
+            {month && <p key={month} className="synthesis-month max-w-full truncate text-[12px] font-medium leading-none tracking-wide text-[#9299AC]">{month}</p>}
+            {syncLabel && <SyncPill label={syncLabel} shown={syncShown} onClick={() => importInput.current?.click()} />}
             <input
               ref={importInput}
               type="file"
