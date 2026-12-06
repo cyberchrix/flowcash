@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { EyeIcon, EyeSlashIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
+import { ChevronDownIcon, EyeIcon, EyeSlashIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
 import { Odometer } from "@/components/finance/Odometer";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { AccountSelect } from "@/components/finance/AccountSelect";
@@ -18,6 +18,39 @@ function tone(cents: number) {
   if (cents < 0) return "text-[#FF758F]";
   if (cents > 0) return "text-[#34D399]";
   return "text-[#111827] dark:text-[#F8F9FC]";
+}
+
+function CalculationGroup({ label, amount, children }: { label: string; amount?: string; children?: ReactNode }) {
+  const content = (
+    <>
+      <span className="min-w-0 flex-1">{label}</span>
+      {amount && <span className="shrink-0 text-right tabular-nums">{amount}</span>}
+    </>
+  );
+  const row = "flex min-h-11 items-center gap-2 py-2 text-sm text-[#111827] dark:text-[#F8F9FC]";
+  return children ? (
+    <details className={`group border-t ${line}`}>
+      <summary className={`${row} cursor-pointer list-none rounded-sm [&::-webkit-details-marker]:hidden`}>
+        {content}
+        <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-gray-500 group-open:rotate-180 dark:text-[#A6ADBE]" />
+      </summary>
+      <div className="space-y-2 pb-3 pl-3 pr-6 text-sm text-[#6B7280] dark:text-[#A6ADBE]">{children}</div>
+    </details>
+  ) : (
+    <div className={`${row} border-t pr-6 ${line}`}>{content}</div>
+  );
+}
+
+function CalculationLine({ label, amount, hint }: { label: string; amount: string; hint?: string }) {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <span className="min-w-0">
+        <span className="block">{label}</span>
+        {hint && <span className="block text-xs">{hint}</span>}
+      </span>
+      <span className="shrink-0 text-right tabular-nums">{amount}</span>
+    </div>
+  );
 }
 
 export function AccountBalanceCard({
@@ -84,17 +117,8 @@ export function AccountBalanceCard({
   const { discreet, toggleDiscreet } = useDiscreet();
   const title = periodKind === "past" ? t("closingBalance") : periodKind === "future" ? t("futureForecast") : t("currentBalance");
   const showForecast = periodKind !== "past";
-  const rows: { label: string; cents: number; emphasize?: boolean }[] = [
-    { label: t("openingBalance"), cents: balance.openingCents },
-    { label: t("incomeReceived"), cents: balance.incomeCents },
-    { label: t("postedSpending"), cents: -balance.spentCents },
-    { label: title, cents: balance.currentCents, emphasize: true },
-  ];
-  if (showForecast) {
-    rows.push({ label: t("upcomingRemaining"), cents: -balance.upcomingCents });
-    if (variableCents > 0) rows.push({ label: t("variableExpected"), cents: -variableCents });
-    rows.push({ label: t("forecastBalance"), cents: balance.forecastCents, emphasize: true });
-  }
+  const calculationCents = showForecast ? balance.forecastCents : balance.currentCents;
+  const openingEditable = accounts?.selectedId === accounts?.defaultId;
   const glide = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.7 };
   const calculationButton = !collapsed ? (
     <button type="button" onClick={() => setOpen(true)} aria-label={t("showCalculation")} aria-haspopup="dialog" className="-my-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#9299AC] hover:text-[#6B7280] dark:hover:text-[#F8F9FC]">
@@ -196,51 +220,49 @@ export function AccountBalanceCard({
             <p className="text-[17px] font-semibold text-[#111827] dark:text-[#F8F9FC]">{t("showCalculation")}</p>
             <button type="button" onClick={() => setOpen(false)} className="inline-flex h-11 shrink-0 items-center text-[15px] font-semibold text-[#A78BFA]">{t("close")}</button>
           </div>
-          <div className={`mt-3 space-y-2.5 overflow-y-auto border-t pt-3 text-sm ${line}`}>
-            {rows.map((row) => {
-              const content = (
-                <>
-                  <span className="text-[#6B7280] dark:text-[#A6ADBE]">{row.label}</span>
-                  <span className={`shrink-0 text-right tabular-nums ${row.cents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>{money(row.cents)}</span>
-                </>
-              );
-              const openingEditable = row.label === t("openingBalance") && accounts?.selectedId === accounts?.defaultId;
-              const variableDetails = row.label === t("variableExpected") ? variableRows : [];
-              const chargeDetails = row.label === t("upcomingRemaining") ? upcomingRows : [];
-              return (
-                <div key={row.label} className={variableDetails.length + chargeDetails.length > 0 ? "space-y-2" : undefined}>
-                  {openingEditable ? (
-                    <button type="button" onClick={onEditOpening} aria-label={t("editBalance")} className="flex min-h-11 w-full items-center justify-between gap-3 text-left">
-                      {content}
-                    </button>
-                  ) : (
-                    <div className={`flex min-h-8 items-start justify-between gap-3 ${row.emphasize ? `border-t pt-2.5 ${line}` : ""}`}>
-                      {content}
-                    </div>
-                  )}
-                  {chargeDetails.map((detail) => (
-                    <div key={detail.label} className="flex min-h-8 items-start justify-between gap-3 pl-3">
-                      <span className="min-w-0">
-                        <span className="block text-[#6B7280] dark:text-[#A6ADBE]">{detail.label}</span>
-                        <span className="block text-[12px] text-[#9299AC]">{detail.hint}</span>
-                      </span>
-                      <span className="shrink-0 text-right tabular-nums text-[#FF758F]">{money(-detail.amountCents)}</span>
-                    </div>
+          <div className="mt-4 shrink-0 pb-4">
+            <p className="text-sm text-[#6B7280] dark:text-[#A6ADBE]">{showForecast ? t("forecastBalance") : title}</p>
+            <p className={`mt-1 text-[32px] font-semibold leading-tight tracking-tight tabular-nums sm:text-[40px] ${!discreet && calculationCents < 0 ? "text-[#A2185C] dark:text-[#FF8A9B]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>
+              {money(calculationCents)}
+            </p>
+          </div>
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
+            <CalculationGroup
+              label={periodKind === "current" ? t("availableToday") : t("balanceBreakdown")}
+              amount={showForecast ? money(balance.currentCents) : undefined}
+            >
+              {openingEditable ? (
+                <button type="button" onClick={onEditOpening} aria-label={t("editBalance")} className="flex min-h-11 w-full items-center justify-between gap-2 text-left hover:underline">
+                  <span>{t("openingBalance")}</span>
+                  <span className="shrink-0 text-right tabular-nums">{money(balance.openingCents)}</span>
+                </button>
+              ) : (
+                <CalculationLine label={t("openingBalance")} amount={money(balance.openingCents)} />
+              )}
+              <CalculationLine label={t("incomeReceived")} amount={money(balance.incomeCents)} />
+              <CalculationLine label={t("postedSpending")} amount={money(-balance.spentCents)} />
+            </CalculationGroup>
+            {showForecast && (
+              <>
+                <CalculationGroup label={t("chargesToPay")} amount={money(-balance.upcomingCents)}>
+                  {upcomingRows.length > 0 && upcomingRows.map((detail) => (
+                    <CalculationLine key={detail.label} label={detail.label} hint={detail.hint} amount={money(-detail.amountCents)} />
                   ))}
-                  {variableDetails.map((detail) => (
-                    <div key={detail.label} className="flex min-h-8 items-start justify-between gap-3 pl-3">
-                      <span className="min-w-0">
-                        <span className="block text-[#6B7280] dark:text-[#A6ADBE]">{detail.label}</span>
-                        <span className="block text-[12px] text-[#9299AC]">
-                          {t("variableBreakdown", { usual: money(detail.usualCents), spent: money(detail.spentCents) })}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-right tabular-nums text-[#FF758F]">{money(-detail.remainingCents)}</span>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
+                </CalculationGroup>
+                {variableCents > 0 && (
+                  <CalculationGroup label={t("estimatedVariableSpending")} amount={money(-variableCents)}>
+                    {variableRows.length > 0 && variableRows.map((detail) => (
+                      <CalculationLine
+                        key={detail.label}
+                        label={detail.label}
+                        hint={t("variableBreakdown", { usual: money(detail.usualCents), spent: money(detail.spentCents) })}
+                        amount={money(-detail.remainingCents)}
+                      />
+                    ))}
+                  </CalculationGroup>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>,
