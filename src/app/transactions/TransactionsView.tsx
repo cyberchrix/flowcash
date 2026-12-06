@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdjustmentsHorizontalIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
@@ -38,6 +39,7 @@ import { takePendingImport } from "@/lib/transactions/pendingImport";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { MonthStart, monthPeriodBounds, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
+import { readAssistantEvidence } from "@/lib/finance/assistantSource";
 import { loadMonthStart } from "@/lib/supabase/settings";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { CategoryPicker, PickerCategory } from "@/components/transactions/CategoryPicker";
@@ -163,6 +165,9 @@ export function TransactionsView() {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [transactions, setTransactions] = useState<TransactionListItem[]>([]);
   const searchParams = useSearchParams();
+  const evidenceKey = searchParams.get("assistant") ?? "";
+  const evidence = useMemo(() => user && evidenceKey ? readAssistantEvidence(user.id, evidenceKey) : null, [user, evidenceKey]);
+  const evidenceIds = useMemo(() => new Set(evidence?.ids), [evidence]);
   const queryParam = searchParams.get("q") ?? "";
   const monthParam = searchParams.get("month") ?? "";
   const fromParam = searchParams.get("from") ?? "";
@@ -207,7 +212,7 @@ export function TransactionsView() {
   const loadId = useRef(0);
 
   useLayoutEffect(() => {
-    if (!user) return;
+    if (!user || evidenceKey) return;
     const cached = cachedTransactions(user.id, periodFrom, periodTo, synthesisScope);
     if (!cached) return;
     setCategories(cached.categories);
@@ -215,7 +220,7 @@ export function TransactionsView() {
     setUncategorizedCount(cached.uncategorizedCount);
     setRules(cached.rules);
     setLoading(false);
-  }, [user, periodFrom, periodTo, synthesisScope]);
+  }, [user, periodFrom, periodTo, synthesisScope, evidenceKey]);
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
@@ -234,7 +239,7 @@ export function TransactionsView() {
   const load = async (options?: { silent?: boolean }) => {
     if (!user) return;
     const id = ++loadId.current;
-    const cached = cachedTransactions(user.id, periodFrom, periodTo, synthesisScope);
+    const cached = evidenceKey ? null : cachedTransactions(user.id, periodFrom, periodTo, synthesisScope);
     if (!options?.silent && !cached && transactions.length === 0) setLoading(true);
     try {
       const monthStart = await loadMonthStart(user.id);
@@ -247,10 +252,10 @@ export function TransactionsView() {
             end: period.to ? monthPeriodBounds(period.to, monthStart).end : undefined,
           }
         : null;
-      const transactionFilters = bounds ? { start: bounds.start, end: bounds.end } : {};
+      const transactionFilters = evidence ? { start: evidence.start, end: evidence.end } : bounds ? { start: bounds.start, end: bounds.end } : {};
       const [categoryRows, transactionRows, ruleRows, missingCategory] = await Promise.all([
         getCategories(user.id),
-        getTransactions(user.id, transactionFilters),
+        evidenceKey && !evidence ? Promise.resolve([]) : getTransactions(user.id, transactionFilters),
         getCategorizationRules(user.id),
         countUncategorizedTransactions(user.id),
       ]);
@@ -263,7 +268,7 @@ export function TransactionsView() {
         color: category.color,
         parentId: category.parent_id ?? null,
       }));
-      const transactionsNext = period.from || period.to ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart, synthesisScope) : transactionRows;
+      const transactionsNext = !evidenceKey && (period.from || period.to) ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart, synthesisScope) : transactionRows;
       const rulesNext = ruleRows.map((rule) => ({
         pattern: rule.pattern,
         categoryName: rule.categoryName,
@@ -273,7 +278,7 @@ export function TransactionsView() {
       setTransactions(transactionsNext);
       setUncategorizedCount(missingCategory);
       setRules(rulesNext);
-      transactionsCache = {
+      if (!evidenceKey) transactionsCache = {
         userId: user.id,
         synthesisScope,
         from: period.from,
@@ -284,6 +289,7 @@ export function TransactionsView() {
         uncategorizedCount: missingCategory,
       };
       setLoading(false);
+      if (evidenceKey) return;
       const [model, synced] = await Promise.all([
         categorizeWithModel(),
         ensureTransactionSync(user.id),
@@ -365,7 +371,7 @@ export function TransactionsView() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, periodFrom, periodTo, synthesisScope]);
+  }, [user, periodFrom, periodTo, synthesisScope, evidenceKey, evidence]);
 
   useEffect(() => {
     if (queryParam === appliedQuery.current) return;
@@ -387,7 +393,7 @@ export function TransactionsView() {
     const ids = [...new Set([...(categoryParam ? [categoryParam] : []), ...categoriesParam.split(",").filter(Boolean)])];
     if (ids.length > 0) setCategoryIds(ids);
   }, [categoriesParam, categoryParam, filterKey, fromParam, monthParam, queryParam, toParam]);
-  const ledgerTab = searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
+  const ledgerTab = !evidenceKey && searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
   const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
   const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(transactions.map((transaction) => ({
     accountId: accountKey(transaction.account_number, transaction.account_label),
@@ -396,9 +402,10 @@ export function TransactionsView() {
   })))), [transactions, user?.id]);
   const settled = useMemo(() => settleAccounts(accounts, selectedId, defaultId), [accounts, selectedId, defaultId]);
   useEffect(() => {
-    ensureChoice(accounts);
-  }, [accounts, ensureChoice]);
+    if (!evidenceKey) ensureChoice(accounts);
+  }, [accounts, ensureChoice, evidenceKey]);
   const visibleTransactions = useMemo(() => {
+    if (evidenceKey) return transactions.filter((transaction) => evidenceIds.has(transaction.id));
     const scoped = accounts.length > 1 && settled.selectedId
       ? transactions.filter((transaction) => accountKey(transaction.account_number, transaction.account_label) === settled.selectedId)
       : transactions;
@@ -423,7 +430,7 @@ export function TransactionsView() {
       ].join(" "));
       return haystack.includes(needle);
     });
-  }, [accounts.length, categories, categoryIds, query, settled.selectedId, synthesisScope, transactions]);
+  }, [accounts.length, categories, categoryIds, evidenceIds, evidenceKey, query, settled.selectedId, synthesisScope, transactions]);
 
   const displayedTotals = useMemo(() => {
     let incoming = 0;
@@ -778,7 +785,7 @@ export function TransactionsView() {
         }
       />
       <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4 ${importHint ? "pt-[calc(var(--availo-header)+4rem)]" : "pt-[var(--availo-header)]"}`}>
-        {accounts.length > 1 && (
+        {!evidenceKey && accounts.length > 1 && (
           <AccountSelect
             accounts={accounts}
             selectedId={settled.selectedId}
@@ -790,7 +797,12 @@ export function TransactionsView() {
           />
         )}
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
-          <p className="text-sm font-semibold text-gray-900 dark:text-white">{periodText}</p>
+          {evidenceKey ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <p className="font-semibold text-gray-900 dark:text-white">{t(evidence ? "assistantOperations" : "assistantSourceUnavailable")}</p>
+              <Link href="/transactions" className="font-medium text-[#A2185C] dark:text-[#FF74B1]">{t("assistantAllOperations")}</Link>
+            </div>
+          ) : <p className="text-sm font-semibold text-gray-900 dark:text-white">{periodText}</p>}
           <p className="mt-3 text-sm text-gray-500">{t("netFlow")}</p>
           <p className={`text-[34px] font-bold leading-none tracking-tight tabular-nums ${displayedTotals.net < 0 ? "text-red-400" : "text-[#34D399]"}`}>
             {signedMoney(displayedTotals.net, locale)}
@@ -1024,6 +1036,7 @@ export function TransactionsView() {
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                disabled={Boolean(evidenceKey) && id === "upcoming"}
                 onClick={() => {
                   const params = new URLSearchParams(searchParams.toString());
                   if (id === "upcoming") params.set("tab", "upcoming");

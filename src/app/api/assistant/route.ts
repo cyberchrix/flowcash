@@ -3,7 +3,7 @@ import { createCookieClient } from "@/lib/supabase/server";
 import { accountKey, openingApplies } from "@/lib/finance/accounts";
 import { assistantChart, collectChartSource, type ChartSources } from "@/lib/finance/assistantChart";
 import { formatAssistantReply } from "@/lib/finance/assistantReply";
-import { historyHref, type HistorySource } from "@/lib/finance/assistantSource";
+import { type HistorySource, type AssistantEvidence } from "@/lib/finance/assistantSource";
 import { chargesFromExpenses, variableCategoryIds, type OutlookExpense } from "@/lib/finance/periodOutlook";
 import { AgentKind, AgentOperation, buildLedger, categoryCatalog, incomeCatalog, operationsFromBank, OutlookContext, runAgentTool } from "@/lib/finance/spendingAgent";
 import type { SpendingTransaction } from "@/lib/finance/spending";
@@ -127,6 +127,7 @@ function cleanGuestOperations(value: unknown): AgentOperation[] {
     if (typeof row.amountCents !== "number" || !Number.isFinite(row.amountCents)) continue;
     const kind: AgentKind = row.kind === "income" || row.kind === "transfer" ? row.kind : "expense";
     operations.push({
+      id: typeof row.id === "string" ? row.id.slice(0, 80) : undefined,
       date: row.date,
       amountCents: Math.round(row.amountCents),
       kind,
@@ -189,8 +190,8 @@ function readSource(result: unknown): HistorySource | null {
   const source = (result as { source?: unknown }).source;
   if (!source || typeof source !== "object") return null;
   const row = source as { from?: unknown; to?: unknown; categoryIds?: unknown };
-  const from = typeof row.from === "string" ? row.from.slice(0, 7) : null;
-  const to = typeof row.to === "string" ? row.to.slice(0, 7) : null;
+  const from = typeof row.from === "string" ? row.from : null;
+  const to = typeof row.to === "string" ? row.to : null;
   const categoryIds = Array.isArray(row.categoryIds) ? row.categoryIds.filter((id): id is string => typeof id === "string" && id.length > 0).slice(0, 40) : [];
   if (!from && !to && categoryIds.length === 0) return null;
   return { from, to, categoryIds };
@@ -203,6 +204,7 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
   const { data: categories, error: categoryError } = await supabase.from("categories").select("id, name, name_en, parent_id").eq("user_id", user.id);
   if (categoryError) return { error: "load" as const };
   const rows: {
+    id: string;
     transaction_date: string;
     amount_cents: number;
     kind: AgentKind;
@@ -215,7 +217,7 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
   for (let from = 0; from < 8000; from += 1000) {
     const { data, error } = await supabase
       .from("transactions")
-      .select("transaction_date, amount_cents, kind, category_id, normalized_merchant, full_label, account_number, account_label")
+      .select("id, transaction_date, amount_cents, kind, category_id, normalized_merchant, full_label, account_number, account_label")
       .eq("user_id", user.id)
       .gte("transaction_date", "2024-01-01")
       .order("transaction_date", { ascending: true })
@@ -251,6 +253,9 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
       applyOpening: true,
     } satisfies OutlookContext,
     accountIds,
+    accountLabel: new Set(scoped.map((row) => accountKey(row.account_number, row.account_label))).size === 1
+      ? scoped[0]?.account_label?.trim() || null
+      : null,
   };
 }
 
@@ -261,16 +266,16 @@ function readAnswer(content: string) {
   const candidates = start >= 0 && end > start ? [trimmed, trimmed.slice(start, end + 1)] : [trimmed];
   for (const candidate of candidates) {
     try {
-      const parsed = JSON.parse(candidate) as { reply?: unknown; chart?: unknown };
+      const parsed = JSON.parse(candidate) as { reply?: unknown; chart?: unknown; source?: unknown; estimate?: unknown };
       if (typeof parsed.reply === "string" && parsed.reply.trim()) {
         const chart = parsed.chart === "histogram" || parsed.chart === "bars" ? parsed.chart : "none";
-        return { reply: parsed.reply, chart };
+        return { reply: parsed.reply, chart, source: typeof parsed.source === "string" ? parsed.source : null, estimate: parsed.estimate === true };
       }
     } catch {
       // The next candidate may be the JSON object inside the sentence.
     }
   }
-  return { reply: content, chart: "none" };
+  return { reply: content, chart: "none", source: null, estimate: false };
 }
 
 function replyHasDigit(value: string) {
@@ -290,7 +295,7 @@ export async function POST(request: Request) {
   const accountId = typeof body?.accountId === "string" ? body.accountId.slice(0, 160) : "";
   const defaultAccountId = typeof body?.defaultAccountId === "string" ? body.defaultAccountId.slice(0, 160) : "";
   const loaded = body?.source === "guest"
-    ? { operations: cleanGuestOperations(body?.operations), outlook: cleanGuestOutlook(body?.outlook), accountIds: [] as string[] }
+    ? { operations: cleanGuestOperations(body?.operations), outlook: cleanGuestOutlook(body?.outlook), accountIds: [] as string[], accountLabel: null }
     : await accountOperations(locale, accountId);
   if ("error" in loaded && loaded.error === "auth") return NextResponse.json({ error: "auth" }, { status: 401 });
   if ("error" in loaded) return NextResponse.json({ error: "load" }, { status: 500 });
@@ -329,13 +334,19 @@ export async function POST(request: Request) {
     "The user may use everyday words that are not in that list. Pass query as the category name they mean. If a tool returns no matching category, call it again with one name from the list it returns. Do not answer that nothing was spent until a category name matches.",
     "A period key is the salary month when the account uses salary periods. current is the period that contains today.",
     `Today is ${ledger.today}. The current period is ${ledger.current}.`,
-    "Keep the answer short. When there are several items, put them in a markdown list, one item per line, and wrap each amount in **bold**.",
-    "After the tools, reply with JSON only: {\"reply\":\"the markdown answer\",\"chart\":\"histogram\"|\"bars\"|\"none\"}. Use histogram to compare months or periods, bars to compare categories or merchants, and none for a single amount. Do not invent chart values.",
+    "Start with a short, standalone direct answer on the first line. Put any explanation or markdown list on later lines. Wrap key amounts in **bold**.",
+    "After the tools, reply with JSON only: {\"reply\":\"the markdown answer\",\"chart\":\"histogram\"|\"bars\"|\"none\"}. Use histogram to compare months or periods, bars to compare categories or merchants, and none for a single amount. Do not invent chart values. Also include source, the sourceRef from the tool result that supports the headline, or null if several incompatible scopes are needed. Set estimate to true when the headline reports a forecast or expected spending, and false for posted amounts and the current balance.",
     discreet ? "Discreet mode is on. Do not include any digit, amount, percentage, or currency sign." : "",
   ].filter(Boolean).join(" ");
 
   const chartSource: ChartSources = { periods: [], breakdown: [], latest: null };
-  let latestSource: HistorySource | null = null;
+  const sources = new Map<string, {
+    period: HistorySource;
+    evidence: AssistantEvidence | null;
+    forecast: string | null;
+    outlook: boolean;
+  }>();
+  let latestSource: string | null = null;
   const messages: ChatMessage[] = [
     { role: "system", content: system },
     ...prior.map((message) => ({ role: message.role, content: message.content })),
@@ -364,10 +375,15 @@ export async function POST(request: Request) {
       const answer = readAnswer(message.content ?? "");
       const reply = formatAssistantReply(answer.reply);
       if (!reply) return NextResponse.json({ error: "unavailable" }, { status: 502 });
+      const source = sources.get(answer.source ?? (sources.size === 1 ? latestSource ?? "" : ""));
+      const estimate = source?.outlook === true && answer.estimate;
       return NextResponse.json({
         reply: discreet && replyHasDigit(reply) ? hidden : reply,
         chart: discreet ? null : assistantChart(answer.chart, chartSource),
-        source: historyHref(latestSource),
+        context: source ? { from: source.period.from, to: source.period.to, account: loaded.accountLabel } : null,
+        evidence: source?.evidence ?? null,
+        estimate,
+        forecast: estimate ? source?.forecast ?? null : null,
       });
     }
     messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls });
@@ -378,14 +394,29 @@ export async function POST(request: Request) {
       } catch {
         args = {};
       }
-      const result = runAgentTool(ledger, call.function?.name ?? "", args);
-      const source = readSource(result);
-      if (source) latestSource = source;
-      collectChartSource(call.function?.name ?? "", result, chartSource);
+      const name = call.function?.name ?? "";
+      const result = runAgentTool(ledger, name, args);
+      const { evidence, ...toolResult } = result as typeof result & { evidence?: AssistantEvidence | null };
+      const period = readSource(toolResult);
+      if (period && "from" in toolResult && "to" in toolResult) {
+        period.from = typeof toolResult.from === "string" ? toolResult.from : period.from;
+        period.to = typeof toolResult.to === "string" ? toolResult.to : period.to;
+      }
+      const sourceRef = period ? String(sources.size + 1) : null;
+      if (period && sourceRef) {
+        latestSource = sourceRef;
+        sources.set(sourceRef, {
+          period,
+          evidence: evidence ?? null,
+          outlook: name === "period_outlook",
+          forecast: name === "period_outlook" && "current" in toolResult && toolResult.current === true ? period.from : null,
+        });
+      }
+      collectChartSource(name, toolResult, chartSource);
       messages.push({
         role: "tool",
         tool_call_id: call.id,
-        content: JSON.stringify(result),
+        content: JSON.stringify({ ...toolResult, sourceRef }),
       });
     }
   }

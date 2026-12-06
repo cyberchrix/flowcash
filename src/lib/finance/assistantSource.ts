@@ -21,3 +21,34 @@ export function historyHref(source: HistorySource | null) {
   else if (categoryIds.length > 1) params.set("categories", categoryIds.join(","));
   return `/transactions?${params.toString()}`;
 }
+
+
+export type AssistantEvidence = {
+  ids: string[];
+  start: string;
+  end: string;
+};
+
+const EVIDENCE_PREFIX = "availo.assistant-evidence.";
+
+export function saveAssistantEvidence(userId: string, evidence: AssistantEvidence) {
+  try {
+    const key = crypto.randomUUID();
+    sessionStorage.setItem(`${EVIDENCE_PREFIX}${userId}.${key}`, JSON.stringify(evidence));
+    return `/transactions?assistant=${key}`;
+  } catch {
+    return null;
+  }
+}
+
+export function readAssistantEvidence(userId: string, key: string): AssistantEvidence | null {
+  if (!/^[a-f0-9-]{36}$/.test(key)) return null;
+  try {
+    const saved = sessionStorage.getItem(`${EVIDENCE_PREFIX}${userId}.${key}`);
+    return saved ? JSON.parse(saved) as AssistantEvidence : null;
+  } catch {
+    return null;
+  }
+}
+
+export const ASSISTANT_FORECAST_KEY = "availo.assistant-forecast";

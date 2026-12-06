@@ -35,6 +35,7 @@ import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharges } from "@/lib/finance/budget";
 import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
+import { ASSISTANT_FORECAST_KEY } from "@/lib/finance/assistantSource";
 import { accountBalance } from "@/lib/finance/accountBalance";
 import { clipForecastDays, forecastStats, type ForecastOperation } from "@/lib/finance/forecastView";
 import { periodAlert } from "@/lib/finance/periodAlert";
@@ -141,6 +142,7 @@ export default function AnalyticsPage() {
   const unit: PeriodUnit = "month";
   const [anchor, setAnchor] = useState(() => formatISODate(new Date()));
   const [forecastOpen, setForecastOpen] = useState(false);
+  const [assistantForecastMonth, setAssistantForecastMonth] = useState<string | null>(null);
   const [anchorReady, setAnchorReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const currency = "EUR";
@@ -164,6 +166,26 @@ export default function AnalyticsPage() {
     if (!anchorReady) return;
     sessionStorage.setItem("availo.analytics-month", anchor);
   }, [anchor, anchorReady]);
+
+  useEffect(() => {
+    if (onCharts || !user || !anchorReady) return;
+    const openAssistantForecast = () => {
+      const raw = sessionStorage.getItem(ASSISTANT_FORECAST_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(ASSISTANT_FORECAST_KEY);
+      try {
+        const requested = JSON.parse(raw) as { userId?: string; month?: string };
+        if (requested.userId !== user.id || !requested.month || !/^\d{4}-\d{2}$/.test(requested.month)) return;
+        setAssistantForecastMonth(requested.month);
+        setAnchor(`${requested.month}-01`);
+      } catch {
+        // Ignore an invalid navigation request.
+      }
+    };
+    openAssistantForecast();
+    window.addEventListener(ASSISTANT_FORECAST_KEY, openAssistantForecast);
+    return () => window.removeEventListener(ASSISTANT_FORECAST_KEY, openAssistantForecast);
+  }, [anchorReady, onCharts, user]);
 
   const range = rangeFor(unit, anchor, 1);
   const previousAnchor = shiftAnchor(unit, anchor, -1, 1);
@@ -434,6 +456,14 @@ export default function AnalyticsPage() {
     setSpendFilter(null);
     setForecastOpen(false);
   }, [monthKey]);
+  useEffect(() => {
+    if (assistantForecastMonth !== monthKey || periodKind !== "current") return;
+    const frame = requestAnimationFrame(() => {
+      setForecastOpen(true);
+      setAssistantForecastMonth(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [assistantForecastMonth, monthKey, periodKind]);
   useEffect(() => {
     if (!widgetOrder.includes("categoryDonut")) setSpendFilter(null);
   }, [widgetOrder]);

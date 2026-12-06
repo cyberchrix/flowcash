@@ -1,7 +1,7 @@
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
-import { HistorySource } from "./assistantSource";
+import { type AssistantEvidence, type HistorySource } from "./assistantSource";
 import { periodOutlook, type OutlookCategory } from "./periodOutlook";
 import type { PlannedCharge } from "./budget";
 import { fundedMonth, isSalaryIncome, salaryPeriodMonth, type MonthStart } from "./salaryPeriod";
@@ -10,6 +10,7 @@ import type { SpendingTransaction } from "./spending";
 export type AgentKind = "expense" | "income" | "transfer";
 
 export type AgentOperation = {
+  id?: string;
   date: string;
   amountCents: number;
   kind: AgentKind;
@@ -142,6 +143,18 @@ function historySource(rows: Prepared[], from: string | null, to: string | null)
   };
 }
 
+function evidenceFor(rows: Prepared[]): AssistantEvidence | null {
+  const ids = rows.flatMap((row) => row.id ? [row.id] : []);
+  if (!ids.length || ids.length !== rows.length) return null;
+  let start = rows[0].date;
+  let end = start;
+  for (const { date } of rows) {
+    if (date < start) start = date;
+    if (date > end) end = date;
+  }
+  return { ids, start, end };
+}
+
 function periodSummary(ledger: AgentLedger, period: string) {
   const rows = rowsFor(ledger, period);
   const spend = netSpend(rows);
@@ -203,7 +216,11 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
     if (!period) return { error: "Unknown period. Use YYYY-MM, current, or previous." };
     const rows = rowsFor(ledger, period);
     if (rows.length === 0) return { error: "No operations in that period.", period, current: ledger.current };
-    if (name === "period_detail") return { ...periodSummary(ledger, period), categories: categoriesFor(rows) };
+    if (name === "period_detail") return {
+      ...periodSummary(ledger, period),
+      categories: categoriesFor(rows),
+      evidence: evidenceFor(rows.filter((row) => row.kind === "expense" || (row.kind === "income" && row.amountCents > 0))),
+    };
     const merchants = new Map<string, { cents: number; count: number }>();
     for (const row of rows) {
       if (row.kind !== "expense" || row.amountCents >= 0 || !row.merchant || row.merchant === "Card payment") continue;
@@ -215,6 +232,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
     return {
       period,
       source: { from: period, to: period, categoryIds: [] as string[] },
+      evidence: evidenceFor(rows.filter((row) => row.kind === "expense" && row.amountCents < 0 && merchants.has(row.merchant))),
       merchants: [...merchants.entries()]
         .sort((left, right) => right[1].cents - left[1].cents || left[0].localeCompare(right[0]))
         .slice(0, 8)
@@ -244,6 +262,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([period, group]) => ({ period, cents: income ? incomeCents(group) : netSpend(group).spentCents }))
       .filter((month) => month.cents > 0);
+    const includedPeriods = new Set(months.map((month) => month.period));
     const totalCents = months.reduce((sum, month) => sum + month.cents, 0);
     const received = matches.filter((row) => row.kind === "income" && row.amountCents > 0);
     const byCategory = new Map<string, { cents: number; count: number }>();
@@ -268,7 +287,8 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
           .map(([name, value]) => ({ name, euros: euros(value.cents), count: value.count, averageEuros: euros(Math.round(value.cents / value.count)) })),
       } : {}),
       months: months.map((month) => ({ period: month.period, euros: euros(month.cents) })),
-      source: historySource(income ? received as Prepared[] : matches, from, to),
+      source: historySource(income ? received : matches, from, to),
+      evidence: evidenceFor(income ? received : matches.filter((row) => row.kind === "expense" && includedPeriods.has(row.period))),
     };
     if (name === "spending_total") return total;
     return {
@@ -290,6 +310,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
 
 type BankCategory = { id: string; name: string; name_en?: string | null; parent_id?: string | null };
 type BankRow = {
+  id?: string;
   transaction_date: string;
   amount_cents: number;
   kind: AgentKind;
@@ -309,6 +330,7 @@ export function operationsFromBank(rows: BankRow[], categories: BankCategory[], 
     const label = category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : uncategorized;
     const group = parent ? (locale === "fr" ? parent.name : categoryDisplayName(parent)) : "";
     return {
+      id: row.id,
       date: row.transaction_date,
       amountCents: row.amount_cents,
       kind: row.kind,

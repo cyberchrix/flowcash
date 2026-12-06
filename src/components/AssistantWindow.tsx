@@ -14,9 +14,11 @@ import { guestCategories, guestExpenses, guestOpenings, guestTransactions } from
 import { AssistantChart, AssistantBar } from "@/lib/finance/assistantChart";
 import { assistantBlocks } from "@/lib/finance/assistantReply";
 import { operationsFromBank } from "@/lib/finance/spendingAgent";
-import { formatMoney, formatShortMonth } from "@/lib/i18n/messages";
+import { formatMoney, formatMonthLabel, formatShortMonth, formatTransactionDate } from "@/lib/i18n/messages";
 
-type Turn = { role: "user" | "assistant"; content: string; chart?: AssistantChart | null; source?: string | null };
+import { ASSISTANT_FORECAST_KEY, saveAssistantEvidence } from "@/lib/finance/assistantSource";
+
+type Turn = { role: "user" | "assistant"; content: string; chart?: AssistantChart | null; source?: string | null; context?: string; forecast?: string; accountId?: string };
 
 const ASSISTANT_INTRO_KEY = "availo.assistant-intro";
 
@@ -151,26 +153,43 @@ function readChart(value: unknown): AssistantChart | null {
   return bars.length >= 2 ? { type: chart.type, bars } : null;
 }
 
-function AssistantReply({ text, chart, source, locale, sourceLabel, onOpenSource }: { text: string; chart?: AssistantChart | null; source?: string | null; locale: "fr" | "en"; sourceLabel: string; onOpenSource: () => void }) {
+function AssistantReply({ text, chart, source, context, locale, sourceLabel, detailsLabel, onOpenSource }: {
+  text: string;
+  chart?: AssistantChart | null;
+  source?: string | null;
+  context?: string;
+  locale: "fr" | "en";
+  sourceLabel: string;
+  detailsLabel: string;
+  onOpenSource: () => void;
+}) {
+  const blocks = assistantBlocks(text);
+  const headline = blocks[0]?.type === "paragraph" ? blocks.shift() : undefined;
+  const details = blocks.map((block, index) => {
+    if (block.type === "paragraph") return <p key={index}>{replyText(block.text)}</p>;
+    const List = block.ordered ? "ol" : "ul";
+    return (
+      <List key={index} className={`space-y-1 pl-4 ${block.ordered ? "list-decimal" : "list-disc"}`}>
+        {block.items.map((item, itemIndex) => <li key={itemIndex}>{replyText(item)}</li>)}
+      </List>
+    );
+  });
   return (
     <div className="space-y-2">
-      {assistantBlocks(text).map((block, index) => block.type === "paragraph" ? (
-        <p key={index}>{replyText(block.text)}</p>
-      ) : block.ordered ? (
-        <ol key={index} className="list-decimal space-y-1 pl-4">
-          {block.items.map((item, itemIndex) => <li key={itemIndex}>{replyText(item)}</li>)}
-        </ol>
-      ) : (
-        <ul key={index} className="list-disc space-y-1 pl-4">
-          {block.items.map((item, itemIndex) => <li key={itemIndex}>{replyText(item)}</li>)}
-        </ul>
-      ))}
+      {headline?.type === "paragraph" ? <p className="text-base font-semibold leading-snug">{replyText(headline.text)}</p> : details}
+      {context && <p className="text-xs text-gray-600 dark:text-[#A6ADBE]">{context}</p>}
+      {source && (
+        <Link href={source} onClick={onOpenSource} className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-[#A2185C] hover:underline dark:text-[#FF74B1]">
+          {sourceLabel} <span aria-hidden="true">›</span>
+        </Link>
+      )}
       {chart?.type === "histogram" && <AssistantHistogram bars={chart.bars} locale={locale} />}
       {chart?.type === "bars" && <AssistantBars bars={chart.bars} locale={locale} />}
-      {source && (
-        <Link href={source} onClick={onOpenSource} className="inline-flex pt-1 text-sm font-medium text-flow-primary">
-          {sourceLabel}
-        </Link>
+      {headline && details.length > 0 && (
+        <details className="border-t border-gray-200 pt-2 dark:border-white/10">
+          <summary className="cursor-pointer text-sm font-medium">{detailsLabel}</summary>
+          <div className="mt-2 space-y-2 text-gray-700 dark:text-gray-200">{details}</div>
+        </details>
       )}
     </div>
   );
@@ -179,7 +198,7 @@ function AssistantReply({ text, chart, source, locale, sourceLabel, onOpenSource
 export function AssistantWindow() {
   const pathname = usePathname();
   const { user } = useAuth();
-  const { selectedId, defaultId } = useAccountChoice();
+  const { selectedId, defaultId, selectAccount } = useAccountChoice();
   const { locale, t } = useLocale();
   const { discreet } = useDiscreet();
   const entrance = useAssistantIntro();
@@ -272,8 +291,19 @@ export function AssistantWindow() {
         ? payload.reply
         : t(payload?.error === "credit" ? "assistantCredit" : payload?.error === "auth" ? "assistantSignIn" : "assistantUnavailable");
       memory.current = [...memory.current, { role: "assistant", content: reply }];
-      const source = typeof payload?.source === "string" && payload.source.startsWith("/transactions?") ? payload.source : null;
-      setTurns((current) => [...current, { role: "assistant", content: reply, chart: readChart(payload?.chart), source }]);
+      const scope = payload?.context;
+      const from = typeof scope?.from === "string" ? scope.from : "";
+      const to = typeof scope?.to === "string" ? scope.to : "";
+      const bounds = [...new Set([from, to])].filter((date) => /^\d{4}-\d{2}(?:-\d{2})?$/.test(date));
+      const period = bounds.map((date) => date.length === 7 ? formatMonthLabel(date, locale) : formatTransactionDate(date, locale)).join(" – ");
+      const account = typeof scope?.account === "string" ? scope.account : guest && scope ? guestRows[0]?.account_label : "";
+      const forecast = typeof payload?.forecast === "string" && /^\d{4}-\d{2}$/.test(payload.forecast) ? payload.forecast : undefined;
+      const evidence = payload?.evidence;
+      const source = forecast ? "/" : evidence && Array.isArray(evidence.ids) ? saveAssistantEvidence(user.id, evidence) : null;
+      const context = [payload?.estimate === true ? t("assistantEstimate") : "", period, account].filter(Boolean).join(" · ");
+      setTurns((current) => [...current, {
+        role: "assistant", content: reply, chart: readChart(payload?.chart), source, context, forecast, accountId: selectedId ?? "",
+      }]);
     } catch {
       const reply = t("assistantUnavailable");
       memory.current = [...memory.current, { role: "assistant", content: reply }];
@@ -349,7 +379,25 @@ export function AssistantWindow() {
               )}
               {turns.map((turn, index) => (
                 <div key={`${turn.role}-${index}`} className={`max-w-[92%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${turn.role === "user" ? "ml-auto bg-[#6D4AFF] text-white" : "w-full bg-gray-100 text-gray-900 dark:bg-[#262A35] dark:text-gray-100"}`}>
-                  {turn.role === "assistant" ? <AssistantReply text={turn.content} chart={turn.chart} source={turn.source} locale={locale} sourceLabel={t("assistantOperations")} onOpenSource={() => setOpen(false)} /> : turn.content}
+                  {turn.role === "assistant" ? (
+                    <AssistantReply
+                      text={turn.content}
+                      chart={turn.chart}
+                      source={turn.source}
+                      context={turn.context}
+                      locale={locale}
+                      sourceLabel={t(turn.forecast ? "openForecast" : "assistantOperations")}
+                      detailsLabel={t("assistantDetails")}
+                      onOpenSource={() => {
+                        if (turn.forecast && user) {
+                          if (turn.accountId) selectAccount(turn.accountId);
+                          sessionStorage.setItem(ASSISTANT_FORECAST_KEY, JSON.stringify({ userId: user.id, month: turn.forecast }));
+                          window.dispatchEvent(new Event(ASSISTANT_FORECAST_KEY));
+                        }
+                        setOpen(false);
+                      }}
+                    />
+                  ) : turn.content}
                 </div>
               ))}
               {pending && <p className="assistant-thinking text-sm">{t("assistantThinking")}</p>}

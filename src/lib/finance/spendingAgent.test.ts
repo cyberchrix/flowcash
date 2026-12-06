@@ -102,6 +102,21 @@ describe("spending agent", () => {
     expect(total.source).toEqual({ from: "2026-12", to: "2026-12", categoryIds: ["restaurants"] });
   });
 
+  it("links only the operations counted in a merchant total, including refunds", () => {
+    const operation = { date: "2026-12-02", kind: "expense" as const, salary: false, category: "Restaurants", categoryId: "restaurants" };
+    const books = buildLedger([
+      { ...operation, id: "payment", amountCents: -1500, merchant: "Brasserie" },
+      { ...operation, id: "refund", date: "2026-12-04", amountCents: 500, merchant: "Brasserie" },
+      { ...operation, id: "other-merchant", amountCents: -1000, merchant: "Pizzeria" },
+      { ...operation, id: "outside-range", date: "2026-12-05", amountCents: -2000, merchant: "Brasserie" },
+    ], "calendar", "2026-12-06");
+    const total = runAgentTool(books, "spending_total", { query: "brasserie", from: "2026-12-02", to: "2026-12-04" });
+    expect(total).toMatchObject({
+      euros: "10.00",
+      evidence: { ids: ["payment", "refund"], start: "2026-12-02", end: "2026-12-04" },
+    });
+  });
+
   it("quotes the same forecast as the home balance", () => {
     const books = buildLedger([], "calendar", "2026-12-06");
     books.outlook = {
