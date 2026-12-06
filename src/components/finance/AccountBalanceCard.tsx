@@ -272,7 +272,7 @@ export function AccountBalanceCard({
     </section>
     </div>
     {chartOpen && trough && typeof document !== "undefined" && createPortal(
-      <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/30 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-lg sm:items-center" onClick={() => setChartOpen(false)}>
+      <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/30 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-lg sm:items-center" onClick={() => setChartOpen(false)}>
         <div role="dialog" aria-modal="true" aria-label={forecastLabel} className="flex max-h-[min(40rem,100%)] w-full max-w-md flex-col overflow-hidden rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-4 dark:border-[#30323B] dark:bg-[#12141A]" onClick={(event) => event.stopPropagation()}>
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -304,7 +304,7 @@ export function AccountBalanceCard({
       document.body,
     )}
     {open && typeof document !== "undefined" && createPortal(
-      <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/30 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-lg sm:items-center" onClick={() => setOpen(false)}>
+      <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/30 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-lg sm:items-center" onClick={() => setOpen(false)}>
         <div role="dialog" aria-modal="true" aria-label={t("showCalculation")} className="w-full max-w-md rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-4 dark:border-[#30323B] dark:bg-[#12141A]" onClick={(event) => event.stopPropagation()}>
           <div className="flex items-center justify-between gap-3">
             <p className="text-[17px] font-semibold text-[#111827] dark:text-[#F8F9FC]">{t("showCalculation")}</p>
