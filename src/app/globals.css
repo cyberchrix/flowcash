@@ -214,8 +214,41 @@ body {
   inherits: false;
 }
 
+.balance-highlight {
+  isolation: isolate;
+  background:
+    linear-gradient(165deg, rgb(16 12 38 / 22%), rgb(16 12 38 / 38%)),
+    linear-gradient(105deg, var(--color-flow-primary), var(--color-flow-violet) 50%, var(--color-flow-blue));
+}
+
+.balance-highlight::before {
+  content: "";
+  position: absolute;
+  inset: 20% -6% -8%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 87% 132%, rgb(255 255 255 / 13%) 0 53%, transparent 53.5%),
+    radial-gradient(ellipse at 8% 128%, rgb(255 255 255 / 9%) 0 50%, transparent 50.5%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .balance-highlight::before {
+    animation: balance-background-drift 2.4s ease-out both;
+  }
+}
+
+@keyframes balance-background-drift {
+  from {
+    transform: translate(-4%, 9%) scale(1.05);
+  }
+  to {
+    transform: none;
+  }
+}
+
 .balance-collapsing::after,
-.balance-shining::after {
+.balance-shining:not(.balance-highlight)::after {
   content: "";
   position: absolute;
   inset: 0;

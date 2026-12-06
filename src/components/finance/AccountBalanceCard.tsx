@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { ChevronDownIcon, EyeIcon, EyeSlashIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
+import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeSlashIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
 import { Odometer } from "@/components/finance/Odometer";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { AccountSelect } from "@/components/finance/AccountSelect";
@@ -119,19 +119,24 @@ export function AccountBalanceCard({
   const showForecast = periodKind !== "past";
   const calculationCents = showForecast ? balance.forecastCents : balance.currentCents;
   const openingEditable = accounts?.selectedId === accounts?.defaultId;
+  const highlighted = pinned && !collapsed;
+  const actionTone = highlighted
+    ? "bg-white/15 text-white hover:bg-white/25"
+    : "text-[#9299AC] hover:text-[#6B7280] dark:hover:text-[#F8F9FC]";
+  const forecastTone = highlighted ? "text-white" : tone(balance.forecastCents);
   const glide = { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.7 };
   const calculationButton = !collapsed ? (
-    <button type="button" onClick={() => setOpen(true)} aria-label={t("showCalculation")} aria-haspopup="dialog" className="-my-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#9299AC] hover:text-[#6B7280] dark:hover:text-[#F8F9FC]">
+    <button type="button" onClick={() => setOpen(true)} aria-label={t("showCalculation")} aria-haspopup="dialog" className={`-my-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${actionTone}`}>
       <InformationCircleIcon className="h-6 w-6" />
     </button>
   ) : null;
   return (
     <>
     <div ref={barRef} className={pinned ? `sticky top-0 z-20 lg:col-span-2 ${collapsed ? "bg-[#F5F7FA] py-4 -mb-4 dark:bg-[#0B0C10]" : "pt-4"}` : "pt-4"} style={pinned ? { order: -1 } : undefined}>
-    <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${collapsed ? "balance-collapsing !px-4 !py-3" : ""} ${returnedShine ? "balance-shining" : ""}`}>
+    <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${highlighted ? "balance-highlight !border-0 !px-6 !py-4" : ""} ${collapsed ? "balance-collapsing !px-4 !py-3" : ""} ${returnedShine ? "balance-shining" : ""}`}>
       <div className={collapsed ? "flex items-center gap-2" : undefined}>
         <div className={collapsed ? "contents" : "flex items-center gap-2"}>
-          <motion.p layout="position" transition={glide} className={muted}>
+          <motion.p layout="position" transition={glide} className={highlighted ? "mr-auto text-xs font-semibold uppercase tracking-wide text-white" : muted}>
             {pinned && !collapsed && periodKind === "current" ? t("availableToday") : title}
           </motion.p>
           <button
@@ -139,17 +144,18 @@ export function AccountBalanceCard({
             onClick={toggleDiscreet}
             aria-pressed={discreet}
             aria-label={discreet ? t("showAmounts") : t("hideAmounts")}
-            className={`-my-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-[#9299AC] transition-opacity duration-200 hover:text-[#6B7280] dark:hover:text-[#F8F9FC] ${collapsed ? "pointer-events-none absolute h-0 w-0 overflow-hidden opacity-0" : ""}`}
+            className={`-my-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-opacity duration-200 ${actionTone} ${collapsed ? "pointer-events-none absolute h-0 w-0 overflow-hidden opacity-0" : ""}`}
             tabIndex={collapsed ? -1 : undefined}
           >
             {discreet ? <EyeSlashIcon className="h-[18px] w-[18px]" /> : <EyeIcon className="h-[18px] w-[18px]" />}
           </button>
+          {highlighted && calculationButton}
         </div>
         <div className={collapsed ? "contents" : "mt-2 flex items-center gap-1"}>
-          <motion.p layout="position" transition={glide} className={`font-bold leading-none tracking-tight transition-[font-size] duration-300 ease-out motion-reduce:transition-none ${balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"} ${collapsed ? "text-[17px]" : "text-[42px]"}`}>
+          <motion.p layout="position" transition={glide} className={`font-bold leading-none tracking-tight transition-[font-size] duration-300 ease-out motion-reduce:transition-none ${highlighted ? "-ml-3 rounded-full py-2 pl-3 pr-4 text-[clamp(1.75rem,8vw,2.625rem)] text-white" : collapsed ? "text-[17px]" : "text-[42px]"} ${highlighted ? (!discreet && balance.currentCents >= 0 ? "bg-emerald-950/45" : "bg-black/25") : balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>
             <Odometer value={money(balance.currentCents)} />
           </motion.p>
-          {calculationButton}
+          {!highlighted && calculationButton}
         </div>
         {collapsed && showForecast && (
           <span className="balance-forecast-slide ml-auto flex items-center gap-2">
@@ -166,6 +172,7 @@ export function AccountBalanceCard({
         <div className="mb-3">
           <AccountSelect
             disabled={collapsed}
+            triggerTone={highlighted ? "light" : "muted"}
             accounts={accounts.items}
             selectedId={accounts.selectedId}
             defaultId={accounts.defaultId}
@@ -178,7 +185,7 @@ export function AccountBalanceCard({
       )}
       {showForecast && (
         <>
-          <div className={`mt-3 border-t ${line}`} />
+          {!highlighted && <div className={`mt-3 border-t ${line}`} />}
           {onOpenForecast ? (
             <button
               type="button"
@@ -187,27 +194,42 @@ export function AccountBalanceCard({
               aria-haspopup="dialog"
               tabIndex={collapsed ? -1 : undefined}
             >
-              <span className="text-sm text-[#6B7280] dark:text-[#A6ADBE]">{forecastLabel}</span>
+              <span className={`inline-flex items-center gap-1 text-sm ${highlighted ? "text-white" : "text-[#6B7280] dark:text-[#A6ADBE]"}`}>
+                {forecastLabel}
+                {highlighted && <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />}
+              </span>
               <span className="ml-auto flex items-center gap-1.5">
-                <span className={`whitespace-nowrap text-[17px] font-semibold leading-none tracking-tight ${tone(balance.forecastCents)}`}>
+                <span className={`whitespace-nowrap text-[17px] font-semibold leading-none tracking-tight ${forecastTone}`}>
                   <Odometer value={money(balance.forecastCents)} />
                 </span>
-                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[#A2185C] dark:text-[#A78BFA]">
-                  <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5">
-                    <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </span>
+                {!highlighted && (
+                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[#A2185C] dark:text-[#A78BFA]">
+                    <ChevronRightIcon aria-hidden="true" className="size-3.5" />
+                  </span>
+                )}
               </span>
             </button>
           ) : (
             <>
-              <p className={`mt-3 ${muted}`}>{forecastLabel}</p>
-              <p className={`mt-2 text-[32px] font-bold leading-none tracking-tight ${tone(balance.forecastCents)}`}>
+              <p className={`mt-3 ${highlighted ? "text-sm text-white" : muted}`}>{forecastLabel}</p>
+              <p className={`mt-2 text-[32px] font-bold leading-none tracking-tight ${highlighted ? "text-right" : ""} ${forecastTone}`}>
                 <Odometer value={money(balance.forecastCents)} />
               </p>
             </>
           )}
         </>
+      )}
+      {pinned && (
+        <dl className={`mt-2 grid grid-cols-2 gap-3 pt-2 text-white ${collapsed ? "invisible" : ""}`}>
+          <div className="min-w-0">
+            <dt className="text-xs font-medium uppercase tracking-wide">{t("income")}</dt>
+            <dd className="mt-1 break-words text-base font-semibold tabular-nums">{money(balance.incomeCents)}</dd>
+          </div>
+          <div className="min-w-0 text-right">
+            <dt className="text-xs font-medium uppercase tracking-wide">{t("spent")}</dt>
+            <dd className="mt-1 break-words text-base font-semibold tabular-nums">{money(balance.spentCents)}</dd>
+          </div>
+        </dl>
       )}
       </div>
       </div>

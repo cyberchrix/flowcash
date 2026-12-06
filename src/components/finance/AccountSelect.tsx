@@ -27,6 +27,7 @@ export function AccountSelect({
   defaultLabel,
   fallbackName,
   disabled = false,
+  triggerTone = "muted",
 }: {
   accounts: { id: string; name: string }[];
   selectedId: string;
@@ -36,6 +37,7 @@ export function AccountSelect({
   defaultLabel: string;
   fallbackName: string;
   disabled?: boolean;
+  triggerTone?: "muted" | "light";
 }) {
   const [position, setPosition] = useState<ReturnType<typeof menuPosition> | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -89,7 +91,7 @@ export function AccountSelect({
         aria-expanded={open}
         aria-label={chooseLabel}
         onClick={(event) => setPosition(open ? null : menuPosition(event.currentTarget))}
-        className="inline-flex max-w-full items-center gap-1 text-[15px] font-medium text-[#6B7280] dark:text-[#A6ADBE]"
+        className={`inline-flex max-w-full items-center gap-1 text-[15px] font-medium ${triggerTone === "light" ? "text-white" : "text-[#6B7280] dark:text-[#A6ADBE]"}`}
       >
         <span className="truncate">{current?.title || fallbackName}</span>
         <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}>
