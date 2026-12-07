@@ -51,7 +51,7 @@ export default function ExpensesPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const view = searchParams.get("view") === "detail" ? "detail" : "summary";
+  const view = searchParams.get("view") === "summary" ? "summary" : "detail";
   const { showSuccess, showError } = useToast();
   const { openAddExpenseModal } = useModal();
   const { t } = useLocale();
@@ -343,7 +343,7 @@ export default function ExpensesPage() {
   };
 
   const selectView = (next: "summary" | "detail") => {
-    router.replace(next === "detail" ? "/expenses?view=detail" : "/expenses", { scroll: false });
+    router.replace(next === "summary" ? "/expenses?view=summary" : "/expenses", { scroll: false });
   };
 
   if (authLoading || (view === "detail" && loading)) {
@@ -364,16 +364,17 @@ export default function ExpensesPage() {
 
       <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4">
         <div className="grid grid-cols-2 rounded-full bg-white p-1 dark:bg-white/5">
-          {(["summary", "detail"] as const).map((key) => (
+          {(["detail", "summary"] as const).map((key) => (
             <button
               key={key}
               type="button"
+              aria-pressed={view === key}
               onClick={() => selectView(key)}
               className={`rounded-full px-3 py-2 text-sm font-medium ${
                 view === key ? "bg-flow-primary text-white" : "text-gray-500 dark:text-gray-400"
               }`}
             >
-              {t(key === "summary" ? "overview" : "detail")}
+              {t(key === "summary" ? "overview" : "expensePlan")}
             </button>
           ))}
         </div>
@@ -388,21 +389,24 @@ export default function ExpensesPage() {
         >
           <div className="mb-2 flex items-center justify-between gap-3">
             <h1 className="text-xs font-semibold uppercase text-gray-900 dark:text-white/50">
-              My Expenses
+              {t("plannedExpenses")}
             </h1>
             <button
               type="button"
               onClick={openAddExpenseModal}
-              aria-label="Add expense"
+              aria-label={t("addExpense")}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-flow-primary text-white shadow-flowSoft hover:bg-flow-primary/90"
             >
               <PlusIcon className="h-5 w-5" />
             </button>
           </div>
-          <p className="text-sm text-flowTextMuted dark:text-gray-400 mb-4">
-            Manage your expenses by category
-          </p>
-          {user && <ReconciliationSummary userId={user.id} expenses={expenses} onActual={setActuals} />}
+          <details className="group mb-4">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm text-gray-600 dark:text-gray-300 [&::-webkit-details-marker]:hidden">
+              {t("expensePlanComparison")}
+              <ChevronDownIcon aria-hidden="true" className="size-4 group-open:rotate-180" />
+            </summary>
+            <ReconciliationSummary userId={user.id} expenses={expenses} onActual={setActuals} />
+          </details>
 
           {error && (
             <div className="mb-4 rounded-lg bg-red-50 border border-red-200 dark:bg-red-900/20 dark:border-red-700 px-4 py-3 text-sm text-red-700 dark:text-red-300">
@@ -672,6 +676,15 @@ export default function ExpensesPage() {
                   onChange={(e) => setEditLabel(e.target.value)}
                   className="w-full text-base font-medium text-gray-900 dark:text-white bg-white dark:bg-gray-700 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded focus:border-flow-primary focus:outline-none focus:ring-1 focus:ring-flow-primary mb-1"
                   placeholder="Label"
+                  style={{ fontSize: '16px' }}
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  className="w-full text-base text-gray-900 dark:text-white bg-white dark:bg-gray-700 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded focus:border-flow-primary focus:outline-none focus:ring-1 focus:ring-flow-primary mb-1"
+                  aria-label={t("plannedExpenseAmount")}
                   autoFocus
                   style={{ fontSize: '16px' }}
                 />
@@ -688,15 +701,6 @@ export default function ExpensesPage() {
                     </option>
                   ))}
                 </select>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={editAmount}
-                  onChange={(e) => setEditAmount(e.target.value)}
-                  className="w-full text-base text-gray-900 dark:text-white bg-white dark:bg-gray-700 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded focus:border-flow-primary focus:outline-none focus:ring-1 focus:ring-flow-primary mb-1"
-                  placeholder="Amount"
-                  style={{ fontSize: '16px' }}
-                />
                 <select
                   value={editDay}
                   onChange={(e) => setEditDay(Number(e.target.value))}
@@ -761,12 +765,18 @@ export default function ExpensesPage() {
               </>
             ) : (
               <>
-                <span className={`money text-base font-semibold ${isActive ? "text-flow-primary" : "text-gray-400 dark:text-gray-500"}`}>
-                  {formatCurrency(
-                    Number(expense.amount),
-                    expense.currency
-                  )}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => handleEdit(expense)}
+                  disabled={deletingId === expense.id || editingId !== null}
+                  aria-label={t("editPlannedExpense", { name: expense.label })}
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1.5 text-sm font-semibold tabular-nums hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/10 ${isActive ? "text-[#A2185C] dark:text-[#FF74B1]" : "text-gray-500 dark:text-gray-400"}`}
+                >
+                  <span className="money">
+                    {formatCurrency(Number(expense.amount), expense.currency)}
+                  </span>
+                  <PencilIcon aria-hidden="true" className="size-4 shrink-0" />
+                </button>
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -785,17 +795,6 @@ export default function ExpensesPage() {
                   ) : (
                     <EyeSlashIcon className="h-5 w-5" />
                   )}
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleEdit(expense);
-                  }}
-                  disabled={deletingId === expense.id || editingId !== null}
-                  className="p-2 text-blue-500 dark:text-white hover:bg-blue-50 dark:hover:bg-white/10 rounded-lg transition-colors disabled:opacity-50"
-                  title="Edit"
-                >
-                  <PencilIcon className="h-5 w-5" />
                 </button>
                 <button
                   onClick={(e) => {

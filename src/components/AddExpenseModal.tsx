@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { ChevronDownIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { useLocale } from "@/contexts/LocaleContext";
 import { Modal } from "./Modal";
 import { Category } from "@/types";
 import { createExpense } from "@/lib/supabase/expenses";
@@ -8,7 +10,11 @@ import { dayToDateString, ordinal } from "@/lib/date";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { expenseCategoryChoices } from "@/lib/transactions/bankCategories";
-import { isVariableSpendCategory } from "@/lib/transactions/categoryNames";
+import { categoryBankLabel, isVariableSpendCategory } from "@/lib/transactions/categoryNames";
+
+function foldCategory(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
 
 const daysOfMonth = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -32,6 +38,9 @@ export function AddExpenseModal({
   onExpenseAdded,
 }: AddExpenseModalProps) {
   const { user } = useAuth();
+  const { locale, t } = useLocale();
+  const categoryPicker = useRef<HTMLDetailsElement>(null);
+  const [categoryQuery, setCategoryQuery] = useState("");
   const { showSuccess, showError } = useToast();
   const [label, setLabel] = useState("");
   const [amount, setAmount] = useState("");
@@ -45,6 +54,21 @@ export function AddExpenseModal({
 
   // Mettre à jour la catégorie sélectionnée quand la liste change
   const choices = expenseCategoryChoices(categories.flatMap((category) => category.id ? [{ id: category.id, name: category.name, nameEn: category.nameEn ?? null, color: category.color, parentId: category.parentId ?? null }] : []));
+
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  const options = choices.map((choice) => {
+    const category = byId.get(choice.id);
+    const parent = choice.parentId ? byId.get(choice.parentId) : undefined;
+    const frenchLabel = [parent && categoryBankLabel(parent), category && categoryBankLabel(category)].filter(Boolean).join(" · ");
+    return {
+      ...choice,
+      displayLabel: locale === "fr" && frenchLabel ? frenchLabel : choice.label,
+      searchable: foldCategory(`${choice.label} ${frenchLabel} ${choice.name}`),
+    };
+  });
+  const selectedOption = options.find((option) => option.id === selectedCategory?.id);
+  const search = foldCategory(categoryQuery);
+  const visibleOptions = options.filter((option) => option.searchable.includes(search));
 
   useEffect(() => {
     if (choices.length > 0 && (!selectedCategory || !choices.some((choice) => choice.id === selectedCategory.id))) {
@@ -115,7 +139,7 @@ export function AddExpenseModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Add Expense">
+    <Modal isOpen={isOpen} onClose={onClose} title={t("addExpense")}>
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
           <div className="rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300">
@@ -123,7 +147,7 @@ export function AddExpenseModal({
           </div>
         )}
 
-        {categories.length === 0 && (
+        {options.length === 0 && (
           <div className="rounded-lg bg-yellow-50 dark:bg-yellow-900/30 border border-yellow-200 dark:border-yellow-800 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-300">
             ⚠️ No categories available. Default categories should be created automatically on registration.
           </div>
@@ -194,46 +218,54 @@ export function AddExpenseModal({
           </select>
         </div>
 
-        {/* Category */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-white mb-2">
-            Category
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            {categories.length === 0 ? (
-              <div className="col-span-2 text-sm text-gray-500 dark:text-gray-400 text-center py-4">
-                No categories available. Please create categories in settings.
-              </div>
-            ) : (
-              choices.map((category) => (
-                <button
-                  key={category.id}
-                  type="button"
-                  onClick={() => setSelectedCategory(categories.find((item) => item.id === category.id) ?? null)}
-                  className={`flex items-center gap-2 rounded-lg border-2 px-4 py-3 transition-all ${
-                    selectedCategory?.id === category.id
-                      ? "border-flow-primary bg-flow-primary/5 dark:bg-flow-primary/20"
-                      : "border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 bg-white dark:bg-gray-700"
-                  }`}
-                >
-                  <span
-                    className="h-3 w-3 rounded-full"
-                    style={{ backgroundColor: category.color }}
+        {options.length > 0 && (
+          <div>
+            <p className="mb-2 text-sm font-medium text-gray-700 dark:text-white">{t("category")}</p>
+            <details ref={categoryPicker} className="group rounded-xl border border-gray-200 dark:border-white/15" onToggle={(event) => {
+              if (!event.currentTarget.open) setCategoryQuery("");
+            }}>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium text-gray-900 dark:text-white [&::-webkit-details-marker]:hidden">
+                {selectedOption && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: selectedOption.color }} />}
+                <span className="min-w-0 flex-1">{selectedOption?.displayLabel ?? t("category")}</span>
+                <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-gray-500 group-open:rotate-180 dark:text-gray-300" />
+              </summary>
+              <div className="space-y-2 border-t border-gray-200 p-2 dark:border-white/10">
+                <div className="relative">
+                  <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-gray-500" />
+                  <input
+                    type="search"
+                    value={categoryQuery}
+                    onChange={(event) => setCategoryQuery(event.currentTarget.value)}
+                    aria-label={t("searchCategories")}
+                    placeholder={t("searchCategories")}
+                    className="w-full rounded-lg bg-gray-100 py-2 pl-8 pr-2 text-base text-gray-900 dark:bg-white/10 dark:text-white"
                   />
-                  <span
-                    className={`text-sm font-medium ${
-                      selectedCategory?.id === category.id
-                        ? "text-flow-primary dark:text-flow-primary"
-                        : "text-gray-700 dark:text-white"
-                    }`}
-                  >
-                    {category.label}
-                  </span>
-                </button>
-              ))
-            )}
+                </div>
+                <div className="max-h-36 overflow-y-auto overscroll-contain">
+                  {visibleOptions.length === 0 && <p className="px-2 py-2 text-sm text-gray-500 dark:text-gray-400">{t("noCategoryMatch")}</p>}
+                  {visibleOptions.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={option.id === selectedCategory?.id}
+                      onClick={() => {
+                        setSelectedCategory(byId.get(option.id) ?? null);
+                        if (categoryPicker.current) {
+                          categoryPicker.current.open = false;
+                          categoryPicker.current.querySelector("summary")?.focus();
+                        }
+                      }}
+                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm text-gray-800 hover:bg-gray-100 aria-pressed:bg-flow-primary/10 dark:text-white dark:hover:bg-white/10"
+                    >
+                      <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: option.color }} />
+                      {option.displayLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </details>
           </div>
-        </div>
+        )}
 
         {/* Boutons d'action */}
         <div className="flex gap-3 pt-4">
@@ -247,7 +279,7 @@ export function AddExpenseModal({
           </button>
           <button
             type="submit"
-            disabled={isSubmitting || categories.length === 0}
+            disabled={isSubmitting || !selectedOption}
             className="flex-1 rounded-lg bg-flow-primary px-4 py-2 text-sm font-medium text-white hover:bg-flow-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isSubmitting ? "Adding..." : "Add Expense"}
