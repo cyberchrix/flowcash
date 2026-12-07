@@ -4,6 +4,7 @@ export type Locale = "en" | "fr";
 
 export const messages = {
   en: {
+    loaderBaseline: "Your accounts today. Your decisions for tomorrow.",
     analytics: "Summary",
     syncedOn: "Synced on {date} at {time}",
     syncedAt: "Synced at {time}",
@@ -294,6 +295,7 @@ export const messages = {
     deleteAccountFailed: "Could not delete the account",
   },
   fr: {
+    loaderBaseline: "Tes comptes aujourd’hui. Tes décisions pour demain.",
     analytics: "Synthèse",
     syncedOn: "Synchronisé le {date} à {time}",
     syncedAt: "Synchronisé à {time}",

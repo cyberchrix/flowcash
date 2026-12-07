@@ -208,6 +208,35 @@ body {
   }
 }
 
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports ((background-clip: text) or (-webkit-background-clip: text)) {
+    .loading-baseline {
+      --baseline-ink: #4b5563;
+      --baseline-reflection: #7c3aed;
+      background-image: linear-gradient(105deg, var(--baseline-ink) 37%, var(--baseline-reflection) 48% 52%, var(--baseline-ink) 63%);
+      background-size: 250% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: loading-baseline-reflection 650ms ease-in-out infinite alternate;
+    }
+
+    .dark .loading-baseline {
+      --baseline-ink: #a6adbe;
+      --baseline-reflection: #ffffff;
+    }
+  }
+}
+
+@keyframes loading-baseline-reflection {
+  from {
+    background-position: 72% 50%;
+  }
+  to {
+    background-position: 0 50%;
+  }
+}
+
 @property --balance-shine {
   syntax: "<angle>";
   initial-value: 0deg;
