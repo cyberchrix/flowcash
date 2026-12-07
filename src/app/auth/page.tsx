@@ -1,26 +1,39 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
 
 // Force dynamic rendering to avoid build-time errors with Supabase
 export const dynamic = "force-dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { enterGuest } from "@/lib/guest/session";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { useAuth } from "@/hooks/useAuth";
 import { motion } from "framer-motion";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
+import { useLocale } from "@/contexts/LocaleContext";
+import { signUpWithEmail } from "./signup";
 
 export default function AuthPage() {
+  return <Suspense fallback={<LoadingScreen />}><AuthForm /></Suspense>;
+}
+
+function AuthForm() {
   const { user, loading: authLoading } = useAuth();
+  const { t } = useLocale();
   const router = useRouter();
+  const callbackError = useSearchParams().get("error");
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signupPending, setSignupPending] = useState(false);
+  const displayedError = error ?? (callbackError === "confirmation"
+    ? t("authConfirmationInvalid")
+    : callbackError === "confirmation-session" ? t("authConfirmationSession")
+    : callbackError === "callback" ? t("authCallbackFailed") : null);
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -65,15 +78,23 @@ export default function AuthPage() {
     try {
       if (isLogin) {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error?.code === "email_not_confirmed") {
+          setError(t("authEmailNotConfirmed"));
+          return;
+        }
         if (error) throw error;
         router.push("/");
         router.refresh();
       } else {
-        const { data, error } = await supabase.auth.signUp({ email, password });
-        if (error) throw error;
-        if (!data.user) throw new Error("L'inscription a échoué. Vérifiez vos informations.");
-        router.push("/");
-        router.refresh();
+        const signupError = await signUpWithEmail(email, password, `${window.location.origin}/auth/callback?flow=signup`);
+        if (signupError) {
+          setError(t(signupError));
+          return;
+        }
+        setPassword("");
+        setIsLogin(true);
+        setSignupPending(true);
+        if (callbackError) router.replace("/auth");
       }
     } catch (err: any) {
       let errorMessage = err?.message || "Une erreur est survenue";
@@ -117,10 +138,15 @@ export default function AuthPage() {
           </p>
         </div>
 
-        {error && (
-          <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
-            {error}
+        {displayedError && (
+          <div role="alert" className="mb-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+            {displayedError}
           </div>
+        )}
+        {signupPending && (
+          <p role="status" className="mb-4 rounded-2xl border border-[#E6E8EE] bg-white/80 px-4 py-3 text-sm text-[#111827] dark:border-[#30323B] dark:bg-[#12141A]/80 dark:text-[#F8F9FC]">
+            {t("authCheckEmail")}
+          </p>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3">
@@ -222,6 +248,8 @@ export default function AuthPage() {
             onClick={() => {
               setIsLogin((value) => !value);
               setError(null);
+              setSignupPending(false);
+              if (callbackError) router.replace("/auth");
             }}
             className="block w-full text-[13px] text-[#9299AC] hover:text-[#6B7280] dark:hover:text-[#A6ADBE]"
           >

@@ -1,49 +1,31 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createCookieClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
-  const requestUrl = new URL(request.url);
-  const code = requestUrl.searchParams.get("code");
-  const next = requestUrl.searchParams.get("next") ?? "/";
+  const { origin, searchParams } = new URL(request.url);
+  const code = searchParams.get("code");
+  const tokenHash = searchParams.get("token_hash");
+  const isSignup = searchParams.get("flow") === "signup";
+  const redirect = (path: string) => NextResponse.redirect(new URL(path, origin), {
+    headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+  });
 
-  if (code) {
-    const cookieStore = await cookies();
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          get(name: string) {
-            return cookieStore.get(name)?.value;
-          },
-          set(name: string, value: string, options: CookieOptions) {
-            try {
-              cookieStore.set({ name, value, ...options });
-            } catch (error) {
-              // Handle cookie setting error (might happen if called from Server Component)
-            }
-          },
-          remove(name: string, options: CookieOptions) {
-            try {
-              cookieStore.set({ name, value: "", ...options });
-            } catch (error) {
-              // Handle cookie removal error
-            }
-          },
-        },
-      }
-    );
+  const failurePath = isSignup ? "/auth?error=confirmation" : "/auth?error=callback";
+  const supabase = await createCookieClient();
+  const result = isSignup && tokenHash
+    ? await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "email" })
+    : code ? await supabase.auth.exchangeCodeForSession(code) : null;
 
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    
-    if (error) {
-      console.error("Error exchanging code for session:", error);
-      return NextResponse.redirect(new URL(`/auth?error=${encodeURIComponent(error.message)}`, requestUrl.origin));
-    }
+  if (isSignup && code && !tokenHash && (
+    result?.error?.name === "AuthPKCEGrantCodeExchangeError" ||
+    result?.error?.code === "bad_code_verifier" ||
+    result?.error?.code === "flow_state_not_found"
+  )) {
+    return redirect("/auth?error=confirmation-session");
   }
+  if (!result || result.error || !result.data.session) return redirect(failurePath);
 
-  // Redirect to the specified path or home
-  return NextResponse.redirect(new URL(next, requestUrl.origin));
+  const path = searchParams.get("next");
+  const next = new URL(path?.startsWith("/") && !path.startsWith("//") ? path : "/", origin);
+  return redirect(next.origin === origin ? next.href : "/");
 }
-

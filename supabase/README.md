@@ -49,6 +49,18 @@ Stocke les paramètres utilisateur (salaire net, devise par défaut).
 
 Le script `seed.sql` créera automatiquement les catégories par défaut pour chaque nouvel utilisateur qui s'inscrit.
 
+## Confirmation des inscriptions par e-mail
+
+Dans le projet Supabase hébergé, activez **Confirm email** pour le fournisseur Email. Configurez la **Site URL** d’Availo et ajoutez l’URL `/auth/callback?flow=signup` de chaque environnement autorisé aux redirections Auth. En production, configurez le serveur SMTP qui envoie les confirmations.
+
+Le modèle **Confirm signup** peut utiliser le lien standard `{{ .ConfirmationURL }}` pour une confirmation dans le navigateur d’inscription. Pour permettre la confirmation depuis un autre navigateur ou appareil, utilisez ce lien dans le modèle.
+
+```html
+<a href="{{ .RedirectTo }}&amp;token_hash={{ .TokenHash }}">Confirmer mon adresse / Confirm my email</a>
+```
+
+Le parcours d’inscription transmet déjà `?flow=signup` dans `.RedirectTo`.
+
 ## Row Level Security (RLS)
 
 Toutes les tables ont RLS activé avec des politiques qui garantissent que :
