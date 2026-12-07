@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createCookieClient } from "@/lib/supabase/server";
 import { accountKey, openingApplies } from "@/lib/finance/accounts";
 import { assistantChart, collectChartSource, type ChartSources } from "@/lib/finance/assistantChart";
+import { assistantFeedbackContext, cleanAssistantHistory } from "@/lib/finance/assistantConversation";
 import { formatAssistantReply } from "@/lib/finance/assistantReply";
 import { monthStartForRule, readPaydayRule } from "@/lib/finance/salaryPeriod";
 import { assistantMonthArguments, resolveAssistantMonth } from "@/lib/finance/assistantPeriod";
@@ -103,22 +104,6 @@ type ChatMessage = {
   tool_call_id?: string;
 };
 
-function cleanHistory(value: unknown): { role: "user" | "assistant"; content: string }[] {
-  if (!Array.isArray(value)) return [];
-  const messages: { role: "user" | "assistant"; content: string }[] = [];
-  for (const item of value.slice(-8)) {
-    if (!item || typeof item !== "object") continue;
-    const message = item as { role?: unknown; content?: unknown };
-    if ((message.role !== "user" && message.role !== "assistant") || typeof message.content !== "string") continue;
-    const content = (message.role === "assistant"
-      ? message.content.replace(/\r\n/g, "\n").replace(/[^\S\n]+/g, " ")
-      : message.content.replace(/\s+/g, " ")
-    ).trim().slice(0, 2000);
-    if (!content) continue;
-    messages.push({ role: message.role, content });
-  }
-  return messages;
-}
 
 function cleanGuestOperations(value: unknown): AgentOperation[] {
   if (!Array.isArray(value)) return [];
@@ -291,7 +276,7 @@ export async function POST(request: Request) {
   const discreet = body?.discreet === true;
   const paydayRule = readPaydayRule(body?.paydayRule);
   const monthStart = monthStartForRule(body?.monthStart === "calendar" ? "calendar" : "salary", paydayRule);
-  const history = cleanHistory(body?.messages);
+  const history = cleanAssistantHistory(body?.messages);
   const question = history.filter((message) => message.role === "user").at(-1)?.content ?? "";
   const prior = history.slice(0, -1);
   if (!question) return NextResponse.json({ error: "empty" }, { status: 400 });
@@ -344,6 +329,7 @@ export async function POST(request: Request) {
     `Today is ${ledger.today}. The current period is ${ledger.current}.`,
     "For an unqualified month, use its most recent occurrence relative to today, except when the user explicitly established a year for this follow-up. Never infer the year from an earlier assistant answer. If the user is comparing several explicit years and a follow-up leaves the year unclear, ask which year.",
     requestedMonth ? `The latest user question explicitly narrows the request to month ${requestedMonth}. Preserve its subject from the conversation. Use exactly this month and year for the tool and the answer.` : "",
+    assistantFeedbackContext(prior),
     "Start with a short, standalone direct answer on the first line. Put any explanation or markdown list on later lines. Wrap key amounts in **bold**.",
     "Reply with JSON only, with keys reply, chart, source, and estimate. Use histogram to compare months or periods, bars to compare categories or merchants, and none for a single amount. Do not invent chart values. Set source to the sourceRef from the tool result that supports the headline, or null if several incompatible scopes are needed. Set estimate to true for a forecast or expected spending, and false for posted amounts and the current balance. For a clarification, put only the question in reply and use chart none, source null, and estimate false.",
     discreet ? "Discreet mode is on. Do not include any digit, amount, percentage, or currency sign." : "",

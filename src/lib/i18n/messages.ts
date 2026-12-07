@@ -4,6 +4,13 @@ export type Locale = "en" | "fr";
 
 export const messages = {
   en: {
+    assistantReplyActions: "Reply actions",
+    assistantHelpful: "Helpful answer",
+    assistantNotHelpful: "Unhelpful answer",
+    assistantCopy: "Copy reply",
+    assistantCopyDiscreet: "Turn off discreet mode to copy this reply",
+    assistantCopied: "Reply copied",
+    assistantCopyError: "Could not copy the reply.",
     deviceBiometricsUnlock: "Unlock with this device",
     deviceBiometricsChecking: "Verifying with your device…",
     deviceBiometricsError: "Device verification failed. You can try again or use your Availo PIN.",
@@ -415,6 +422,13 @@ export const messages = {
     deleteAccountFailed: "Could not delete the account",
   },
   fr: {
+    assistantReplyActions: "Actions sur la réponse",
+    assistantHelpful: "Réponse utile",
+    assistantNotHelpful: "Réponse peu utile",
+    assistantCopy: "Copier la réponse",
+    assistantCopyDiscreet: "Désactive le mode discret pour copier cette réponse",
+    assistantCopied: "Réponse copiée",
+    assistantCopyError: "Impossible de copier la réponse.",
     deviceBiometricsUnlock: "Déverrouiller avec cet appareil",
     deviceBiometricsChecking: "Vérification avec ton appareil…",
     deviceBiometricsError: "La vérification a échoué. Réessaie ou utilise ton PIN Availo.",

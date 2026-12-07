@@ -60,3 +60,11 @@ export function assistantBlocks(value: string): AssistantBlock[] {
   flush();
   return blocks;
 }
+
+export function assistantReplyPlainText(value: string) {
+  return assistantBlocks(value).map((block) =>
+    block.type === "paragraph" ? block.text : block.items.map((item, index) =>
+      `${block.ordered ? `${index + 1}.` : "•"} ${item}`
+    ).join("\n")
+  ).join("\n\n").replace(/\*\*([^*]+)\*\*/g, "$1");
+}

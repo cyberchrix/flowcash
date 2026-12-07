@@ -3,23 +3,26 @@
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowUpIcon, ClipboardDocumentIcon, HandThumbDownIcon, HandThumbUpIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { HandThumbDownIcon as HandThumbDownSolidIcon, HandThumbUpIcon as HandThumbUpSolidIcon } from "@heroicons/react/24/solid";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { useLocale } from "@/contexts/LocaleContext";
+import { useToast } from "@/contexts/ToastContext";
 import { accountPaydayRule } from "@/lib/finance/accountPayday";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { isGuestUser } from "@/lib/guest/session";
 import { guestCategories, guestExpenses, guestOpenings, guestTransactions } from "@/lib/guest/data";
 import { AssistantChart, AssistantBar } from "@/lib/finance/assistantChart";
-import { assistantBlocks } from "@/lib/finance/assistantReply";
+import { assistantBlocks, assistantReplyPlainText } from "@/lib/finance/assistantReply";
+import type { AssistantFeedback, AssistantMessage } from "@/lib/finance/assistantConversation";
 import { operationsFromBank } from "@/lib/finance/spendingAgent";
 import { formatMoney, formatMonthLabel, formatShortMonth, formatTransactionDate } from "@/lib/i18n/messages";
 
 import { ASSISTANT_FORECAST_KEY, saveAssistantEvidence } from "@/lib/finance/assistantSource";
 
-type Turn = { role: "user" | "assistant"; content: string; chart?: AssistantChart | null; source?: string | null; context?: string; forecast?: string; accountId?: string };
+type Turn = AssistantMessage & { chart?: AssistantChart | null; source?: string | null; context?: string; forecast?: string; accountId?: string; answerIndex?: number };
 
 const ASSISTANT_INTRO_KEY = "availo.assistant-intro";
 
@@ -196,6 +199,52 @@ function AssistantReply({ text, chart, source, context, locale, sourceLabel, det
   );
 }
 
+function AssistantReplyActions({ content, feedback, onRate, discreet }: {
+  content: string;
+  feedback?: AssistantFeedback;
+  onRate: (value: AssistantFeedback) => void;
+  discreet: boolean;
+}) {
+  const { t } = useLocale();
+  const { showSuccess, showError } = useToast();
+  const copyBlocked = discreet && /\p{N}/u.test(content);
+  const actionClass = "grid size-9 place-items-center rounded-lg hover:bg-black/5 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-flow-primary disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-white";
+  const inactive = "text-gray-500 dark:text-[#A6ADBE]";
+  const copyLabel = t(copyBlocked ? "assistantCopyDiscreet" : "assistantCopy");
+
+  const copy = async () => {
+    if (copyBlocked) return;
+    try {
+      await navigator.clipboard.writeText(assistantReplyPlainText(content));
+      showSuccess(t("assistantCopied"));
+    } catch {
+      showError(t("assistantCopyError"));
+    }
+  };
+
+  return (
+    <div role="group" aria-label={t("assistantReplyActions")} className="mt-1 flex items-center gap-0.5">
+      {([
+        ["up", "assistantHelpful", HandThumbUpIcon, HandThumbUpSolidIcon],
+        ["down", "assistantNotHelpful", HandThumbDownIcon, HandThumbDownSolidIcon],
+      ] as const).map(([value, label, OutlineIcon, SolidIcon]) => {
+        const selected = feedback === value;
+        const Icon = selected ? SolidIcon : OutlineIcon;
+        return (
+          <button key={value} type="button" aria-label={t(label)} title={t(label)} aria-pressed={selected}
+            onClick={() => onRate(value)}
+            className={`${actionClass} ${selected ? "bg-[#6D4AFF]/10 text-[#5935D6] dark:text-[#C4B5FD]" : inactive}`}>
+            <Icon aria-hidden="true" className="size-4" />
+          </button>
+        );
+      })}
+      <button type="button" aria-label={copyLabel} title={copyLabel} disabled={copyBlocked} onClick={copy} className={`${actionClass} ${inactive}`}>
+        <ClipboardDocumentIcon aria-hidden="true" className="size-4" />
+      </button>
+    </div>
+  );
+}
+
 export function AssistantWindow() {
   const pathname = usePathname();
   const { user } = useAuth();
@@ -213,7 +262,7 @@ export function AssistantWindow() {
   const thread = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const memory = useRef<{ role: "user" | "assistant"; content: string }[]>([]);
+  const memory = useRef<AssistantMessage[]>([]);
 
   useEffect(() => {
     if (entrance === "intro" && reduceMotion) window.localStorage.setItem(ASSISTANT_INTRO_KEY, "1");
@@ -244,7 +293,7 @@ export function AssistantWindow() {
 
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight });
-  }, [turns, pending, open]);
+  }, [turns.length, pending, open]);
 
   if (pathname === "/auth" || !user) return null;
 
@@ -289,6 +338,7 @@ export function AssistantWindow() {
         }),
       });
       const payload = await response.json().catch(() => null);
+      const answerIndex = response.ok && typeof payload?.reply === "string" ? memory.current.length : undefined;
       const reply = typeof payload?.reply === "string"
         ? payload.reply
         : t(payload?.error === "credit" ? "assistantCredit" : payload?.error === "auth" ? "assistantSignIn" : "assistantUnavailable");
@@ -309,7 +359,7 @@ export function AssistantWindow() {
         : null;
       const context = [payload?.estimate === true ? t("assistantEstimate") : "", period, account].filter(Boolean).join(" · ");
       setTurns((current) => [...current, {
-        role: "assistant", content: reply, chart: readChart(payload?.chart), source, context, forecast, accountId: selectedId ?? "",
+        role: "assistant", content: reply, chart: readChart(payload?.chart), source, context, forecast, accountId: selectedId ?? "", answerIndex,
       }]);
     } catch {
       const reply = t("assistantUnavailable");
@@ -321,7 +371,17 @@ export function AssistantWindow() {
   }
 
   function clearChat() {
+    memory.current = [];
     setTurns([]);
+  }
+
+  function rateReply({ answerIndex }: Turn, rating: AssistantFeedback) {
+    if (answerIndex === undefined) return;
+    const reply = memory.current[answerIndex];
+    if (reply?.role !== "assistant") return;
+    const feedback = reply.feedback === rating ? undefined : rating;
+    memory.current = memory.current.map((message, index) => index === answerIndex ? { ...message, feedback } : message);
+    setTurns((current) => current.map((turn) => turn.answerIndex === answerIndex ? { ...turn, feedback } : turn));
   }
 
   function submit(event: FormEvent) {
@@ -387,6 +447,7 @@ export function AssistantWindow() {
               {turns.map((turn, index) => (
                 <div key={`${turn.role}-${index}`} className={`max-w-[92%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${turn.role === "user" ? "ml-auto bg-[#6D4AFF] text-white" : "w-full bg-gray-100 text-gray-900 dark:bg-[#262A35] dark:text-gray-100"}`}>
                   {turn.role === "assistant" ? (
+                    <>
                     <AssistantReply
                       text={turn.content}
                       chart={turn.chart}
@@ -404,6 +465,11 @@ export function AssistantWindow() {
                         setOpen(false);
                       }}
                     />
+                    {turn.answerIndex !== undefined && (
+                      <AssistantReplyActions content={turn.content} feedback={turn.feedback} discreet={discreet}
+                        onRate={(value) => rateReply(turn, value)} />
+                    )}
+                    </>
                   ) : turn.content}
                 </div>
               ))}
