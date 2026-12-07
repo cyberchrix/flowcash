@@ -28,10 +28,16 @@ export function resolveAssistantMonth(question: string, previousQuestion: string
   return `${resolvedYear}-${String(month).padStart(2, "0")}`;
 }
 
-export function assistantMonthArguments(name: string, args: Record<string, unknown>, month: string | null) {
+export function assistantMonthArguments(name: string, args: Record<string, unknown>, month: string | null, useSalaryPeriod = false) {
   if (!month) return args;
   if (name === "spending_total" || name === "find_operations") {
-    return { ...args, from: month, to: month };
+    const resolved = { ...args };
+    delete resolved.period;
+    delete resolved.from;
+    delete resolved.to;
+    return useSalaryPeriod && args.basis !== "income"
+      ? { ...resolved, period: month }
+      : { ...resolved, from: month, to: month };
   }
   if (name === "period_detail" || name === "top_merchants" || name === "period_outlook") {
     return { ...args, period: month };

@@ -284,6 +284,7 @@ export function ForecastPopup({
   open,
   onClose,
   periodEnd,
+  estimatedPayday,
   today,
   currentCents,
   days,
@@ -297,6 +298,7 @@ export function ForecastPopup({
   open: boolean;
   onClose: () => void;
   periodEnd: string;
+  estimatedPayday?: string;
   today: string;
   currentCents: number;
   days: ForecastDayPoint[];
@@ -496,6 +498,7 @@ export function ForecastPopup({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
           <section className="rounded-[20px] border border-[#E6E8EE] bg-white px-4 py-3 dark:border-[#30323B] dark:bg-[#12141A]">
             <p className={muted}>{t("projectedOn", { date: formatLongDayMonth(path.at(-1)?.date ?? periodEnd, locale) })}</p>
+            {estimatedPayday && <p className={muted}>{t("accountPaydayEstimated", { date: formatLongDayMonth(estimatedPayday, locale) })}</p>}
             <p className={`mt-1.5 text-[28px] font-bold leading-none tracking-tight ${tone(stats.forecastCents)}`}>
               {discreet ? "••••" : <Odometer value={money(stats.forecastCents)} />}
             </p>

@@ -1,6 +1,6 @@
 import { nextBusinessDay, upcomingFixedCharges, type PlannedCharge } from "./budget";
-import { daysInMonth, monthRange, monthsTouched, overlaps, parseISODate, shiftDate } from "./period";
-import { expectedPayday } from "./salaryPeriod";
+import { daysInMonth, monthRange, monthsTouched, overlaps, parseISODate, shiftAnchor, shiftDate } from "./period";
+import { configuredPeriodPayday, expectedPayday, type PaydayRule } from "./salaryPeriod";
 
 export type TroughCharge = { label: string; amountCents: number; due: string };
 
@@ -39,6 +39,12 @@ export function nextPaydayOn(paydays: Iterable<string>, today: string): string |
 /** Next payday from the books, projected from the last one, or five days before the month end. Weekend paydays move to the following Monday. */
 export function resolveNextPayday(paydays: Iterable<string>, after: string, fundedMonth: string): string {
   return nextBusinessDay(nextPaydayOn(paydays, after) ?? expectedPayday(fundedMonth));
+}
+
+export function fundedPeriodEnd(paydays: ReadonlyMap<string, string>, start: string, month: string, rule?: PaydayRule | null) {
+  const nextMonth = shiftAnchor("month", `${month}-01`, 1).slice(0, 7);
+  const nextPayday = configuredPeriodPayday(paydays, nextMonth, rule) ?? resolveNextPayday(paydays.values(), start, month);
+  return shiftDate(nextPayday, -1);
 }
 
 /** Fixed charges from the period start through the day before payday, including one already due that has not been debited. Variable charges stay out. */

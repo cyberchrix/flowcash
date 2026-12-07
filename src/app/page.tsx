@@ -4,14 +4,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AdjustmentsHorizontalIcon } from "@heroicons/react/24/outline";
+import { AdjustmentsHorizontalIcon, ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
 import { ForecastPopup } from "@/components/finance/ForecastPopup";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
-import { accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
+import { accountChoiceKey, accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { PeriodAlertCard } from "@/components/finance/PeriodAlertCard";
 import { CategoryDonutCard } from "@/components/finance/CategoryDonutCard";
@@ -28,7 +28,7 @@ import { getCategories } from "@/lib/supabase/categories";
 import { getCategoryBudgets } from "@/lib/supabase/budgets";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
-import { loadCategoryView, loadHomeWidgets, loadMonthStart, saveHomeWidgets, storedHomeLayout } from "@/lib/supabase/settings";
+import { loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, storedHomeLayout } from "@/lib/supabase/settings";
 import { HOME_WIDGET_LABEL, HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 import { ensureTransactionSync, getTransactions, loadLatestImportAt } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
@@ -39,13 +39,14 @@ import { ASSISTANT_FORECAST_KEY } from "@/lib/finance/assistantSource";
 import { accountBalance } from "@/lib/finance/accountBalance";
 import { clipForecastDays, forecastStats, type ForecastOperation } from "@/lib/finance/forecastView";
 import { periodAlert } from "@/lib/finance/periodAlert";
-import { paydayTrough, resolveNextPayday, spreadRemainder } from "@/lib/finance/paydayTrough";
+import { paydayTrough, fundedPeriodEnd, spreadRemainder } from "@/lib/finance/paydayTrough";
 import { monthLedger } from "@/lib/finance/monthLedger";
 import { variableForecast, variableSpendingTrend } from "@/lib/finance/variableForecast";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
-import { MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
+import { accountPaydayRule } from "@/lib/finance/accountPayday";
+import { configuredPeriodPayday, monthStartForRule, MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { categoryAverageMonths, operationCountByCategory, savingsByMonth, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
 import { bankParentIds, incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
@@ -116,8 +117,9 @@ export default function AnalyticsPage() {
   const [upcomingOpen, setUpcomingOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [monthStart, setMonthStart] = useState<MonthStart>("salary");
+  const [defaultMonthStart, setMonthStart] = useState<MonthStart>("salary");
   const [categoryView, setCategoryView] = useState<"bars" | "rings">("bars");
+  const [savingCategoryView, setSavingCategoryView] = useState(false);
   const [widgetLayout, setWidgetLayout] = useState(storedHomeLayout);
   const [widgetsReady, setWidgetsReady] = useState(false);
   const [savingWidgets, setSavingWidgets] = useState(false);
@@ -144,6 +146,7 @@ export default function AnalyticsPage() {
   const [forecastOpen, setForecastOpen] = useState(false);
   const [assistantForecastMonth, setAssistantForecastMonth] = useState<string | null>(null);
   const [anchorReady, setAnchorReady] = useState(false);
+  const initialPaydayAnchor = useRef(true);
   const [loading, setLoading] = useState(true);
   const currency = "EUR";
 
@@ -158,7 +161,10 @@ export default function AnalyticsPage() {
 
   useEffect(() => {
     const stored = sessionStorage.getItem("availo.analytics-month");
-    if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) setAnchor(stored);
+    if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) {
+      initialPaydayAnchor.current = false;
+      setAnchor(stored);
+    }
     setAnchorReady(true);
   }, []);
 
@@ -176,6 +182,7 @@ export default function AnalyticsPage() {
       try {
         const requested = JSON.parse(raw) as { userId?: string; month?: string };
         if (requested.userId !== user.id || !requested.month || !/^\d{4}-\d{2}$/.test(requested.month)) return;
+        initialPaydayAnchor.current = false;
         setAssistantForecastMonth(requested.month);
         setAnchor(`${requested.month}-01`);
       } catch {
@@ -190,7 +197,10 @@ export default function AnalyticsPage() {
   const range = rangeFor(unit, anchor, 1);
   const previousAnchor = shiftAnchor(unit, anchor, -1, 1);
   const previousRange = rangeFor(unit, previousAnchor, 1);
-  const fetchEnd = onCharts ? "2099-12-31" : range.end;
+  const storedPaydayRule = accountPaydayRule(user?.id ?? "");
+  const fetchEnd = onCharts ? "2099-12-31" : storedPaydayRule && storedPaydayRule.kind !== "calendar"
+    ? shiftAnchor("month", range.end, 2)
+    : range.end;
 
   useEffect(() => {
     if (!user) return;
@@ -236,6 +246,18 @@ export default function AnalyticsPage() {
       setOpenings(Object.fromEntries(openingRows.map((row) => [row.month, row.amountCents])));
       const mapped = rows.map(toHistoryRow);
       setHistory(mapped);
+      if (!onCharts && initialPaydayAnchor.current) {
+        initialPaydayAnchor.current = false;
+        const selected = localStorage.getItem(accountChoiceKey(user.id, "selected"));
+        const rule = accountPaydayRule(user.id, selected);
+        if (selected && rule && rule.kind !== "calendar") {
+          const accountRows = mapped.filter((row) => row.accountId === selected);
+          const salaryIds = incomeCategoryIds(categoryRows.map((row) => ({ id: row.id, name: row.name, parentId: row.parent_id })));
+          const dates = paydayByFundedMonth(accountRows, salaryIds, rule);
+          const current = transactionMonth(formatISODate(new Date()), dates, "salary", rule);
+          setAnchor(`${current}-01`);
+        }
+      }
       setLoading(false);
       const [model, synced] = await Promise.all([
         categorizeWithModel(),
@@ -259,23 +281,25 @@ export default function AnalyticsPage() {
     () => settled.selectedId ? history.filter((row) => row.accountId === settled.selectedId) : history,
     [history, settled.selectedId],
   );
+  const paydayRule = useMemo(() => accountPaydayRule(user?.id ?? "", settled.selectedId), [user?.id, settled.selectedId]);
+  const monthStart = monthStartForRule(defaultMonthStart, paydayRule);
   const salaryCategoryIds = useMemo(
     () => incomeCategoryIds(categories),
     [categories]
   );
   const paydays = useMemo(
-    () => paydayByFundedMonth(accountHistory, salaryCategoryIds),
-    [accountHistory, salaryCategoryIds],
+    () => paydayByFundedMonth(accountHistory, salaryCategoryIds, paydayRule),
+    [accountHistory, salaryCategoryIds, paydayRule],
   );
   const monthKey = range.start.slice(0, 7);
   const previousMonthKey = previousRange.start.slice(0, 7);
-  const transactions = accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart) === monthKey);
-  const previous = accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart) === previousMonthKey);
+  const transactions = accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart, paydayRule) === monthKey);
+  const previous = accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart, paydayRule) === previousMonthKey);
   const totals = totalsFor(transactions, currency);
   const previousTotals = totalsFor(previous, currency);
   const flows = useMemo(
-    () => monthFlowsFromTransactions(accountHistory, salaryCategoryIds, currency, monthStart),
-    [accountHistory, salaryCategoryIds, monthStart],
+    () => monthFlowsFromTransactions(accountHistory, salaryCategoryIds, currency, monthStart, paydayRule),
+    [accountHistory, salaryCategoryIds, monthStart, paydayRule],
   );
   const budgetParents = useMemo(
     () => bankParentIds(categories, transactions.map((transaction) => transaction.categoryId).filter((id): id is string => Boolean(id))),
@@ -292,11 +316,11 @@ export default function AnalyticsPage() {
       })),
     range,
   );
-  const payday = paydays.get(monthKey) ?? range.start;
+  const payday = paydays.get(monthKey) ?? configuredPeriodPayday(paydays, monthKey, paydayRule) ?? range.start;
   const periodStart = monthStart === "calendar" ? range.start : payday;
   const periodEnd = monthStart === "calendar"
     ? range.end
-    : shiftDate(resolveNextPayday(paydays.values(), payday, monthKey), -1);
+    : fundedPeriodEnd(paydays, payday, monthKey, paydayRule);
   const planned = fixedPlannedCents(charges, { start: periodStart, end: periodEnd });
   const plannedTotal = allowance.cents + planned.cents;
   const variableAllowances = useMemo(() => {
@@ -339,7 +363,7 @@ export default function AnalyticsPage() {
   });
   const change = percentChange(totals.netSpend, previousTotals.netSpend);
   const byCategory = spendByCategory(transactions, currency);
-  const monthOf = useMemo(() => (date: string) => transactionMonth(date, paydays, monthStart), [paydays, monthStart]);
+  const monthOf = useMemo(() => (date: string) => transactionMonth(date, paydays, monthStart, paydayRule), [paydays, monthStart, paydayRule]);
   const averageBreakdown = useMemo(
     () => averageCategoryId ? categoryAverageMonths(accountHistory, currency, monthKey, averageCategoryId, monthOf) : null,
     [averageCategoryId, accountHistory, monthKey, monthOf],
@@ -403,6 +427,7 @@ export default function AnalyticsPage() {
         today,
         monthStart,
         paydays,
+        paydayRule,
       })
     : undefined;
   const variableRows = periodKind === "current"
@@ -515,10 +540,10 @@ export default function AnalyticsPage() {
   const ledgerMonthKeys = Array.from({ length: 7 }, (_, index) => shiftAnchor("month", anchor, index - 6, 1).slice(0, 7));
   const ledger = monthLedger({ months: ledgerMonthKeys, transactions: accountHistory, currency, monthOf });
   const monthName = (key: string) => formatShortMonth(key, locale).replace(/\.$/, "");
-  const chartMax = Math.max(...months.map((item) => totalsFor(accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart) === item.slice(0, 7)), currency).netSpend), 1);
+  const chartMax = Math.max(...months.map((item) => totalsFor(accountHistory.filter((row) => transactionMonth(row.date, paydays, monthStart, paydayRule) === item.slice(0, 7)), currency).netSpend), 1);
   const unfinished = today >= periodStart && today < periodEnd;
   const savingsMonthKeys = Array.from({ length: 7 }, (_, index) => shiftAnchor("month", anchor, index - 6, 1).slice(0, 7));
-  const savings = savingsByMonth(accountHistory, currency, savingsMonthKeys, (date) => transactionMonth(date, paydays, monthStart), unfinished ? monthKey : null);
+  const savings = savingsByMonth(accountHistory, currency, savingsMonthKeys, (date) => transactionMonth(date, paydays, monthStart, paydayRule), unfinished ? monthKey : null);
   const openBalance = (key = monthKey, cents = beforePayday) => {
     const decimal = locale === "fr" ? "," : ".";
     setBalanceMonth(key);
@@ -531,12 +556,12 @@ export default function AnalyticsPage() {
 
   function periodBounds(key: string) {
     const periodRange = rangeFor("month", `${key}-01`, 1);
-    const paydayDate = paydays.get(key) ?? periodRange.start;
+    const paydayDate = paydays.get(key) ?? configuredPeriodPayday(paydays, key, paydayRule) ?? periodRange.start;
     return {
       start: monthStart === "calendar" ? periodRange.start : paydayDate,
       end: monthStart === "calendar"
         ? periodRange.end
-        : shiftDate(resolveNextPayday(paydays.values(), paydayDate, key), -1),
+        : fundedPeriodEnd(paydays, paydayDate, key, paydayRule),
     };
   }
 
@@ -736,7 +761,7 @@ export default function AnalyticsPage() {
             try {
               const rows = await getTransactions(user.id, { start: today.slice(0, 7) + "-01", end: today });
               const currentRows = rows.map(toHistoryRow).filter((row) => !settled.selectedId || row.accountId === settled.selectedId);
-              currentMonth = transactionMonth(today, paydayByFundedMonth(currentRows, salaryCategoryIds), monthStart);
+              currentMonth = transactionMonth(today, paydayByFundedMonth(currentRows, salaryCategoryIds, paydayRule), monthStart, paydayRule);
             } catch {
               // The loaded history still provides a navigation target if the read fails.
             }
@@ -749,6 +774,7 @@ export default function AnalyticsPage() {
           open={forecastOpen}
           onClose={() => setForecastOpen(false)}
           periodEnd={periodEnd}
+          estimatedPayday={monthStart === "salary" && paydayRule && !paydays.has(shiftAnchor("month", `${monthKey}-01`, 1).slice(0, 7)) ? shiftDate(periodEnd, 1) : undefined}
           today={today}
           currentCents={forecastBalance.currentCents}
           days={forecastDays}
@@ -1133,14 +1159,56 @@ export default function AnalyticsPage() {
           const cardStart = view?.periodStart ?? periodStart;
           const cardTop = categoriesOpen ? cardSlices : cardSlices.slice(0, categoryView === "rings" ? 3 : 5);
           const cardRows = categoriesOpen ? cardSlices : cardSlices.slice(0, 8);
+          const allowanceHint = (categoryId: string, spent: number) => {
+            const allowance = variableAllowances.get(categoryId);
+            if (allowance == null) return null;
+            const left = allowance - spent;
+            return (
+              <p className={`mt-1 text-[11px] ${left < 0 ? "text-red-400" : "text-gray-400"}`}>
+                {money(Math.abs(left))} {left < 0 ? t("over") : t("left")}
+              </p>
+            );
+          };
           return (
             <section className={`${card} ${wideWidgets.includes("categories") ? "lg:col-span-2" : ""}`} style={{ order: widgetOrder.indexOf("categories") }}>
-          <div className="flex items-baseline justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className={cardTitle}>{t("topCategories")}</h2>
-            {categoryView === "rings" && <p className="shrink-0 text-xs text-gray-500">{t("sinceDate", { date: formatDayMonth(cardStart, locale) })}</p>}
+            <div role="group" aria-label={t("categoryViewHint")} className="inline-flex shrink-0 rounded-full bg-gray-100 p-0.5 dark:bg-white/10">
+              {([
+                { value: "bars", label: t("categoryViewBars"), Icon: ListBulletIcon },
+                { value: "rings", label: t("categoryViewRings"), Icon: ChartPieIcon },
+              ] as const).map(({ value, label, Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-label={label}
+                  title={label}
+                  aria-pressed={categoryView === value}
+                  disabled={savingCategoryView}
+                  onClick={async () => {
+                    if (categoryView === value || savingCategoryView) return;
+                    setSavingCategoryView(true);
+                    setCategoryView(value);
+                    try {
+                      await saveCategoryView(user.id, value);
+                    } catch {
+                      setCategoryView(categoryView);
+                      showError(t("categoryViewSaveError"));
+                    } finally {
+                      setSavingCategoryView(false);
+                    }
+                  }}
+                  className={`grid size-9 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-flow-primary ${categoryView === value ? "bg-white text-gray-900 shadow-sm dark:bg-white/15 dark:text-white" : "text-gray-600 dark:text-gray-300"}`}
+                >
+                  <Icon aria-hidden="true" className="size-[17px]" />
+                </button>
+              ))}
+            </div>
           </div>
           {categoryView === "rings" && (
-            <div className="mt-4 grid grid-cols-3 gap-2 lg:hidden">
+            <>
+            <p className="mt-1 text-xs text-gray-500">{t("sinceDate", { date: formatDayMonth(cardStart, locale) })}</p>
+            <div className="mt-3 grid grid-cols-3 gap-2">
               {cardTop.map((slice, index) => {
                 const share = cardTotals.netSpend ? Math.round((slice.amount / cardTotals.netSpend) * 100) : 0;
                 const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
@@ -1163,17 +1231,18 @@ export default function AnalyticsPage() {
                     <p className="mt-2 text-sm font-bold tabular-nums" style={{ color: slice.category.color }}>{locale === "fr" ? `${share} %` : `${share}%`}</p>
                     <p className="mt-1 truncate text-xs text-gray-500">{label}</p>
                     <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{money(slice.amount)}</p>
+                    {allowanceHint(slice.category.id, slice.amount)}
                   </Link>
                 );
               })}
             </div>
+            </>
           )}
-            <div className={categoryView === "rings" ? "mt-3 hidden space-y-3 lg:block" : "mt-3 space-y-3"}>
+          {categoryView === "bars" && (
+            <div className="mt-3 space-y-3">
               {cardRows.map((slice, index) => {
                 const share = cardTotals.netSpend ? Math.round((slice.amount / cardTotals.netSpend) * 100) : 0;
                 const label = locale === "fr" ? slice.category.name : categoryDisplayName(slice.category);
-                const variableAllowance = variableAllowances.get(slice.category.id);
-                const variableLeft = variableAllowance == null ? null : variableAllowance - slice.amount;
                 return (
                   <Link key={slice.category.id} href={`/transactions?category=${slice.category.id}&month=${cardKey}`} className={`block ${index >= 5 && !categoriesOpen ? "max-lg:hidden" : ""}`}>
                     <div className="flex items-center gap-2 text-sm">
@@ -1193,18 +1262,15 @@ export default function AnalyticsPage() {
                       <span className="w-10 text-right text-xs text-gray-500">{locale === "fr" ? `${share} %` : `${share}%`}</span>
                     </div>
                     <ShareBar share={share} color={slice.category.color} delay={index * 90} />
-                    {variableLeft != null && (
-                      <p className={`mt-1 text-[11px] ${variableLeft < 0 ? "text-red-400" : "text-gray-400"}`}>
-                        {money(Math.abs(variableLeft))} {variableLeft < 0 ? t("over") : t("left")}
-                      </p>
-                    )}
+                    {allowanceHint(slice.category.id, slice.amount)}
                   </Link>
                 );
               })}
             </div>
+          )}
           {cardSlices.length === 0 && <p className="mt-3 text-sm text-gray-500">{t("noTransactions")}</p>}
           {cardSlices.length > (categoryView === "rings" ? 3 : 5) && (
-            <button type="button" onClick={() => setCategoriesOpen((open) => !open)} className={`mt-4 text-[15px] font-medium text-flow-primary ${cardSlices.length <= 8 ? "lg:hidden" : ""}`}>
+            <button type="button" onClick={() => setCategoriesOpen((open) => !open)} className={`mt-4 text-[15px] font-medium text-flow-primary ${categoryView === "bars" && cardSlices.length <= 8 ? "lg:hidden" : ""}`}>
               {categoriesOpen ? t("showFewer") : `${t("viewAllCategories")} ›`}
             </button>
           )}

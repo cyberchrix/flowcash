@@ -3,6 +3,7 @@ import { createCookieClient } from "@/lib/supabase/server";
 import { accountKey, openingApplies } from "@/lib/finance/accounts";
 import { assistantChart, collectChartSource, type ChartSources } from "@/lib/finance/assistantChart";
 import { formatAssistantReply } from "@/lib/finance/assistantReply";
+import { monthStartForRule, readPaydayRule } from "@/lib/finance/salaryPeriod";
 import { assistantMonthArguments, resolveAssistantMonth } from "@/lib/finance/assistantPeriod";
 import { type HistorySource, type AssistantEvidence } from "@/lib/finance/assistantSource";
 import { chargesFromExpenses, variableCategoryIds, type OutlookExpense } from "@/lib/finance/periodOutlook";
@@ -48,7 +49,7 @@ const TOOLS = [
     type: "function",
     function: {
       name: "spending_total",
-      description: "Complete total for a category or merchant between two calendar dates. You choose basis: spending or income.",
+      description: "Complete total for a category or merchant in a funded period or between calendar dates. You choose basis: spending or income.",
       parameters: {
         type: "object",
         properties: {
@@ -56,8 +57,9 @@ const TOOLS = [
           basis: { type: "string", enum: ["spending", "income"], description: "spending is the default. Choose income for salary, pay, or other money received." },
           from: { type: "string", description: "Inclusive start, YYYY-MM or YYYY-MM-DD. YYYY-MM starts on the first day." },
           to: { type: "string", description: "Inclusive end, YYYY-MM or YYYY-MM-DD. Defaults to today." },
+          period: { type: "string", description: "One funded month (YYYY-MM, current or previous). Omit from and to when using period." },
         },
-        required: ["query", "from"],
+        required: ["query"],
         additionalProperties: false,
       },
     },
@@ -287,7 +289,8 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const locale = body?.locale === "fr" ? "fr" : "en";
   const discreet = body?.discreet === true;
-  const monthStart = body?.monthStart === "calendar" ? "calendar" : "salary";
+  const paydayRule = readPaydayRule(body?.paydayRule);
+  const monthStart = monthStartForRule(body?.monthStart === "calendar" ? "calendar" : "salary", paydayRule);
   const history = cleanHistory(body?.messages);
   const question = history.filter((message) => message.role === "user").at(-1)?.content ?? "";
   const prior = history.slice(0, -1);
@@ -304,7 +307,7 @@ export async function POST(request: Request) {
   const today = new Date().toISOString().slice(0, 10);
   const previousQuestion = prior.findLast((message) => message.role === "user")?.content ?? "";
   const requestedMonth = resolveAssistantMonth(question, previousQuestion, today);
-  const ledger = buildLedger(loaded.operations, monthStart, today);
+  const ledger = buildLedger(loaded.operations, monthStart, today, paydayRule);
   if (loaded.outlook) {
     ledger.outlook = {
       ...loaded.outlook,
@@ -337,6 +340,7 @@ export async function POST(request: Request) {
     "Everyday words can refer to a category or a merchant. Use the user's words or a clear synonym. If a tool finds no match, retry with a known category only when it clearly means the same thing. A failed match does not establish a zero total.",
     "If the conversation leaves two materially different interpretations of the measure, period, merchant, or category, ask one short question with the relevant choices. Do not call tools or report an amount until the user clarifies. For example, for 'est-ce que ça a augmenté ?' with no antecedent, ask which amount or category they want to compare.",
     "A period key is the salary month when the account uses salary periods. current is the period that contains today.",
+    monthStart === "salary" ? "For one month of spending (such as fuel in November), use period with spending_total or find_operations, leaving from and to unset. Use from and to for explicit calendar dates, a calendar month requested by the user, or a range of months. When a funded period is used, describe it as a funded month and quote the overall euros field." : "",
     `Today is ${ledger.today}. The current period is ${ledger.current}.`,
     "For an unqualified month, use its most recent occurrence relative to today, except when the user explicitly established a year for this follow-up. Never infer the year from an earlier assistant answer. If the user is comparing several explicit years and a follow-up leaves the year unclear, ask which year.",
     requestedMonth ? `The latest user question explicitly narrows the request to month ${requestedMonth}. Preserve its subject from the conversation. Use exactly this month and year for the tool and the answer.` : "",
@@ -401,7 +405,7 @@ export async function POST(request: Request) {
         args = {};
       }
       const name = call.function?.name ?? "";
-      args = assistantMonthArguments(name, args, requestedMonth);
+      args = assistantMonthArguments(name, args, requestedMonth, monthStart === "salary");
       const result = runAgentTool(ledger, name, args);
       const { evidence, ...toolResult } = result as typeof result & { evidence?: AssistantEvidence | null };
       const period = readSource(toolResult);

@@ -4,7 +4,7 @@ import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { type AssistantEvidence, type HistorySource } from "./assistantSource";
 import { periodOutlook, type OutlookCategory } from "./periodOutlook";
 import type { PlannedCharge } from "./budget";
-import { fundedMonth, isSalaryIncome, salaryPeriodMonth, type MonthStart } from "./salaryPeriod";
+import { isSalaryIncome, paydaysFromSalaryDates, transactionMonth, type MonthStart, type PaydayRule } from "./salaryPeriod";
 import type { SpendingTransaction } from "./spending";
 
 export type AgentKind = "expense" | "income" | "transfer";
@@ -35,6 +35,7 @@ export type AgentLedger = {
   today: string;
   current: string;
   monthStart: MonthStart;
+  paydayRule?: PaydayRule | null;
   operations: Prepared[];
   outlook?: OutlookContext;
 };
@@ -49,24 +50,13 @@ function fold(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
-function paydays(operations: AgentOperation[]) {
-  const dates = new Map<string, string>();
-  for (const operation of operations) {
-    if (!operation.salary || Number(operation.date.slice(8, 10)) < 25) continue;
-    const month = fundedMonth(operation.date);
-    const current = dates.get(month);
-    if (!current || operation.date < current) dates.set(month, operation.date);
-  }
-  return dates;
-}
-
-export function buildLedger(operations: AgentOperation[], monthStart: "salary" | "calendar", today: string): AgentLedger {
-  const dates = monthStart === "salary" ? paydays(operations) : new Map<string, string>();
-  const periodOf = (date: string) => (monthStart === "calendar" ? date.slice(0, 7) : salaryPeriodMonth(date, dates));
-  const prepared = operations
-    .filter((operation) => /^\d{4}-\d{2}-\d{2}$/.test(operation.date))
+export function buildLedger(operations: AgentOperation[], monthStart: MonthStart, today: string, paydayRule?: PaydayRule | null): AgentLedger {
+  const validOperations = operations.filter((operation) => /^\d{4}-\d{2}-\d{2}$/.test(operation.date));
+  const dates = monthStart === "salary" ? paydaysFromSalaryDates(validOperations.filter((operation) => operation.salary).map((operation) => operation.date), paydayRule) : new Map<string, string>();
+  const periodOf = (date: string) => transactionMonth(date, dates, monthStart, paydayRule);
+  const prepared = validOperations
     .map((operation) => ({ ...operation, period: periodOf(operation.date) }));
-  return { today, current: periodOf(today), monthStart, operations: prepared };
+  return { today, current: periodOf(today), monthStart, paydayRule, operations: prepared };
 }
 
 function rowsFor(ledger: AgentLedger, period: string) {
@@ -190,7 +180,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
     const period = resolvePeriod(ledger, typeof args.period === "string" ? args.period : "current");
     if (!ledger.outlook) return { error: "The forecast is not available." };
     if (!period) return { error: "Unknown period. Use YYYY-MM, current, or previous." };
-    const outlook = periodOutlook({ ...ledger.outlook, monthStart: ledger.monthStart, today: ledger.today, period });
+    const outlook = periodOutlook({ ...ledger.outlook, monthStart: ledger.monthStart, paydayRule: ledger.paydayRule, today: ledger.today, period });
     return {
       period: outlook.period,
       current: outlook.current,
@@ -251,9 +241,10 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
       return { error: "No category uses this word. Call again with query set to one name from categories.", categories: categoryCatalog(ledger) };
     }
     const income = args.basis === "income";
+    const bucketOf = (row: Prepared) => !income && period ? period : row.date.slice(0, 7);
     const byPeriod = new Map<string, Prepared[]>();
     for (const row of matches) {
-      const key = income ? row.date.slice(0, 7) : row.period;
+      const key = bucketOf(row);
       const group = byPeriod.get(key) ?? [];
       group.push(row);
       byPeriod.set(key, group);
@@ -272,7 +263,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
       current.count += 1;
       byCategory.set(row.category, current);
     }
-    const counted = income ? received : matches.filter((row) => row.kind === "expense" && includedPeriods.has(row.period));
+    const counted = income ? received : matches.filter((row) => row.kind === "expense" && includedPeriods.has(bucketOf(row)));
     const total = {
       query,
       basis: income ? "income" : "spending",

@@ -15,6 +15,26 @@ function ledger() {
 }
 
 describe("spending agent", () => {
+  it("keeps the total, monthly bucket and evidence on the same side of payday", () => {
+    const fuel = { kind: "expense" as const, salary: false, category: "Fuel", merchant: "Station" };
+    const books = buildLedger([
+      { ...fuel, id: "october", date: "2026-10-28", amountCents: -4000 },
+      { ...fuel, id: "november", date: "2026-11-20", amountCents: -15041 },
+      { ...fuel, id: "payday", date: "2026-11-26", amountCents: -2229 },
+      ...operations.filter((row) => row.salary),
+    ], "salary", "2026-12-05");
+
+    expect(runAgentTool(books, "spending_total", { query: "fuel", period: "2026-11" })).toMatchObject({
+      euros: "190.41",
+      months: [{ period: "2026-11", euros: "190.41" }],
+      evidence: { ids: ["october", "november"] },
+    });
+    expect(runAgentTool(books, "spending_total", { query: "fuel", from: "2026-11", to: "2026-11" })).toMatchObject({
+      euros: "172.70",
+      months: [{ period: "2026-11", euros: "172.70" }],
+      evidence: { ids: ["november", "payday"] },
+    });
+  });
   it("answers the current period from posted operations", () => {
     const detail = runAgentTool(ledger(), "period_detail", { period: "current" }) as {
       period: string;

@@ -66,6 +66,10 @@ function readCatalog(store: AccountStore, userId: string): { id: string; name: s
   }
 }
 
+export function knownAccounts(userId: string) {
+  return typeof window === "undefined" ? [] : readCatalog(window.localStorage, userId);
+}
+
 function sortAccounts(accounts: BankAccount[]) {
   return accounts.sort((left, right) => right.operations - left.operations || right.latest.localeCompare(left.latest) || left.name.localeCompare(right.name));
 }

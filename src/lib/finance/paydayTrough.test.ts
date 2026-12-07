@@ -1,13 +1,30 @@
 import { describe, expect, it } from "vitest";
 import type { PlannedCharge } from "./budget";
-import { chargesUntilPayday, nextPaydayOn, paydayTrough, resolveNextPayday, spreadRemainder } from "./paydayTrough";
-import { expectedPayday } from "./salaryPeriod";
+import { chargesUntilPayday, fundedPeriodEnd, nextPaydayOn, paydayTrough, resolveNextPayday, spreadRemainder } from "./paydayTrough";
+import { estimatedPeriodPayday, expectedPayday, monthStartForRule, paydaysFromSalaryDates, readPaydayRule, transactionMonth } from "./salaryPeriod";
 
 const rent: PlannedCharge = { categoryId: "rent", amountCents: 10000, type: "fixed_recurring", active: true, day: 10, onceMonth: null, label: "Loyer" };
 const credit: PlannedCharge = { categoryId: "credit", amountCents: 80000, type: "fixed_recurring", active: true, day: 20, onceMonth: null, label: "Crédit" };
 const groceries: PlannedCharge = { categoryId: "food", amountCents: 30000, type: "variable", active: true, day: 12, onceMonth: null, label: "Courses" };
 
 describe("payday trough", () => {
+  it("uses a booked salary before the 25th ahead of a fixed-day estimate", () => {
+    const rule = { kind: "day", value: 15 } as const;
+    const dates = paydaysFromSalaryDates(["2026-11-13", "2026-12-15"], rule);
+    expect(dates.get("2026-11")).toBe("2026-11-13");
+    expect(transactionMonth("2026-11-12", dates, "salary", rule)).toBe("2026-10");
+    expect(transactionMonth("2026-11-13", dates, "salary", rule)).toBe("2026-11");
+    expect(fundedPeriodEnd(dates, "2026-11-13", "2026-11", rule)).toBe("2026-12-14");
+  });
+
+  it("estimates across year boundaries and preserves the calendar and legacy modes", () => {
+    const rule = { kind: "before-end", value: 5 } as const;
+    expect(estimatedPeriodPayday("2027-01", rule)).toBe("2026-12-28");
+    expect(transactionMonth("2026-12-28", new Map(), "salary", rule)).toBe("2027-01");
+    expect(transactionMonth("2026-12-28", new Map(), monthStartForRule("salary", { kind: "calendar" }))).toBe("2026-12");
+    expect(paydaysFromSalaryDates(["2026-11-13", "2026-12-24", "2026-12-26"]).size).toBe(1);
+    expect(readPaydayRule({ kind: "day", value: 32 })).toBeNull();
+  });
   it("repeats the last payday until it falls after today", () => {
     expect(nextPaydayOn(["2026-11-26"], "2026-12-06")).toBe("2026-12-26");
     expect(nextPaydayOn(["2026-10-31"], "2026-12-06")).toBe("2026-12-31");

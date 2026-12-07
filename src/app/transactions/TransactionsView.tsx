@@ -38,7 +38,8 @@ import { categorizeTransaction } from "@/lib/transactions/categorize";
 import { takePendingImport } from "@/lib/transactions/pendingImport";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
-import { MonthStart, monthPeriodBounds, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
+import { MonthStart, monthPeriodBounds, monthStartForRule, paydayByFundedMonth, transactionMonth, type PaydayRule } from "@/lib/finance/salaryPeriod";
+import { accountPaydayRules } from "@/lib/finance/accountPayday";
 import { readAssistantEvidence } from "@/lib/finance/assistantSource";
 import { loadMonthStart } from "@/lib/supabase/settings";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
@@ -119,9 +120,13 @@ function inFundedPeriod(
   to: string,
   monthStart: MonthStart,
   synthesisScope: boolean,
+  rules: ReadonlyMap<string, PaydayRule>,
 ) {
   const salaryIds = incomeCategoryIds(categories.map((category) => ({ id: category.id, name: category.name, parentId: category.parent_id })));
-  const accountOf = (row: TransactionListItem) => synthesisScope ? accountKey(row.account_number, row.account_label) : "";
+  const accountOf = (row: TransactionListItem) => {
+    const id = accountKey(row.account_number, row.account_label);
+    return synthesisScope || rules.has(id) ? id : "";
+  };
   const byAccount = new Map<string, TransactionListItem[]>();
   for (const row of rows) {
     const account = accountOf(row);
@@ -134,10 +139,12 @@ function inFundedPeriod(
     kind: row.kind,
     merchant: synthesisScope ? row.normalized_merchant : `${row.normalized_merchant} ${row.full_label}`,
     categoryId: row.category_id,
-  })), salaryIds)]));
+  })), salaryIds, rules.get(account))]));
   const noPaydays = new Map<string, string>();
   return rows.filter((row) => {
-    const key = transactionMonth(row.transaction_date, paydays.get(accountOf(row)) ?? noPaydays, monthStart);
+    const account = accountOf(row);
+    const rule = rules.get(account);
+    const key = transactionMonth(row.transaction_date, paydays.get(account) ?? noPaydays, monthStartForRule(monthStart, rule), rule);
     if (from && key < from) return false;
     if (to && key > to) return false;
     return true;
@@ -243,13 +250,16 @@ export function TransactionsView() {
     if (!options?.silent && !cached && transactions.length === 0) setLoading(true);
     try {
       const monthStart = await loadMonthStart(user.id);
+      const paydayRules = accountPaydayRules(user.id);
+      const customSalary = [...paydayRules.values()].find((rule) => rule.kind !== "calendar");
+      const fetchMonthStart = customSalary ? "salary" : monthStart;
       const period = orderedPeriod(periodFrom, periodTo);
       const bounds = period.from || period.to
         ? {
             start: period.from
-              ? synthesisScope && monthStart === "salary" ? "2000-01-01" : monthPeriodBounds(period.from, monthStart).start
+              ? synthesisScope && fetchMonthStart === "salary" ? "2000-01-01" : monthPeriodBounds(period.from, fetchMonthStart, customSalary).start
               : undefined,
-            end: period.to ? monthPeriodBounds(period.to, monthStart).end : undefined,
+            end: period.to ? monthPeriodBounds(period.to, fetchMonthStart, customSalary).end : undefined,
           }
         : null;
       const transactionFilters = evidence ? { start: evidence.start, end: evidence.end } : bounds ? { start: bounds.start, end: bounds.end } : {};
@@ -268,7 +278,7 @@ export function TransactionsView() {
         color: category.color,
         parentId: category.parent_id ?? null,
       }));
-      const transactionsNext = !evidenceKey && (period.from || period.to) ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart, synthesisScope) : transactionRows;
+      const transactionsNext = !evidenceKey && (period.from || period.to) ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart, synthesisScope, paydayRules) : transactionRows;
       const rulesNext = ruleRows.map((rule) => ({
         pattern: rule.pattern,
         categoryName: rule.categoryName,
@@ -304,7 +314,7 @@ export function TransactionsView() {
           countUncategorizedTransactions(user.id),
         ]);
         if (id !== loadId.current) return;
-        const freshTransactions = period.from || period.to ? inFundedPeriod(freshRows, categoryRows, period.from, period.to, monthStart, synthesisScope) : freshRows;
+        const freshTransactions = period.from || period.to ? inFundedPeriod(freshRows, categoryRows, period.from, period.to, monthStart, synthesisScope, paydayRules) : freshRows;
         setTransactions(freshTransactions);
         setUncategorizedCount(freshMissing);
         if (transactionsCache && transactionsCache.userId === user.id && transactionsCache.from === period.from && transactionsCache.to === period.to && transactionsCache.synthesisScope === synthesisScope) {
@@ -1077,7 +1087,7 @@ export function TransactionsView() {
             );
           })}
         </div>
-        {ledgerTab === "upcoming" && user ? <UpcomingPeriod userId={user.id} month={period.to || period.from} /> : visibleTransactions.length === 0 ? (
+        {ledgerTab === "upcoming" && user ? <UpcomingPeriod userId={user.id} month={period.to || period.from} accountId={settled.selectedId} /> : visibleTransactions.length === 0 ? (
           <div className="px-2 py-6 text-center">
             <p className="text-sm text-gray-500">
               {query.trim()

@@ -15,6 +15,12 @@ describe("assistant month follow-ups", () => {
     expect(resolveAssistantMonth("And in November?", "How much did I spend in October 2025?", "2026-12-06")).toBe("2025-11");
   });
 
+  it("uses the funded month for a spending follow-up in salary mode", () => {
+    expect(assistantMonthArguments("spending_total", {
+      query: "fuel", from: "2026-11-01", to: "2026-11-30",
+    }, "2026-11", true)).toEqual({ query: "fuel", period: "2026-11" });
+  });
+
   it("handles year boundaries and leaves comparisons open for clarification", () => {
     expect(resolveAssistantMonth("Et en août ?", "", "2026-02-01")).toBe("2025-08");
     expect(resolveAssistantMonth("Et en novembre ?", "Compare 2024 et 2025", "2026-12-06")).toBeNull();

@@ -4,9 +4,9 @@ import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { accountBalance } from "./accountBalance";
 import { upcomingFixedCharges, type PlannedCharge } from "./budget";
 import { openingBalanceCents, monthFlowsFromTransactions } from "./openingBalance";
-import { rangeFor, shiftDate } from "./period";
-import { resolveNextPayday } from "./paydayTrough";
-import { paydayByFundedMonth, transactionMonth, type MonthStart } from "./salaryPeriod";
+import { rangeFor } from "./period";
+import { fundedPeriodEnd } from "./paydayTrough";
+import { configuredPeriodPayday, paydayByFundedMonth, transactionMonth, type MonthStart, type PaydayRule } from "./salaryPeriod";
 import { totalsFor, type SpendingTransaction } from "./spending";
 import { variableForecast } from "./variableForecast";
 
@@ -52,23 +52,24 @@ export function periodOutlook(input: {
   openings: Record<string, number>;
   categories: OutlookCategory[];
   monthStart: MonthStart;
+  paydayRule?: PaydayRule | null;
   today: string;
   period: string;
   applyOpening: boolean;
 }) {
   const salaryIds = incomeCategoryIds(input.categories.map((category) => ({ id: category.id, name: category.name, parentId: null })));
-  const paydays = paydayByFundedMonth(input.transactions, salaryIds);
-  const monthOf = (date: string) => transactionMonth(date, paydays, input.monthStart);
-  const flows = monthFlowsFromTransactions(input.transactions, salaryIds, "EUR", input.monthStart);
+  const paydays = paydayByFundedMonth(input.transactions, salaryIds, input.paydayRule);
+  const monthOf = (date: string) => transactionMonth(date, paydays, input.monthStart, input.paydayRule);
+  const flows = monthFlowsFromTransactions(input.transactions, salaryIds, "EUR", input.monthStart, input.paydayRule);
   const openingMap = new Map(Object.entries(input.applyOpening ? input.openings : {}));
   const periodRows = input.transactions.filter((row) => monthOf(row.date) === input.period);
   const totals = totalsFor(periodRows, "EUR");
   const range = rangeFor("month", `${input.period}-01`, 1);
-  const payday = paydays.get(input.period) ?? range.start;
+  const payday = paydays.get(input.period) ?? configuredPeriodPayday(paydays, input.period, input.paydayRule) ?? range.start;
   const periodStart = input.monthStart === "calendar" ? range.start : payday;
   const periodEnd = input.monthStart === "calendar"
     ? range.end
-    : shiftDate(resolveNextPayday(paydays.values(), payday, input.period), -1);
+    : fundedPeriodEnd(paydays, payday, input.period, input.paydayRule);
   const upcoming = upcomingFixedCharges(input.charges, { start: periodStart, end: periodEnd }, input.today, periodRows);
   const upcomingCents = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
   const balance = accountBalance({

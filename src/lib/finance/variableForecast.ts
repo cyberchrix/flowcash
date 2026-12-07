@@ -1,5 +1,5 @@
 import { inclusiveDays, rangeFor, shiftAnchor, shiftDate } from "./period";
-import type { MonthStart } from "./salaryPeriod";
+import { configuredPeriodPayday, type MonthStart, type PaydayRule } from "./salaryPeriod";
 import { spendingCents, type SpendingTransaction } from "./spending";
 
 export type VariablePeriod = { key: string; spent: Record<string, number> };
@@ -30,8 +30,9 @@ export function variableSpendingTrend(input: {
   today: string;
   monthStart: MonthStart;
   paydays: ReadonlyMap<string, string>;
+  paydayRule?: PaydayRule | null;
 }): VariableSpendingTrend | null {
-  const { transactions, categoryIds, currency, period, periodStart, today, monthStart, paydays } = input;
+  const { transactions, categoryIds, currency, period, periodStart, today, monthStart, paydays, paydayRule } = input;
   const elapsedDays = inclusiveDays(periodStart, today);
   if (!categoryIds.size || elapsedDays < 1) return null;
 
@@ -48,8 +49,8 @@ export function variableSpendingTrend(input: {
     const anchor = shiftAnchor("month", `${period}-01`, -offset);
     const calendar = rangeFor("month", anchor);
     const next = shiftAnchor("month", anchor, 1).slice(0, 7);
-    const start = monthStart === "salary" ? paydays.get(anchor.slice(0, 7)) : calendar.start;
-    const nextPayday = paydays.get(next);
+    const start = monthStart === "salary" ? paydays.get(anchor.slice(0, 7)) ?? configuredPeriodPayday(paydays, anchor.slice(0, 7), paydayRule) : calendar.start;
+    const nextPayday = paydays.get(next) ?? configuredPeriodPayday(paydays, next, paydayRule);
     const end = monthStart === "salary" ? nextPayday && shiftDate(nextPayday, -1) : calendar.end;
     if (!start || !end || start < firstDate || end >= periodStart) continue;
     const cutoff = shiftDate(start, elapsedDays - 1);

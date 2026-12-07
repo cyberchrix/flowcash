@@ -1,4 +1,4 @@
-import { salaryFetchStart, fundedMonth, isSalaryIncome, paydayByFundedMonth, transactionMonth, MonthStart } from "./salaryPeriod";
+import { salaryFetchStart, fundedMonth, isSalaryIncome, paydayByFundedMonth, transactionMonth, MonthStart, type PaydayRule } from "./salaryPeriod";
 import { SpendingTransaction, totalsFor } from "./spending";
 
 export type MonthFlow = { incomeCents: number; netSpendCents: number };
@@ -87,12 +87,13 @@ export function monthFlowsFromTransactions(
   salaryCategoryIds: ReadonlySet<string>,
   currency: string,
   monthStart: MonthStart = "salary",
+  rule?: PaydayRule | null,
 ) {
-  const paydays = paydayByFundedMonth(transactions, salaryCategoryIds);
+  const paydays = paydayByFundedMonth(transactions, salaryCategoryIds, rule);
   const grouped = new Map<string, SpendingTransaction[]>();
   for (const transaction of transactions) {
     if (transaction.currency !== currency) continue;
-    const key = transactionMonth(transaction.date, paydays, monthStart);
+    const key = transactionMonth(transaction.date, paydays, monthStart, rule);
     const rows = grouped.get(key) ?? [];
     rows.push(transaction);
     grouped.set(key, rows);

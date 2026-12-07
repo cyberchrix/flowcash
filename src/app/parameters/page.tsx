@@ -6,12 +6,16 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
-import { CategoryView, getUserSettings, loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, saveMonthStart, storedHomeLayout, updateUserSettings } from "@/lib/supabase/settings";
+import { getUserSettings, loadHomeWidgets, loadMonthStart, saveHomeWidgets, saveMonthStart, storedHomeLayout, updateUserSettings } from "@/lib/supabase/settings";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 import { HOME_WIDGET_LABEL, HomeLayout, HomeWidget, WidgetBoard } from "@/lib/finance/homeWidgets";
-import { MonthStart } from "@/lib/finance/salaryPeriod";
+import { MonthStart, readPaydayRule, type PaydayRule } from "@/lib/finance/salaryPeriod";
+import { accountPaydayRule, saveAccountPaydayRule } from "@/lib/finance/accountPayday";
+import { accountChoiceKey, accountKey, accountName, collectAccounts, knownAccounts, rememberAccounts } from "@/lib/finance/accounts";
+import { formatISODate, shiftAnchor } from "@/lib/finance/period";
+import { getTransactions } from "@/lib/supabase/transactions";
 import { getCategories, createCategory, deleteCategory, updateCategory } from "@/lib/supabase/categories";
-import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon, Bars3Icon } from "@heroicons/react/24/outline";
+import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon, Bars3Icon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { ColorPicker } from "@/components/ColorPicker";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useToast } from "@/contexts/ToastContext";
@@ -235,6 +239,20 @@ function TileOrder({ layout, onChange }: { layout: WidgetBoard; onChange: (next:
   );
 }
 
+function SettingsSection({ id, title, children }: { id?: string; title: string; children: React.ReactNode }) {
+  return (
+    <details id={id} name="availo-settings" className="group scroll-mt-3 rounded-[22px] border border-gray-200 bg-white dark:border-white/10 dark:bg-white/2">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-[22px] px-4 py-3 text-[15px] font-semibold text-gray-900 outline-offset-2 dark:text-white [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-gray-500 motion-safe:transition-transform group-open:rotate-180 dark:text-gray-400" />
+      </summary>
+      <div className="border-t border-gray-100 px-4 py-4 dark:border-white/10 sm:px-5">
+        {children}
+      </div>
+    </details>
+  );
+}
+
 export default function ParametersPage() {
   const { user, loading: authLoading } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -244,7 +262,17 @@ export default function ParametersPage() {
   const router = useRouter();
   const [salaryNet, setSalaryNet] = useState("");
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
-  const [categoryView, setCategoryView] = useState<CategoryView>("bars");
+  const [paydayAccounts, setPaydayAccounts] = useState<ReturnType<typeof knownAccounts>>([]);
+  const [paydayAccount, setPaydayAccount] = useState("");
+  const [paydayKind, setPaydayKind] = useState<PaydayRule["kind"] | "default">("default");
+  const [paydayValue, setPaydayValue] = useState("");
+
+  const editPayday = (userId: string, accountId: string) => {
+    const rule = accountPaydayRule(userId, accountId);
+    setPaydayAccount(accountId);
+    setPaydayKind(rule?.kind ?? "default");
+    setPaydayValue(rule && "value" in rule ? String(rule.value) : "");
+  };
   const [widgetLayout, setWidgetLayout] = useState<HomeLayout>(() => storedHomeLayout());
   const [taxWithholdingRate, setTaxWithholdingRate] = useState("");
   const [selectedCurrency, setSelectedCurrency] = useState(currencies[0]);
@@ -252,10 +280,13 @@ export default function ParametersPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [categorySearch, setCategorySearch] = useState("");
+  const [categoryFormOpen, setCategoryFormOpen] = useState(false);
+  const categoryNameInput = useRef<HTMLInputElement>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryParentId, setNewCategoryParentId] = useState("");
   const [newCategoryColor, setNewCategoryColor] = useState("#6366F1");
-  const [collapsedCategoryIds, setCollapsedCategoryIds] = useState<Set<string>>(new Set());
+  const [expandedCategoryIds, setExpandedCategoryIds] = useState<Set<string>>(new Set());
   const [deletingCategoryId, setDeletingCategoryId] = useState<string | null>(null);
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editingEnglish, setEditingEnglish] = useState("");
@@ -277,12 +308,24 @@ export default function ParametersPage() {
       }
 
       try {
+        const catalog = knownAccounts(user.id);
+        const recent = catalog.length ? [] : await getTransactions(user.id, {
+          start: shiftAnchor("month", formatISODate(new Date()), -3),
+        }).catch(() => []);
+        const accounts = catalog.length ? catalog : rememberAccounts(user.id, collectAccounts(recent.map((row) => ({
+          accountId: accountKey(row.account_number, row.account_label),
+          accountName: accountName(row.account_number, row.account_label),
+          date: row.transaction_date,
+        }))));
+        setPaydayAccounts(accounts);
+        const selected = localStorage.getItem(accountChoiceKey(user.id, "selected"));
+        const accountId = accounts.find((account) => account.id === selected)?.id ?? accounts[0]?.id;
+        if (accountId) editPayday(user.id, accountId);
         // Charger les paramètres
         const settings = await getUserSettings(user.id);
         if (settings) {
           setSalaryNet(settings.salary_net.toString());
           setMonthStart(await loadMonthStart(user.id));
-          setCategoryView(await loadCategoryView(user.id));
           setWidgetLayout(await loadHomeWidgets(user.id));
           setTaxWithholdingRate(settings.tax_withholding_rate?.toString() || "");
           const currency = currencies.find(c => c.code === settings.currency) || currencies[0];
@@ -455,16 +498,15 @@ export default function ParametersPage() {
         color: newCategory.color,
         parentId: newCategory.parent_id ?? parentId,
       }]);
-      setCollapsedCategoryIds((current) => {
-        if (!parentId || !current.has(parentId)) return current;
-        const next = new Set(current);
-        next.delete(parentId);
-        return next;
+      setExpandedCategoryIds((current) => {
+        return parentId ? new Set(current).add(parentId) : current;
       });
       setNewCategoryName("");
       setNewCategoryFrench("");
       setNewCategoryParentId("");
       setNewCategoryColor("#6366F1");
+      setCategorySearch("");
+      setCategoryFormOpen(false);
       showSuccess(`Category "${newCategoryName.trim()}" created successfully`);
     } catch (err) {
       console.error("Error creating category:", err);
@@ -537,6 +579,7 @@ export default function ParametersPage() {
     try {
       await deleteCategory(categoryId);
       setCategories(categories.filter(cat => cat.id !== categoryId && cat.parentId !== categoryId));
+      if (editingCategoryId === categoryId) handleCancelCategoryEdit();
       showSuccess(`Category "${categoryName}" deleted successfully`);
     } catch (err) {
       console.error("Error deleting category:", err);
@@ -567,12 +610,35 @@ export default function ParametersPage() {
   const forest = categoryForest(categories);
   const roots = forest.get(null) ?? [];
 
-  const renderCategoryBranch = (category: CategoryItem): React.ReactNode => {
+  const normalizeCategory = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const needle = normalizeCategory(categorySearch.trim());
+  const matchingIds = new Set<string>();
+  const collectMatches = (category: CategoryItem): boolean => {
     const children = forest.get(category.id) ?? [];
-    const expanded = !collapsedCategoryIds.has(category.id);
+    const descendants = children.map(collectMatches);
+    const names = [category.name, category.nameEn, category.nameFr, categoryDisplayName(category), categoryBankLabel(category)];
+    if (!descendants.includes(true) && category.id !== editingCategoryId &&
+      !names.some((name) => name && normalizeCategory(name).includes(needle))) return false;
+    matchingIds.add(category.id);
+    return true;
+  };
+  if (needle) roots.forEach(collectMatches);
+  const visibleRoots = needle ? roots.filter((category) => matchingIds.has(category.id)) : roots;
+  const newCategoryParent = roots.find((category) => category.id === newCategoryParentId);
+  const localCategoryName = (category: CategoryItem) => locale === "fr"
+    ? categoryBankLabel(category) || category.name
+    : categoryDisplayName(category);
+  const openCategoryForm = (parentId: string) => {
+    setNewCategoryParentId(parentId);
+    setCategoryFormOpen(true);
+  };
+
+  const renderCategoryBranch = (category: CategoryItem): React.ReactNode => {
+    const children = (forest.get(category.id) ?? []).filter((child) => !needle || matchingIds.has(child.id));
+    const expanded = Boolean(needle) || expandedCategoryIds.has(category.id);
     return (
       <div key={category.id}>
-        {renderCategoryRow(category, children.length > 0, expanded)}
+        {renderCategoryRow(category, children.length > 0, expanded, roots.includes(category))}
         {expanded && children.length > 0 && (
           <div className="ml-5 mt-1 space-y-1 border-l border-gray-200 pl-3 dark:border-white/10">
             {children.map((child) => renderCategoryBranch(child))}
@@ -582,21 +648,22 @@ export default function ParametersPage() {
     );
   };
 
-  const renderCategoryRow = (category: CategoryItem, hasChildren: boolean, expanded: boolean) => (
+  const renderCategoryRow = (category: CategoryItem, hasChildren: boolean, expanded: boolean, isRoot: boolean) => (
     <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-3 dark:border-transparent dark:bg-white/2">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {hasChildren ? (
           <button
             type="button"
-            onClick={() => setCollapsedCategoryIds((current) => {
+            onClick={() => setExpandedCategoryIds((current) => {
               const next = new Set(current);
               if (next.has(category.id)) next.delete(category.id);
               else next.add(category.id);
               return next;
             })}
+            disabled={Boolean(needle)}
             className="rounded p-0.5 text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
             aria-expanded={expanded}
-            aria-label={expanded ? `Collapse ${categoryDisplayName(category)}` : `Expand ${categoryDisplayName(category)}`}
+            aria-label={t(expanded ? "settingsCategoryCollapse" : "settingsCategoryExpand", { name: categoryDisplayName(category) })}
           >
             {expanded ? <ChevronDownIcon className="h-4 w-4" /> : <ChevronRightIcon className="h-4 w-4" />}
           </button>
@@ -634,10 +701,9 @@ export default function ParametersPage() {
           </span>
         ) : (
           <span className="min-w-0">
-            <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">{categoryDisplayName(category)}</span>
-            {categoryBankLabel(category) && categoryBankLabel(category) !== categoryDisplayName(category) && (
-              <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{categoryBankLabel(category)}</span>
-            )}
+            <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">
+              {localCategoryName(category)}
+            </span>
           </span>
         )}
       </div>
@@ -658,30 +724,57 @@ export default function ParametersPage() {
             >
               <XMarkIcon className="h-4 w-4" />
             </button>
+            <button
+              onClick={() => handleDeleteCategory(category.id, categoryDisplayName(category))}
+              disabled={deletingCategoryId === category.id}
+              className="rounded-lg p-1.5 text-red-500 transition-colors hover:bg-red-50 disabled:opacity-50 dark:text-white dark:hover:bg-white/10"
+              title={t("settingsCategoryDelete")}
+            >
+              <TrashIcon className="h-4 w-4" />
+            </button>
           </>
         ) : (
           <>
+            {isRoot && (
+              <button type="button" onClick={() => openCategoryForm(category.id)}
+                aria-label={t("settingsCategoryAddUnder", { name: localCategoryName(category) })}
+                title={t("settingsCategoryAddUnder", { name: localCategoryName(category) })}
+                className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10">
+                <PlusIcon aria-hidden="true" className="size-4" />
+              </button>
+            )}
             <button
               onClick={() => handleEditCategory(category)}
               disabled={deletingCategoryId === category.id || editingCategoryId !== null}
               className="rounded-lg p-1.5 text-blue-500 transition-colors hover:bg-blue-50 disabled:opacity-50 dark:text-white dark:hover:bg-white/10"
-              title="Edit"
+              title={t("settingsCategoryEdit")}
             >
               <PencilIcon className="h-4 w-4" />
-            </button>
-            <button
-              onClick={() => handleDeleteCategory(category.id, categoryDisplayName(category))}
-              disabled={deletingCategoryId === category.id || editingCategoryId !== null}
-              className="rounded-lg p-1.5 text-red-500 transition-colors hover:bg-red-50 disabled:opacity-50 dark:text-white dark:hover:bg-white/10"
-              title="Delete"
-            >
-              <TrashIcon className="h-4 w-4" />
             </button>
           </>
         )}
       </div>
     </div>
   );
+
+  useEffect(() => {
+    if (categoryFormOpen) categoryNameInput.current?.focus();
+  }, [categoryFormOpen, newCategoryParentId]);
+
+  useEffect(() => {
+    if (authLoading || loading || !user) return;
+    const openLinkedSection = () => {
+      const id = window.location.hash.slice(1);
+      const section = document.getElementById(id);
+      if (section instanceof HTMLDetailsElement) {
+        section.open = true;
+        section.scrollIntoView({ block: "nearest" });
+      }
+    };
+    openLinkedSection();
+    window.addEventListener("hashchange", openLinkedSection);
+    return () => window.removeEventListener("hashchange", openLinkedSection);
+  }, [authLoading, loading, user]);
 
   if (authLoading || loading) {
     return <LoadingScreen />;
@@ -697,40 +790,26 @@ export default function ParametersPage() {
       <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-flowBg px-5 dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       <Header />
 
-      <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4">
-        <div
-          className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
-          style={{
-            boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
-          }}
-        >
-          <h1 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">
-            Settings
-          </h1>
-          <p className="text-sm text-gray-700 dark:text-gray-400 mb-6">
-            Manage your financial settings
-          </p>
-
+      <main className="min-h-0 flex-1 space-y-3 overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4">
+        <h1 className="px-1 text-[22px] font-semibold tracking-tight text-gray-900 dark:text-white">{t("settingsPageTitle")}</h1>
           {error && (
             <div className="mb-4 rounded-lg bg-red-50 border border-red-200 dark:bg-red-900/30 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300">
               {error}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-6">
+        <SettingsSection title={t("settingsPreferences")}>
+          <div className="space-y-5">
             {/* Theme Toggle */}
             <div>
               <label className="block text-sm font-medium text-gray-900 dark:text-gray-300 mb-3">
-                Appearance
+                {t("settingsAppearance")}
               </label>
               <div className="flex items-center justify-between p-4 rounded-lg bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent">
                 <div className="flex items-center gap-3">
                   <div className="text-sm">
                     <div className="font-medium text-gray-900 dark:text-gray-100">
-                      {theme === "dark" ? "Dark Mode" : "Light Mode"}
-                    </div>
-                    <div className="text-xs text-gray-700 dark:text-gray-400 mt-0.5">
-                      {theme === "dark" ? "Dark theme enabled" : "Light theme enabled"}
+                      {theme === "dark" ? t("settingsDark") : t("settingsLight")}
                     </div>
                   </div>
                 </div>
@@ -752,10 +831,32 @@ export default function ParametersPage() {
               </div>
             </div>
 
+            <div>
+              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t("language")}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {(["en", "fr"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setLocale(value)}
+                    className={`rounded-lg px-3 py-2 text-sm font-medium ${locale === value ? "bg-flow-primary text-white" : "bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-100"}`}
+                    aria-pressed={locale === value}
+                  >
+                    {value === "en" ? t("english") : t("french")}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+          </div>
+        </SettingsSection>
+
+        <SettingsSection title={t("settingsFinances")}>
+          <form onSubmit={handleSubmit} className="space-y-6">
             {/* Salaire net */}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Monthly net salary (before withholding tax)
+                {t("settingsSalary")}
               </label>
               <div className="flex gap-2">
                 <input
@@ -787,7 +888,7 @@ export default function ParametersPage() {
             {/* Prélèvement à la source */}
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Withholding tax rate (%)
+                {t("settingsTax")}
               </label>
               <input
                 type="number"
@@ -800,17 +901,17 @@ export default function ParametersPage() {
                 className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
               />
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Optional: Percentage deducted at source (e.g., 10.5 for 10.5%). Net Income will be calculated automatically.
+                {t("settingsTaxHint")}
               </p>
               {salaryNet && taxWithholdingRate && (
                 <div className="mt-2 p-3 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">
                   <p className="text-sm text-blue-800 dark:text-blue-200">
-                    <strong>Calculated Net Income:</strong>{" "}
+                    <strong>{t("settingsNetIncome")}</strong>{" "}
                     {discreetAmounts() ? HIDDEN_AMOUNT : (
                       <>
                         {(
                           parseFloat(salaryNet) * (1 - parseFloat(taxWithholdingRate) / 100)
-                        ).toLocaleString("en-US", {
+                        ).toLocaleString(locale === "fr" ? "fr-FR" : "en-US", {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
                         })}{" "}
@@ -823,53 +924,11 @@ export default function ParametersPage() {
             </div>
 
             <div>
-              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t("language")}</p>
-              <div className="grid grid-cols-2 gap-2">
-                {(["en", "fr"] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setLocale(value)}
-                    className={`rounded-lg px-3 py-2 text-sm font-medium ${locale === value ? "bg-flow-primary text-white" : "bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-100"}`}
-                    aria-pressed={locale === value}
-                  >
-                    {value === "en" ? t("english") : t("french")}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t("categoryView")}</p>
+              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{t("settingsMonthStart")}</p>
               <div className="grid grid-cols-2 gap-2">
                 {([
-                  ["bars", t("categoryViewBars")],
-                  ["rings", t("categoryViewRings")],
-                ] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => {
-                      setCategoryView(value);
-                      if (!user) return;
-                      void saveCategoryView(user.id, value).catch((error: unknown) => showError(error instanceof Error ? error.message : t("categoryView")));
-                    }}
-                    className={`rounded-lg px-3 py-2 text-sm font-medium ${categoryView === value ? "bg-flow-primary text-white" : "bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-100"}`}
-                    aria-pressed={categoryView === value}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("categoryViewHint")}</p>
-            </div>
-
-            <div>
-              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Month starts on</p>
-              <div className="grid grid-cols-2 gap-2">
-                {([
-                  ["salary", "Salary date"],
-                  ["calendar", "First day"],
+                  ["salary", t("settingsMonthSalary")],
+                  ["calendar", t("settingsMonthCalendar")],
                 ] as const).map(([value, label]) => (
                   <button
                     key={value}
@@ -888,9 +947,57 @@ export default function ParametersPage() {
                 ))}
               </div>
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Salary date counts the days after payday in the new month. First day keeps the calendar month.
+                {t("settingsMonthHint")}
               </p>
             </div>
+
+            {user && paydayAccounts.length > 0 && (
+              <fieldset className="space-y-3 rounded-xl border border-gray-200 p-3 dark:border-white/10">
+                <legend className="px-1 text-sm font-medium">{t("accountPaydayTitle")}</legend>
+                <label className="block text-sm">
+                  {t("accountName")}
+                  <select value={paydayAccount} onChange={(event) => editPayday(user.id, event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-white/10 dark:bg-[#17191F]">
+                    {paydayAccounts.map((account) => <option key={account.id} value={account.id}>{account.name || t("accountName")}</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm">
+                  {t("accountPaydayRule")}
+                  <select value={paydayKind} onChange={(event) => {
+                    const kind = event.target.value as typeof paydayKind;
+                    setPaydayKind(kind);
+                    setPaydayValue(kind === "day" ? "15" : kind === "before-end" ? "5" : "");
+                  }} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-white/10 dark:bg-[#17191F]">
+                    <option value="default">{t("accountPaydayDefault")}</option>
+                    <option value="calendar">{t("accountPaydayCalendar")}</option>
+                    <option value="day">{t("accountPaydayDay")}</option>
+                    <option value="before-end">{t("accountPaydayBeforeEnd")}</option>
+                  </select>
+                </label>
+                {(paydayKind === "day" || paydayKind === "before-end") && (
+                  <label className="block text-sm">
+                    {t(paydayKind === "day" ? "accountPaydayDayNumber" : "accountPaydayOffset")}
+                    <input type="number" step={1} min={paydayKind === "day" ? 1 : 0} max={paydayKind === "day" ? 31 : 27}
+                      value={paydayValue} onChange={(event) => setPaydayValue(event.target.value)}
+                      className="ml-2 w-20 rounded-lg border border-gray-200 bg-white px-3 py-2 dark:border-white/10 dark:bg-[#17191F]" />
+                  </label>
+                )}
+                <p className="text-xs text-gray-500 dark:text-gray-400">{t("accountPaydayHelp")}</p>
+                <button type="button" className="rounded-lg bg-flow-primary px-3 py-2 text-sm font-medium text-white" onClick={() => {
+                  const rule = readPaydayRule({ kind: paydayKind, value: paydayValue === "" ? NaN : Number(paydayValue) });
+                  if (!rule && paydayKind !== "default") {
+                    showError(t("accountPaydayInvalid"));
+                    return;
+                  }
+                  try {
+                    saveAccountPaydayRule(user.id, paydayAccount, rule);
+                    showSuccess(t("accountPaydaySaved"));
+                  } catch {
+                    showError(t("accountPaydaySaveError"));
+                  }
+                }}>{t("accountPaydaySave")}</button>
+              </fieldset>
+            )}
 
             {/* Bouton de sauvegarde */}
             <div className="pt-4">
@@ -899,17 +1006,13 @@ export default function ParametersPage() {
                 disabled={saving}
                 className="w-full rounded-lg bg-flow-primary px-4 py-3 text-sm font-medium text-white hover:bg-flow-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {saving ? "Saving..." : "Save settings"}
+                {t(saving ? "settingsSaving" : "settingsSave")}
               </button>
             </div>
           </form>
-        </div>
+        </SettingsSection>
 
-        <div
-          className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
-          style={{ boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)" }}
-        >
-          <h2 id="synthesis-widgets" className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">{t("homeWidgets")}</h2>
+        <SettingsSection id="synthesis-widgets" title={t("homeWidgets")}>
           <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("homeWidgetsHint")}</p>
           <TileOrder
             layout={widgetLayout}
@@ -920,14 +1023,9 @@ export default function ParametersPage() {
               void saveHomeWidgets(user.id, saved).catch((error: unknown) => showError(error instanceof Error ? error.message : t("homeWidgets")));
             }}
           />
-        </div>
+        </SettingsSection>
 
-        <div
-          id="charts-widgets"
-          className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
-          style={{ boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)" }}
-        >
-          <h2 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">{t("chartsWidgets")}</h2>
+        <SettingsSection id="charts-widgets" title={t("chartsWidgets")}>
           <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("chartsWidgetsHint")}</p>
           <TileOrder
             layout={widgetLayout.charts}
@@ -938,18 +1036,10 @@ export default function ParametersPage() {
               void saveHomeWidgets(user.id, saved).catch((error: unknown) => showError(error instanceof Error ? error.message : t("chartsWidgets")));
             }}
           />
-        </div>
+        </SettingsSection>
 
         {/* Section Notifications */}
-        <div
-          className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
-          style={{
-            boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
-          }}
-        >
-          <h2 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">
-            Notifications
-          </h2>
+        <SettingsSection title={t("settingsNotifications")}>
           <p className="text-sm text-gray-700 dark:text-gray-400 mb-6">
             {t("notificationRemindersDescription")}
           </p>
@@ -997,110 +1087,109 @@ export default function ParametersPage() {
             </button>
           )}
           {notifError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{notifError}</p>}
-        </div>
+        </SettingsSection>
 
         {/* Section Catégories */}
-        <div
-          className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
-          style={{
-            boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
-          }}
-        >
-          <h2 className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase mb-2">
-            Categories
-          </h2>
-          <p className="text-sm text-gray-700 dark:text-gray-400 mb-6">
-            Categories and their subcategories
-          </p>
-
-          <div className="mb-6 space-y-2">
-            {roots.map((category) => renderCategoryBranch(category))}
+        <SettingsSection title={t("settingsCategories")}>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative min-w-40 flex-1">
+              <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-gray-500" />
+              <input type="search" value={categorySearch} onChange={(event) => setCategorySearch(event.target.value)}
+                placeholder={t("searchCategories")} aria-label={t("searchCategories")}
+                className="min-h-10 w-full rounded-xl border border-gray-200 bg-white py-2 ps-9 pe-3 text-sm text-gray-900 dark:border-white/10 dark:bg-[#17191F] dark:text-white" />
+            </label>
+            <button type="button" aria-expanded={categoryFormOpen && !newCategoryParentId} aria-controls="new-category-form"
+              onClick={() => openCategoryForm("")}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-flow-primary px-3 text-sm font-medium text-white">
+              <PlusIcon aria-hidden="true" className="size-4" />
+              {t("settingsCategoryAdd")}
+            </button>
           </div>
 
-          {/* Formulaire d'ajout de catégorie */}
-          <form onSubmit={handleCreateCategory} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Place under
-              </label>
-              <select
-                value={newCategoryParentId}
-                onChange={(event) => setNewCategoryParentId(event.target.value)}
-                className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-gray-900 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              >
-                <option value="">Top level</option>
-                {roots.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {categoryDisplayName(category)}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div id="new-category-form" hidden={!categoryFormOpen}>
+            <form onSubmit={handleCreateCategory} className="mt-4 space-y-4 rounded-xl border border-gray-200 p-3 dark:border-white/10">
+              <div className="flex items-start justify-between gap-3">
+                <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                  {newCategoryParent
+                    ? t("settingsCategoryAddUnder", { name: localCategoryName(newCategoryParent) })
+                    : t("settingsCategoryAdd")}
+                </p>
+                <button type="button" onClick={() => setCategoryFormOpen(false)}
+                  aria-label={t("settingsCategoryCloseForm")}
+                  className="shrink-0 rounded-lg p-1 text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10">
+                  <XMarkIcon aria-hidden="true" className="size-4" />
+                </button>
+              </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                App name
-              </label>
-              <input
-                type="text"
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="e.g. Food, Transport"
-                className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Bank label
-              </label>
-              <input
-                type="text"
-                value={newCategoryFrench}
-                onChange={(e) => setNewCategoryFrench(e.target.value)}
-                placeholder="French name from the bank"
-                className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Color
-              </label>
-              <div className="flex items-center gap-3">
-                <ColorPicker
-                  value={newCategoryColor}
-                  onChange={(color) => setNewCategoryColor(color)}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  {t("settingsCategoryName")}
+                </label>
+                <input
+                  type="text"
+                  ref={categoryNameInput}
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
                 />
-                <div className="flex flex-wrap gap-2 flex-1">
-                  {predefinedColors.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => setNewCategoryColor(color)}
-                      className={`h-8 w-8 rounded-full border-2 transition-all ${
-                        newCategoryColor === color
-                          ? "border-gray-900 scale-110"
-                          : "border-gray-300 hover:border-gray-400"
-                      }`}
-                      style={{ backgroundColor: color }}
-                      title={color}
-                    />
-                  ))}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  {t("settingsCategoryBankLabel")}
+                </label>
+                <input
+                  type="text"
+                  value={newCategoryFrench}
+                  onChange={(e) => setNewCategoryFrench(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  {t("settingsCategoryColor")}
+                </label>
+                <div className="flex items-center gap-3">
+                  <ColorPicker
+                    value={newCategoryColor}
+                    onChange={(color) => setNewCategoryColor(color)}
+                  />
+                  <div className="flex flex-wrap gap-2 flex-1">
+                    {predefinedColors.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        onClick={() => setNewCategoryColor(color)}
+                        className={`h-8 w-8 rounded-full border-2 transition-all ${
+                          newCategoryColor === color
+                            ? "border-gray-900 scale-110"
+                            : "border-gray-300 hover:border-gray-400"
+                        }`}
+                        style={{ backgroundColor: color }}
+                        title={color}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <button
-              type="submit"
-              disabled={!newCategoryName.trim()}
-              className="w-full rounded-lg bg-flow-primary px-4 py-2 text-sm font-medium text-white hover:bg-flow-primary/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              <PlusIcon className="h-4 w-4" />
-              {newCategoryParentId ? "Add subcategory" : "Add category"}
-            </button>
-          </form>
-        </div>
+              <button
+                type="submit"
+                disabled={!newCategoryName.trim()}
+                className="w-full rounded-lg bg-flow-primary px-4 py-2 text-sm font-medium text-white hover:bg-flow-primary/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                <PlusIcon className="h-4 w-4" />
+                {t(newCategoryParentId ? "settingsCategoryAddChild" : "settingsCategoryAdd")}
+              </button>
+            </form>
+          </div>
+
+          <div className="mt-4 space-y-2">
+            {visibleRoots.map((category) => renderCategoryBranch(category))}
+            {visibleRoots.length === 0 && <p className="text-sm text-gray-500">{t("settingsCategoryEmpty")}</p>}
+          </div>
+        </SettingsSection>
 
       </main>
 

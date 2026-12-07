@@ -8,6 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { useLocale } from "@/contexts/LocaleContext";
+import { accountPaydayRule } from "@/lib/finance/accountPayday";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { isGuestUser } from "@/lib/guest/session";
 import { guestCategories, guestExpenses, guestOpenings, guestTransactions } from "@/lib/guest/data";
@@ -267,6 +268,7 @@ export function AssistantWindow() {
           locale,
           discreet,
           accountId: selectedId ?? "",
+          paydayRule: accountPaydayRule(user.id, selectedId),
           defaultAccountId: defaultId ?? "",
           monthStart: window.localStorage.getItem("availo.month-start") === "calendar" ? "calendar" : "salary",
           source: guest ? "guest" : "account",

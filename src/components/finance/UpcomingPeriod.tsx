@@ -5,19 +5,21 @@ import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { useLocale } from "@/contexts/LocaleContext";
 import { getDayOfMonth } from "@/lib/date";
 import { upcomingFixedCharges } from "@/lib/finance/budget";
-import { formatISODate, shiftDate } from "@/lib/finance/period";
-import { resolveNextPayday } from "@/lib/finance/paydayTrough";
-import { MonthStart, monthPeriodBounds, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
+import { formatISODate } from "@/lib/finance/period";
+import { fundedPeriodEnd } from "@/lib/finance/paydayTrough";
+import { configuredPeriodPayday, monthPeriodBounds, monthStartForRule, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { formatDayMonth, formatMoney } from "@/lib/i18n/messages";
 import { getCategories } from "@/lib/supabase/categories";
 import { getExpenses } from "@/lib/supabase/expenses";
+import { accountKey } from "@/lib/finance/accounts";
+import { accountPaydayRule } from "@/lib/finance/accountPayday";
 import { loadMonthStart } from "@/lib/supabase/settings";
 import { getTransactions } from "@/lib/supabase/transactions";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
 
-export function UpcomingPeriod({ userId, month }: { userId: string; month: string }) {
+export function UpcomingPeriod({ userId, month, accountId }: { userId: string; month: string; accountId: string }) {
   const { locale, t } = useLocale();
   const [rows, setRows] = useState<{ label: string; due: string; amountCents: number }[]>([]);
   const [ready, setReady] = useState(false);
@@ -25,8 +27,9 @@ export function UpcomingPeriod({ userId, month }: { userId: string; month: strin
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const monthStart = await loadMonthStart(userId);
-      const bounds = month ? monthPeriodBounds(month, monthStart) : null;
+      const rule = accountPaydayRule(userId, accountId);
+      const monthStart = monthStartForRule(await loadMonthStart(userId), rule);
+      const bounds = month ? monthPeriodBounds(month, monthStart, rule) : null;
       const [expenses, transactions, categories] = await Promise.all([
         getExpenses(userId),
         getTransactions(userId, bounds ? { start: bounds.start, end: bounds.end } : {}),
@@ -34,7 +37,7 @@ export function UpcomingPeriod({ userId, month }: { userId: string; month: strin
       ]);
       if (cancelled) return;
       const salaryIds = incomeCategoryIds(categories.map((category) => ({ id: category.id, name: category.name, parentId: category.parent_id })));
-      const history = transactions.map((row) => ({
+      const history = transactions.filter((row) => !rule || !accountId || accountKey(row.account_number, row.account_label) === accountId).map((row) => ({
         date: row.transaction_date,
         amountCents: Number(row.amount_cents),
         kind: row.kind,
@@ -43,17 +46,17 @@ export function UpcomingPeriod({ userId, month }: { userId: string; month: strin
         currency: row.currency || "EUR",
         id: row.id,
       }));
-      const paydays = paydayByFundedMonth(history, salaryIds);
-      const payday = paydays.get(month) ?? bounds?.start ?? `${month}-01`;
+      const paydays = paydayByFundedMonth(history, salaryIds, rule);
+      const payday = paydays.get(month) ?? configuredPeriodPayday(paydays, month, rule) ?? bounds?.start ?? `${month}-01`;
       const period = month
         ? {
           start: monthStart === "calendar" ? `${month}-01` : payday,
           end: monthStart === "calendar"
             ? (bounds?.end ?? `${month}-28`)
-            : shiftDate(resolveNextPayday(paydays.values(), payday, month), -1),
+            : fundedPeriodEnd(paydays, payday, month, rule),
         }
         : { start: "2000-01-01", end: formatISODate(new Date()) };
-      const posted = history.filter((row) => !month || transactionMonth(row.date, paydays, monthStart as MonthStart) === month);
+      const posted = history.filter((row) => !month || transactionMonth(row.date, paydays, monthStart, rule) === month);
       const variableIds = new Set(categories.filter((category) => {
         const name = categoryDisplayName(category);
         return name === "Groceries" || name === "Restaurants" || name === "Tobacco" || name === "Fuel";
@@ -84,7 +87,7 @@ export function UpcomingPeriod({ userId, month }: { userId: string; month: strin
     return () => {
       cancelled = true;
     };
-  }, [userId, month, locale]);
+  }, [userId, month, locale, accountId]);
 
   if (!ready) return null;
   if (rows.length === 0) return <p className="px-2 py-6 text-center text-sm text-gray-500">{t("noUpcomingPeriod")}</p>;
