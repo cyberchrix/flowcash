@@ -20,6 +20,7 @@ import { useDiscreet } from "@/hooks/useDiscreet";
 import {
   isPushSupported,
   getPushSubscription,
+  PushSubscriptionError,
   showTestNotification,
   subscribeToPush,
   unsubscribeFromPush,
@@ -349,6 +350,15 @@ export default function ParametersPage() {
   const handleToggleNotifications = async () => {
     setNotifLoading(true);
     setNotifError(null);
+    const errors = {
+      configuration: "notificationPushConfiguration",
+      permission: "notificationTestPermission",
+      worker: "notificationPushWorker",
+      browser: "notificationPushBrowser",
+      unavailable: "notificationPushUnavailable",
+      session: "notificationPushSession",
+      save: "notificationPushSave",
+    } as const;
     try {
       if (notifEnabled) {
         await unsubscribeFromPush();
@@ -364,8 +374,7 @@ export default function ParametersPage() {
       if (typeof Notification !== "undefined" && Notification.permission === "denied") {
         setNotifDenied(true);
       }
-      const serviceUnavailable = err instanceof Error && /push service not available/i.test(err.message);
-      setNotifError(t(serviceUnavailable ? "notificationPushUnavailable" : "notificationUpdateError"));
+      setNotifError(t(err instanceof PushSubscriptionError ? errors[err.code] : "notificationUpdateError"));
     } finally {
       setNotifLoading(false);
     }

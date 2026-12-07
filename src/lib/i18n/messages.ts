@@ -4,6 +4,11 @@ export type Locale = "en" | "fr";
 
 export const messages = {
   en: {
+    notificationPushConfiguration: "Web Push is missing a valid public key on this Availo environment.",
+    notificationPushWorker: "The notification component is not ready. Reload Availo and try again.",
+    notificationPushBrowser: "The browser could not create a push subscription. Try again in a regular browser window.",
+    notificationPushSession: "Sign in to Availo to enable scheduled reminders on this device.",
+    notificationPushSave: "Availo could not save this device’s subscription. Try again.",
     notificationRemindersDescription: "Get a reminder the day before a charge is due.",
     notificationUnsupported: "Notifications are unavailable in this browser. On iPhone, add Availo to your home screen and open it from there.",
     notificationReminders: "Charge reminders",
@@ -328,6 +333,11 @@ export const messages = {
     deleteAccountFailed: "Could not delete the account",
   },
   fr: {
+    notificationPushConfiguration: "La clé publique Web Push est absente ou invalide sur cet environnement Availo.",
+    notificationPushWorker: "Le composant de notification n’est pas prêt. Recharge Availo et réessaie.",
+    notificationPushBrowser: "Le navigateur n’a pas pu créer l’abonnement push. Réessaie dans une fenêtre normale du navigateur.",
+    notificationPushSession: "Connecte-toi à Availo pour activer les rappels planifiés sur cet appareil.",
+    notificationPushSave: "Availo n’a pas pu enregistrer l’abonnement de cet appareil. Réessaie.",
     notificationRemindersDescription: "Reçois un rappel la veille d’une échéance.",
     notificationUnsupported: "Les notifications sont indisponibles dans ce navigateur. Sur iPhone, ajoute Availo à l’écran d’accueil et ouvre-le depuis son icône.",
     notificationReminders: "Rappels d’échéances",

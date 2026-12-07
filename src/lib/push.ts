@@ -1,5 +1,13 @@
 // Client-side helpers for Web Push subscription management.
 
+type PushSubscriptionErrorCode = "configuration" | "permission" | "worker" | "browser" | "unavailable" | "session" | "save";
+
+export class PushSubscriptionError extends Error {
+  constructor(readonly code: PushSubscriptionErrorCode) {
+    super(code);
+  }
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -44,37 +52,54 @@ export async function showTestNotification(title: string, body: string): Promise
 
 export async function subscribeToPush(): Promise<boolean> {
   if (!isPushSupported()) {
-    throw new Error("Les notifications ne sont pas supportées sur cet appareil.");
+    throw new PushSubscriptionError("browser");
   }
 
   const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   if (!vapidPublicKey) {
-    throw new Error("Clé VAPID manquante (NEXT_PUBLIC_VAPID_PUBLIC_KEY).");
+    throw new PushSubscriptionError("configuration");
   }
 
   const permission = await Notification.requestPermission();
   if (permission !== "granted") {
-    throw new Error("Permission refusée.");
+    throw new PushSubscriptionError("permission");
   }
 
-  const registration = await navigator.serviceWorker.ready;
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (!registration?.active) throw new PushSubscriptionError("worker");
 
   let subscription = await registration.pushManager.getSubscription();
+  const created = !subscription;
   if (!subscription) {
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) as BufferSource,
-    });
+    let applicationServerKey: Uint8Array;
+    try {
+      applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
+      if (applicationServerKey.length !== 65 || applicationServerKey[0] !== 4) throw new PushSubscriptionError("configuration");
+    } catch {
+      throw new PushSubscriptionError("configuration");
+    }
+    try {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: applicationServerKey as BufferSource,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "NotAllowedError") throw new PushSubscriptionError("permission");
+      if (error instanceof Error && /push service not available/i.test(error.message)) throw new PushSubscriptionError("unavailable");
+      throw new PushSubscriptionError("browser");
+    }
   }
 
-  const res = await fetch("/api/push/subscribe", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(subscription),
-  });
-
-  if (!res.ok) {
-    throw new Error("Échec de l'enregistrement de l'abonnement.");
+  try {
+    const res = await fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(subscription),
+    });
+    if (!res.ok) throw new PushSubscriptionError(res.status === 401 ? "session" : "save");
+  } catch (error) {
+    if (created) await subscription.unsubscribe().catch(() => undefined);
+    throw error instanceof PushSubscriptionError ? error : new PushSubscriptionError("save");
   }
 
   return true;

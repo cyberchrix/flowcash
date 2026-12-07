@@ -237,6 +237,11 @@ CREATE POLICY "Users can create their own push subscriptions"
   ON push_subscriptions FOR INSERT
   WITH CHECK (auth.uid() = user_id);
 
+CREATE POLICY "Users can update their own push subscriptions"
+  ON public.push_subscriptions FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
 CREATE POLICY "Users can delete their own push subscriptions"
   ON push_subscriptions FOR DELETE
   USING (auth.uid() = user_id);
