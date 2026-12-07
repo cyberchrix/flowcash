@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowTrendingDownIcon,
   ArrowTrendingUpIcon,
   ArrowsRightLeftIcon,
   BanknotesIcon,
+  CheckCircleIcon,
   CalculatorIcon,
   CalendarDaysIcon,
   ChevronDownIcon,
@@ -252,11 +253,16 @@ export function ForecastPopup({
   const [simAmount, setSimAmount] = useState("");
   const [simDate, setSimDate] = useState(today);
   const [simLabel, setSimLabel] = useState("");
+  const [simulationAdded, setSimulationAdded] = useState<{ id: string; kind: SimulatedOperation["kind"] } | null>(null);
+  const [simulationError, setSimulationError] = useState<"simulationInvalidAmount" | "simulationInvalidDate" | null>(null);
+  const chartRef = useRef<HTMLElement>(null);
   const [horizonOpen, setHorizonOpen] = useState(false);
 
   const resetLocalState = () => {
     setSimulations([]);
     setSimOpen(false);
+    setSimulationAdded(null);
+    setSimulationError(null);
     setSelectedDate(null);
     setHorizon("period");
     setHorizonOpen(false);
@@ -280,6 +286,7 @@ export function ForecastPopup({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (simOpen) {
+        setSimulationError(null);
         setSimOpen(false);
         return;
       }
@@ -289,6 +296,18 @@ export function ForecastPopup({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, simOpen, onClose]);
+
+  useEffect(() => {
+    if (!open || !simulationAdded) return;
+    const frame = requestAnimationFrame(() => {
+      const chart = chartRef.current;
+      if (!chart) return;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      chart.focus({ preventScroll: true });
+      chart.scrollIntoView({ block: "start", behavior: reducedMotion ? "instant" : "smooth" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, simulationAdded]);
 
   const clipped = useMemo(() => clipForecastDays(days, today, horizon, periodEnd), [days, today, horizon, periodEnd]);
   const path = useMemo(() => applySimulations(clipped, simulations), [clipped, simulations]);
@@ -343,17 +362,30 @@ export function ForecastPopup({
 
   const addSimulation = () => {
     const cents = Math.round(Number(simAmount.replace(",", ".")) * 100);
-    if (!Number.isFinite(cents) || cents <= 0 || !simDate) return;
-    setSimulations((list) => [
-      ...list,
-      {
-        id: `sim-${Date.now()}-${list.length}`,
-        date: simDate,
-        label: simLabel.trim(),
-        amountCents: cents,
-        kind: simKind,
-      },
-    ]);
+    if (!Number.isSafeInteger(cents) || cents <= 0) {
+      setSimulationError("simulationInvalidAmount");
+      return;
+    }
+    const simulationHorizon = clipped.some((day) => day.date === simDate)
+      ? horizon
+      : (["period", "7", "30", "60", "90"] as const).find((candidate) =>
+        clipForecastDays(days, today, candidate, periodEnd).some((day) => day.date === simDate)
+      );
+    if (simDate < today || !simulationHorizon) {
+      setSimulationError("simulationInvalidDate");
+      return;
+    }
+    const simulation = {
+      id: `sim-${Date.now()}-${simulations.length}`,
+      date: simDate,
+      label: simLabel.trim(),
+      amountCents: cents,
+      kind: simKind,
+    };
+    setHorizon(simulationHorizon);
+    setSimulations((list) => [...list, simulation]);
+    setSimulationAdded({ id: simulation.id, kind: simulation.kind });
+    setSimulationError(null);
     setSimAmount("");
     setSimLabel("");
     setSimOpen(false);
@@ -422,8 +454,18 @@ export function ForecastPopup({
               </div>
             ))}
           </div>
-
-          <section className={`${card} px-4 py-3`}>
+          <section ref={chartRef} tabIndex={-1} aria-label={t("forecastTitle")} className={`${card} px-4 py-3`}>
+            <div role="status" aria-atomic="true">
+              {simulationAdded && (
+                <div className="mb-3 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-400/10 dark:text-emerald-100">
+                  <CheckCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                  <div>
+                    <p className="font-semibold">{t(simulationAdded.kind === "income" ? "simulationIncomeAdded" : "simulationExpenseAdded")}</p>
+                    <p className="tabular-nums">{t("simulationUpdatedBalance", { amount: discreet ? "••••" : money(stats.forecastCents) })}</p>
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex rounded-full bg-[#EEF0F5] p-1 dark:bg-[#12141A]">
                 {(["date", "week"] as const).map((mode) => (
@@ -607,7 +649,10 @@ export function ForecastPopup({
                               <button
                                 type="button"
                                 aria-label={t("simulationRemove")}
-                                onClick={() => setSimulations((list) => list.filter((item) => item.id !== op.id))}
+                                onClick={() => {
+                                  setSimulations((list) => list.filter((item) => item.id !== op.id));
+                                  if (simulationAdded?.id === op.id) setSimulationAdded(null);
+                                }}
                                 className="text-[11px] font-semibold text-[#A78BFA]"
                               >
                                 {t("simulationRemove")}
@@ -624,7 +669,10 @@ export function ForecastPopup({
           </section>
 
           {simulations.length > 0 && (
-            <button type="button" onClick={() => setSimulations([])} className="w-full text-center text-[13px] font-semibold text-[#A78BFA]">
+            <button type="button" onClick={() => {
+              setSimulations([]);
+              setSimulationAdded(null);
+            }} className="w-full text-center text-[13px] font-semibold text-[#A78BFA]">
               {t("simulationReset")}
             </button>
           )}
@@ -652,6 +700,7 @@ export function ForecastPopup({
               <div className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#E6E8EE] bg-white dark:border-[#30323B] dark:bg-[#12141A]">
                 <input
                   type="date"
+                  min={today}
                   value={simDate}
                   onChange={(event) => setSimDate(event.target.value)}
                   className="box-border block w-full min-w-0 max-w-full bg-transparent px-4 py-3 text-base outline-none [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:ml-0"
@@ -664,8 +713,12 @@ export function ForecastPopup({
                 placeholder={t("simulationLabel")}
                 className="box-border w-full min-w-0 max-w-full rounded-2xl border border-[#E6E8EE] bg-white px-4 py-3 text-base outline-none dark:border-[#30323B] dark:bg-[#12141A]"
               />
+              {simulationError && <p role="alert" className="text-sm text-[#A2185C] dark:text-[#FF8A9B]">{t(simulationError)}</p>}
               <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => setSimOpen(false)} className="min-h-12 rounded-2xl bg-[#EEF0F5] text-[14px] font-semibold text-[#6B7280] dark:bg-[#12141A] dark:text-[#A6ADBE]">{t("close")}</button>
+                <button type="button" onClick={() => {
+                  setSimulationError(null);
+                  setSimOpen(false);
+                }} className="min-h-12 rounded-2xl bg-[#EEF0F5] text-[14px] font-semibold text-[#6B7280] dark:bg-[#12141A] dark:text-[#A6ADBE]">{t("close")}</button>
                 <button type="button" onClick={addSimulation} className="min-h-12 rounded-2xl bg-[#6D4AFF] text-[14px] font-semibold text-white">{t("simulationAdd")}</button>
               </div>
             </section>
