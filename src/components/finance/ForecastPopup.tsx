@@ -85,7 +85,9 @@ function ForecastChart({
   const min = Math.min(0, ...values);
   const max = Math.max(0, ...values);
   const span = Math.max(max - min, 1);
-  const left = 36;
+  const maxLabel = money(max);
+  const minLabel = money(min);
+  const left = Math.max(36, Math.max(maxLabel.length, minLabel.length) * 6 + 12);
   const right = 12;
   const top = 28;
   const bottom = 28;
@@ -147,8 +149,6 @@ function ForecastChart({
         </defs>
         <path d={area} fill="url(#forecast-fill)" />
         <line x1={left} x2={width - right} y1={zeroY} y2={zeroY} stroke="#6B7280" strokeDasharray="4 4" strokeWidth="1" />
-        <text x={4} y={top + 4} fill="#A6ADBE" fontSize="10">{money(max)}</text>
-        <text x={4} y={height - bottom + 4} fill="#A6ADBE" fontSize="10">{money(min)}</text>
         {strokeSegments.map((segment, index) => (
           <polyline
             key={`s-${index}`}
@@ -178,20 +178,28 @@ function ForecastChart({
               role="button"
               aria-label={`${points[index].label} ${money(points[index].cents)}`}
             />
-            {marks.has(index) && (
-              <text
-                x={index === 0 ? x + 6 : index === points.length - 1 ? x - 6 : x}
-                y={y - 12}
-                textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}
-                fill={points[index].cents < 0 ? rose : green}
-                fontSize="11"
-                fontWeight="600"
-              >
-                {money(points[index].cents)}
-              </text>
-            )}
           </g>
         ))}
+        <g pointerEvents="none">
+          <text x={left - 8} y={top + 4} textAnchor="end" className="fill-gray-600 dark:fill-[#A6ADBE]" fontSize="10">{maxLabel}</text>
+          <text x={left - 8} y={height - bottom + 4} textAnchor="end" className="fill-gray-600 dark:fill-[#A6ADBE]" fontSize="10">{minLabel}</text>
+          {coords.map(([x, y], index) => marks.has(index) && (
+            <text
+              key={points[index].date}
+              x={index === 0 ? x + 6 : index === points.length - 1 ? x - 6 : x}
+              y={y - 12}
+              textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}
+              className={`stroke-[#F8F9FC] dark:stroke-[#17191F] ${points[index].cents < 0 ? "fill-[#A2185C] dark:fill-[#FF758F]" : "fill-emerald-700 dark:fill-[#34D399]"}`}
+              paintOrder="stroke"
+              strokeWidth="3"
+              strokeLinejoin="round"
+              fontSize="11"
+              fontWeight="600"
+            >
+              {money(points[index].cents)}
+            </text>
+          ))}
+        </g>
         {points.map((point, index) => {
           if (!marks.has(index) && index !== 0 && index !== points.length - 1) return null;
           return (
