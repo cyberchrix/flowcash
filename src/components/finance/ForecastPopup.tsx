@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowTrendingDownIcon,
+  ArrowTrendingUpIcon,
   ArrowsRightLeftIcon,
   BanknotesIcon,
   CalculatorIcon,
@@ -17,6 +18,7 @@ import {
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { Odometer } from "@/components/finance/Odometer";
 import { expectedChangeCents } from "@/lib/finance/accountBalance";
+import type { VariableSpendingTrend } from "@/lib/finance/variableForecast";
 import {
   applySimulations,
   clipForecastDays,
@@ -211,6 +213,8 @@ export function ForecastPopup({
   currentCents,
   days,
   operations,
+  variableCents,
+  variableTrend,
   money,
   locale,
   t,
@@ -222,6 +226,8 @@ export function ForecastPopup({
   currentCents: number;
   days: ForecastDayPoint[];
   operations: ForecastOperation[];
+  variableCents: number;
+  variableTrend?: VariableSpendingTrend | null;
   money: (cents: number) => string;
   locale: "fr" | "en";
   t: (key: MessageKey, values?: Record<string, string | number>) => string;
@@ -348,6 +354,12 @@ export function ForecastPopup({
   if (!open || typeof document === "undefined") return null;
 
   const horizonLabel = horizon === "period" ? t("horizonPeriod") : t("horizonDays", { count: horizon });
+  const variableDailyAverage = days.length > 0 ? variableCents / days.length : 0;
+  const trendDelta = variableTrend ? variableTrend.actualCents - variableTrend.expectedCents : 0;
+  const TrendIcon = trendDelta > 0 ? ArrowTrendingUpIcon : ArrowTrendingDownIcon;
+  const trendTone = trendDelta > 0
+    ? "text-[#A2185C] dark:text-[#FF8A9B]"
+    : trendDelta < 0 ? "text-emerald-700 dark:text-[#34D399]" : "text-gray-900 dark:text-white";
 
   return createPortal(
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 px-0 pb-0 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-lg sm:items-center sm:px-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={close}>
@@ -462,7 +474,57 @@ export function ForecastPopup({
                 />
               </div>
             )}
+            {variableCents > 0 && days.length > 0 && (
+              <div className="mt-3 rounded-2xl bg-[#EEF0F5] px-3 py-3 dark:bg-[#12141A]">
+                <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  <div className="col-span-2 min-w-0 sm:col-span-1">
+                    <dt className="text-xs text-[#6B7280] dark:text-[#A6ADBE]">{t("forecastVariableTotal")}</dt>
+                    <dd className="mt-1 text-lg font-semibold leading-tight tabular-nums text-[#111827] dark:text-[#F8F9FC]">
+                      {discreet ? "••••" : money(variableCents)}
+                    </dd>
+                  </div>
+                  {([
+                    ["forecastVariablePerDay", Math.round(variableDailyAverage)],
+                    ["forecastVariablePerWeek", Math.round(variableDailyAverage * 7)],
+                  ] as const).map(([label, cents]) => (
+                    <div className="min-w-0" key={label}>
+                      <dt className="text-xs text-[#6B7280] dark:text-[#A6ADBE]">{t(label)}</dt>
+                      <dd className="mt-1 text-sm font-semibold tabular-nums text-[#111827] dark:text-[#F8F9FC]">{discreet ? "••••" : money(cents)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-2 text-xs text-[#6B7280] dark:text-[#A6ADBE]">{t("forecastVariableSpread")}</p>
+              </div>
+            )}
           </section>
+
+          {variableTrend !== undefined && (
+            <section className={`${card} px-4 py-3`}>
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{t("forecastVariableTrend")}</h3>
+              {variableTrend ? (
+                <>
+                  {!discreet && (
+                    <p className={`mt-1 flex items-center gap-1.5 text-sm font-semibold ${trendTone}`}>
+                      {trendDelta !== 0 && <TrendIcon aria-hidden="true" className="size-4 shrink-0" />}
+                      {t(trendDelta > 0 ? "forecastTrendAbove" : trendDelta < 0 ? "forecastTrendBelow" : "forecastTrendOnTrack", {
+                        amount: money(Math.abs(trendDelta)),
+                      })}
+                    </p>
+                  )}
+                  <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-gray-200 pt-2 dark:border-white/10">
+                    <div className="min-w-0">
+                      <dt className={muted}>{t("forecastTrendActual")}</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums text-gray-900 dark:text-white">{discreet ? "••••" : money(variableTrend.actualCents)}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className={muted}>{t("forecastTrendExpected")}</dt>
+                      <dd className="mt-0.5 font-semibold tabular-nums text-gray-900 dark:text-white">{discreet ? "••••" : money(variableTrend.expectedCents)}</dd>
+                    </div>
+                  </dl>
+                </>
+              ) : <p className={`mt-1 ${muted}`}>{t("forecastTrendNoHistory")}</p>}
+            </section>
+          )}
 
           {(stats.overdraftDays > 0 || charges.length > 0) && (
             <div className="grid grid-cols-2 gap-2">

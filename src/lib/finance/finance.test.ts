@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetStatus, fixedPlannedCents, proratedAllowance, upcomingFixedCharges } from "./budget";
+import { budgetStatus, fixedChargeStatus, fixedPlannedCents, proratedAllowance, upcomingFixedCharges } from "./budget";
 import { percentChange } from "./insights";
 import { projectedSalaryLeftCents, spendingPace } from "./pace";
 import { daysInMonth, isLeapYear, weekRange } from "./period";
@@ -95,6 +95,16 @@ describe("recurring charges", () => {
       "Location PC Chris",
       "Location PC Lucas",
     ]);
+  });
+
+  it("reports the actual debit once when several planned charges could match it", () => {
+    const charge = { categoryId: "insurance", amountCents: 5000, type: "fixed_recurring" as const, active: true, day: 7, onceMonth: null, label: "Zéphir" };
+    const period = { start: "2026-12-01", end: "2026-12-31" };
+    const posted = [expense({ date: "2026-12-08", amountCents: -5050, merchant: "ZEPHIR", categoryId: "insurance" })];
+    const result = fixedChargeStatus([charge, charge], period, posted);
+    expect(result.paid).toMatchObject([{ label: "Zéphir", due: "2026-12-07", postedDate: "2026-12-08", postedCents: 5050 }]);
+    expect(result.upcoming).toHaveLength(1);
+    expect(upcomingFixedCharges([charge, charge], period, "2026-12-08", posted)).toEqual(result.upcoming);
   });
 
   it("keeps a weekend due inside the salary period and drops one that lands after payday", () => {

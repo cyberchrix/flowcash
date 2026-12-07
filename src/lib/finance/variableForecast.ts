@@ -1,3 +1,7 @@
+import { inclusiveDays, rangeFor, shiftAnchor, shiftDate } from "./period";
+import type { MonthStart } from "./salaryPeriod";
+import { spendingCents, type SpendingTransaction } from "./spending";
+
 export type VariablePeriod = { key: string; spent: Record<string, number> };
 
 export type VariableForecastRow = {
@@ -13,6 +17,47 @@ function median(values: number[]) {
   const sorted = [...values].sort((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+}
+
+export type VariableSpendingTrend = { actualCents: number; expectedCents: number };
+
+export function variableSpendingTrend(input: {
+  transactions: SpendingTransaction[];
+  categoryIds: ReadonlySet<string>;
+  currency: string;
+  period: string;
+  periodStart: string;
+  today: string;
+  monthStart: MonthStart;
+  paydays: ReadonlyMap<string, string>;
+}): VariableSpendingTrend | null {
+  const { transactions, categoryIds, currency, period, periodStart, today, monthStart, paydays } = input;
+  const elapsedDays = inclusiveDays(periodStart, today);
+  if (!categoryIds.size || elapsedDays < 1) return null;
+
+  const history = transactions.filter((row) => row.currency === currency && row.date <= today);
+  const firstDate = history.reduce((first, row) => row.date < first ? row.date : first, today);
+  const spendThrough = (start: string, end: string) => history.reduce((sum, row) => (
+    row.date >= start && row.date <= end && row.categoryId && categoryIds.has(row.categoryId)
+      ? sum + spendingCents(row)
+      : sum
+  ), 0);
+
+  const comparable: number[] = [];
+  for (let offset = 1; offset <= 6; offset += 1) {
+    const anchor = shiftAnchor("month", `${period}-01`, -offset);
+    const calendar = rangeFor("month", anchor);
+    const next = shiftAnchor("month", anchor, 1).slice(0, 7);
+    const start = monthStart === "salary" ? paydays.get(anchor.slice(0, 7)) : calendar.start;
+    const nextPayday = paydays.get(next);
+    const end = monthStart === "salary" ? nextPayday && shiftDate(nextPayday, -1) : calendar.end;
+    if (!start || !end || start < firstDate || end >= periodStart) continue;
+    const cutoff = shiftDate(start, elapsedDays - 1);
+    if (cutoff > end || !history.some((row) => row.date >= start && row.date <= end)) continue;
+    comparable.push(spendThrough(start, cutoff));
+  }
+  if (comparable.length < 2) return null;
+  return { actualCents: spendThrough(periodStart, today), expectedCents: median(comparable) };
 }
 
 /**

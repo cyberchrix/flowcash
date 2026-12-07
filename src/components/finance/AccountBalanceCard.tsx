@@ -7,8 +7,10 @@ import { ArrowTrendingUpIcon, ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeSla
 import { Odometer } from "@/components/finance/Odometer";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { AccountSelect } from "@/components/finance/AccountSelect";
+import { useLocale } from "@/contexts/LocaleContext";
 import { AccountBalance } from "@/lib/finance/accountBalance";
-import type { MessageKey } from "@/lib/i18n/messages";
+import type { PostedCharge } from "@/lib/finance/budget";
+import { formatDayMonth, type MessageKey } from "@/lib/i18n/messages";
 
 const shell = "rounded-[24px] border border-[#E6E8EE] bg-white px-5 py-3 dark:border-[#30323B] dark:bg-[#12141A]";
 const muted = "text-[15px] leading-none text-[#6B7280] dark:text-[#A6ADBE]";
@@ -67,6 +69,7 @@ export function AccountBalanceCard({
   variableCents = 0,
   variableRows = [],
   upcomingRows = [],
+  paidCharges = [],
   collapsed = false,
   pinned = false,
   barRef,
@@ -82,6 +85,7 @@ export function AccountBalanceCard({
   variableCents?: number;
   variableRows?: { label: string; usualCents: number; spentCents: number; remainingCents: number }[];
   upcomingRows?: { label: string; hint: string; amountCents: number }[];
+  paidCharges?: PostedCharge[];
   collapsed?: boolean;
   pinned?: boolean;
   barRef?: Ref<HTMLDivElement>;
@@ -120,6 +124,7 @@ export function AccountBalanceCard({
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
   const { discreet, toggleDiscreet } = useDiscreet();
+  const { locale } = useLocale();
   const title = periodKind === "past" ? t("closingBalance") : periodKind === "future" ? t("futureForecast") : t("currentBalance");
   const showForecast = periodKind !== "past";
   const calculationCents = showForecast ? balance.forecastCents : balance.currentCents;
@@ -261,6 +266,22 @@ export function AccountBalanceCard({
               <CalculationLine label={t("incomeReceived")} amount={money(balance.incomeCents)} />
               <CalculationLine label={t("postedSpending")} amount={money(-balance.spentCents)} />
             </CalculationGroup>
+            {paidCharges.length > 0 && (
+              <CalculationGroup
+                label={t("chargesAlreadyPaid")}
+                amount={money(-paidCharges.reduce((sum, charge) => sum + charge.postedCents, 0))}
+              >
+                <p className="text-xs">{t("chargesAlreadyPaidHint")}</p>
+                {paidCharges.map((charge, index) => (
+                  <CalculationLine
+                    key={`${charge.due}-${charge.label}-${index}`}
+                    label={charge.label}
+                    hint={formatDayMonth(charge.postedDate, locale)}
+                    amount={money(-charge.postedCents)}
+                  />
+                ))}
+              </CalculationGroup>
+            )}
             {showForecast && (
               <>
                 <CalculationGroup label={t("chargesToPay")} amount={money(-balance.upcomingCents)}>

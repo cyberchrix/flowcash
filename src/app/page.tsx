@@ -32,7 +32,7 @@ import { loadCategoryView, loadHomeWidgets, loadMonthStart, saveHomeWidgets, sto
 import { HOME_WIDGET_LABEL, HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 import { ensureTransactionSync, getTransactions, loadLatestImportAt } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
-import { fixedPlannedCents, PlannedCharge, proratedAllowance, upcomingFixedCharges } from "@/lib/finance/budget";
+import { fixedChargeStatus, fixedPlannedCents, PlannedCharge, proratedAllowance } from "@/lib/finance/budget";
 import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { ASSISTANT_FORECAST_KEY } from "@/lib/finance/assistantSource";
@@ -41,7 +41,7 @@ import { clipForecastDays, forecastStats, type ForecastOperation } from "@/lib/f
 import { periodAlert } from "@/lib/finance/periodAlert";
 import { paydayTrough, resolveNextPayday, spreadRemainder } from "@/lib/finance/paydayTrough";
 import { monthLedger } from "@/lib/finance/monthLedger";
-import { variableForecast } from "@/lib/finance/variableForecast";
+import { variableForecast, variableSpendingTrend } from "@/lib/finance/variableForecast";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
@@ -313,10 +313,9 @@ export default function AnalyticsPage() {
   );
   const beforePayday = openingBalanceCents(monthKey, flows, openingMap);
   const today = formatISODate(new Date());
-  const upcoming = upcomingFixedCharges(
+  const { upcoming, paid } = fixedChargeStatus(
     charges,
     { start: periodStart, end: periodEnd },
-    today,
     transactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
   );
   const upcomingTotal = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
@@ -394,6 +393,18 @@ export default function AnalyticsPage() {
     });
   }, [categories, charges, accountHistory, currency, monthOf, monthKey]);
   const variableCents = periodKind === "current" ? variableProjection.remainingCents : 0;
+  const variableTrend = forecastOpen && periodKind === "current" && variableProjection.rows.length > 0
+    ? variableSpendingTrend({
+        transactions: accountHistory,
+        categoryIds: new Set(variableProjection.rows.map((row) => row.id)),
+        currency,
+        period: monthKey,
+        periodStart,
+        today,
+        monthStart,
+        paydays,
+      })
+    : undefined;
   const variableRows = periodKind === "current"
     ? variableProjection.rows
       .filter((row) => row.remainingCents > 0)
@@ -551,10 +562,9 @@ export default function AnalyticsPage() {
       }))
       .filter((slice) => slice.amount > 0)
       .sort((left, right) => right.amount - left.amount);
-    const periodUpcoming = upcomingFixedCharges(
+    const { upcoming: periodUpcoming, paid: periodPaid } = fixedChargeStatus(
       charges,
       window,
-      today,
       periodTransactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
     );
     const periodUpcomingTotal = periodUpcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
@@ -643,6 +653,7 @@ export default function AnalyticsPage() {
       previousTotals: periodPreviousTotals,
       slices: periodSlices,
       upcoming: periodUpcoming,
+      paid: periodPaid,
       upcomingTotal: periodUpcomingTotal,
       periodStart: window.start,
       periodEnd: window.end,
@@ -700,19 +711,6 @@ export default function AnalyticsPage() {
     action: t("openForecast"),
     onOpen: () => setForecastOpen(true),
   } : undefined;
-  if (forecastPath && variableCents > 0) {
-    forecastOperations.push({
-      id: "forecast-variable",
-      date: periodEnd,
-      label: t("variableExpected"),
-      dueLabel: t("spreadUntil", { date: formatDayMonth(periodEnd, locale) }),
-      amountCents: variableCents,
-      kind: "expense",
-      iconName: "Groceries",
-      color: "#A78BFA",
-    });
-  }
-
   const setWidgetVisible = async (id: HomeWidget, visible: boolean) => {
     const hidden = visible ? widgetLayout.hidden.filter((item) => item !== id) : [...widgetLayout.hidden, id];
     const next = { ...widgetLayout, hidden };
@@ -755,6 +753,8 @@ export default function AnalyticsPage() {
           currentCents={forecastBalance.currentCents}
           days={forecastDays}
           operations={forecastOperations}
+          variableCents={variableCents}
+          variableTrend={variableTrend}
           money={money}
           locale={locale}
           t={t}
@@ -858,6 +858,7 @@ export default function AnalyticsPage() {
               variableCents={variableCents}
               variableRows={variableRows}
               upcomingRows={upcomingRows}
+              paidCharges={paid}
               collapsed={balanceCollapsed}
               pinned
               barRef={balanceStickyRef}
@@ -901,6 +902,7 @@ export default function AnalyticsPage() {
                 variableCents={cardKind === "current" ? cardRemaining : 0}
                 variableRows={cardKind === "current" ? variableRows : []}
                 upcomingRows={cardKind === "current" ? upcomingRows : []}
+                paidCharges={view?.paid ?? paid}
                 accounts={accounts.length > 1 ? { items: accounts, selectedId: settled.selectedId, defaultId: settled.defaultId, onSelect: selectAccount } : null}
                 t={t}
               />

@@ -99,6 +99,8 @@ export function fixedPlannedCents(
 }
 
 export type UpcomingCharge = { label: string; amountCents: number; due: string; categoryId: string | null };
+export type PostedCharge = UpcomingCharge & { postedDate: string; postedCents: number };
+type PostedDebit = { date: string; amountCents: number; kind: string; categoryId: string | null; merchant: string };
 
 function foldText(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -145,27 +147,40 @@ export function upcomingFixedCharges(
   charges: PlannedCharge[],
   range: DateRange,
   today: string,
-  posted: { date: string; amountCents: number; kind: string; categoryId: string | null; merchant: string }[],
+  posted: PostedDebit[],
 ): UpcomingCharge[] {
-  const result: UpcomingCharge[] = [];
+  return fixedChargeStatus(charges, range, posted).upcoming;
+}
+
+export function fixedChargeStatus(charges: PlannedCharge[], range: DateRange, posted: PostedDebit[]) {
+  const upcoming: UpcomingCharge[] = [];
+  const paid: PostedCharge[] = [];
   const claimed = new Set<number>();
   for (const charge of charges) {
     if (!charge.active || charge.type === "variable" || charge.amountCents <= 0) continue;
     for (const due of dueDatesInRange(charge, range)) {
       const debit = nextBusinessDay(due);
       if (debit < range.start || debit > range.end) continue;
-      if (chargeAlreadyPosted(charge, due, posted, claimed)) continue;
-      result.push({ label: charge.label?.trim() || "Planned expense", amountCents: charge.amountCents, due: debit, categoryId: charge.categoryId });
+      const occurrence = { label: charge.label?.trim() || "Planned expense", amountCents: charge.amountCents, due: debit, categoryId: charge.categoryId };
+      const index = matchingDebitIndex(charge, due, posted, claimed);
+      if (index < 0) {
+        upcoming.push(occurrence);
+      } else {
+        claimed.add(index);
+        paid.push({ ...occurrence, postedDate: posted[index].date, postedCents: -posted[index].amountCents });
+      }
     }
   }
-  return result.sort((left, right) => left.due.localeCompare(right.due) || left.label.localeCompare(right.label));
+  upcoming.sort((left, right) => left.due.localeCompare(right.due) || left.label.localeCompare(right.label));
+  paid.sort((left, right) => left.postedDate.localeCompare(right.postedDate) || left.label.localeCompare(right.label));
+  return { upcoming, paid };
 }
 
-function chargeAlreadyPosted(
+function matchingDebitIndex(
   charge: PlannedCharge,
   due: string,
-  posted: { date: string; amountCents: number; kind: string; categoryId: string | null; merchant: string }[],
-  claimed: Set<number>,
+  posted: PostedDebit[],
+  claimed: ReadonlySet<number>,
 ) {
   const label = charge.label ?? "";
   const pattern = charge.matchPattern ?? "";
@@ -173,7 +188,7 @@ function chargeAlreadyPosted(
   const debit = nextBusinessDay(due);
   const earliest = shiftIsoDate(due, -7);
   const latest = shiftIsoDate(debit, 7);
-  return posted.some((transaction, index) => {
+  return posted.findIndex((transaction, index) => {
     if (claimed.has(index)) return false;
     if (transaction.kind !== "expense" || transaction.amountCents >= 0) return false;
     if (transaction.date < earliest || transaction.date > latest) return false;
@@ -181,9 +196,7 @@ function chargeAlreadyPosted(
     const merchant = foldText(transaction.merchant);
     const named = nameMatches(pattern, merchant) || nameMatches(label, merchant);
     const categorized = Boolean(charge.categoryId && transaction.categoryId === charge.categoryId);
-    if (!named && !categorized) return false;
-    claimed.add(index);
-    return true;
+    return named || categorized;
   });
 }
 
