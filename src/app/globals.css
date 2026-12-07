@@ -328,6 +328,22 @@ body {
   animation: synthesis-month 0.28s ease-out;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .forecast-curve-reveal {
+    transform-origin: 0 0;
+    animation: forecast-curve-reveal 0.65s ease-out;
+  }
+}
+
+@keyframes forecast-curve-reveal {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @keyframes synthesis-month {
   from {
     opacity: 0;

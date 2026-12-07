@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applySimulations, clipForecastDays, forecastStats } from "./forecastView";
+import { applySimulations, clipForecastDays, forecastSpendingRoom, forecastStats } from "./forecastView";
 
 const days = [
   { date: "2026-12-06", label: "6 déc.", cents: 51977 },
@@ -51,5 +51,23 @@ describe("forecastView", () => {
     ]);
     expect(stats.firstNegativeDate).toBeNull();
     expect(stats.overdraftDays).toBe(0);
+  });
+
+  it("uses the lowest future balance after the purchase and subtracts the minimum to keep", () => {
+    const balances = [
+      { date: "2026-12-06", label: "6", cents: 10000 },
+      { date: "2026-12-07", label: "7", cents: 35000 },
+      { date: "2026-12-08", label: "8", cents: 32000 },
+      { date: "2026-12-09", label: "9", cents: 37000 },
+    ];
+    expect(forecastSpendingRoom(balances, "2026-12-07", 20000)).toEqual({
+      availableCents: 12000, shortfallCents: 0, lowDate: "2026-12-08",
+    });
+    expect(forecastSpendingRoom(balances, "2026-12-07", 35000)).toEqual({
+      availableCents: 0, shortfallCents: 3000, lowDate: "2026-12-08",
+    });
+    expect(forecastSpendingRoom(balances, "2026-12-07", 32000)?.availableCents).toBe(0);
+    expect(forecastSpendingRoom(balances, "2026-12-10", 0)).toBeNull();
+    expect(forecastSpendingRoom(balances, "2026-12-07", -1)).toBeNull();
   });
 });

@@ -207,6 +207,13 @@ export function TransactionsView() {
   const [keywordsOpen, setKeywordsOpen] = useState(false);
   const [keywordFormOpen, setKeywordFormOpen] = useState(false);
   const [query, setQuery] = useState(queryParam);
+  const [assistantSearch, setAssistantSearch] = useState<{ key: string; value: string } | null>(null);
+  const initialAssistantQuery = evidence?.merchantQuery ?? "";
+  const searchValue = evidenceKey
+    ? assistantSearch?.key === evidenceKey ? assistantSearch.value : initialAssistantQuery
+    : query;
+  // The assistant's operation IDs already represent the initial search.
+  const manualQuery = evidenceKey && searchValue === initialAssistantQuery ? "" : searchValue;
   const appliedQuery = useRef(queryParam);
   const [uncategorizedCount, setUncategorizedCount] = useState(0);
   const [editing, setEditing] = useState<TransactionListItem | null>(null);
@@ -426,7 +433,7 @@ export function TransactionsView() {
       if (!transaction.category_id) return categoryIds.includes(UNCATEGORIZED);
       return selectedCategories.has(transaction.category_id);
     });
-    const needle = fold(query.trim());
+    const needle = fold(manualQuery.trim());
     if (!needle) return grouped;
     return grouped.filter((transaction) => {
       const amount = (Math.abs(Number(transaction.amount_cents)) / 100).toFixed(2);
@@ -441,7 +448,7 @@ export function TransactionsView() {
       ].join(" "));
       return haystack.includes(needle);
     });
-  }, [accounts.length, categories, categoryIds, evidenceIds, evidenceKey, query, settled.selectedId, synthesisScope, transactions]);
+  }, [accounts.length, categories, categoryIds, evidenceIds, evidenceKey, manualQuery, settled.selectedId, synthesisScope, transactions]);
 
   const displayedTotals = useMemo(() => {
     let incoming = 0;
@@ -682,17 +689,9 @@ export function TransactionsView() {
     if (!category) return "";
     return locale === "fr" ? category.name : categoryDisplayName(category);
   };
-  const updateFilters = (from: string, to: string, ids: string[]) => {
-    const changed = from !== periodFrom || to !== periodTo || ids.join(",") !== categoryIds.join(",");
-    if (!changed) return;
-    setPeriodFrom(from);
-    setPeriodTo(to);
-    setCategoryIds(ids);
-    if (!evidenceKey) return;
-
-    // Editing an assistant filter starts a regular search from the selected criteria.
+  const searchOutsideAssistant = (from: string, to: string, ids: string[]) => {
     const params = new URLSearchParams(searchParams.toString());
-    for (const key of ["assistant", "month", "from", "to", "category", "categories"]) params.delete(key);
+    for (const key of ["assistant", "month", "from", "to", "category", "categories", "q"]) params.delete(key);
     if (from && from === to) params.set("month", from);
     else {
       if (from) params.set("from", from);
@@ -701,6 +700,26 @@ export function TransactionsView() {
     if (ids.length === 1) params.set("category", ids[0]);
     else if (ids.length > 1) params.set("categories", ids.join(","));
     router.replace(`/transactions${params.size ? `?${params}` : ""}`, { scroll: false });
+  };
+  const updateFilters = (from: string, to: string, ids: string[]) => {
+    const changed = from !== periodFrom || to !== periodTo || ids.join(",") !== categoryIds.join(",");
+    if (!changed) return;
+    setPeriodFrom(from);
+    setPeriodTo(to);
+    setCategoryIds(ids);
+    if (evidenceKey) searchOutsideAssistant(from, to, ids);
+  };
+  const updateQuery = (value: string) => {
+    if (!evidenceKey) {
+      setQuery(value);
+      return;
+    }
+
+    setAssistantSearch({ key: evidenceKey, value });
+    if (value === "" && searchValue !== "") {
+      setQuery("");
+      searchOutsideAssistant(periodFrom, periodTo, categoryIds);
+    }
   };
   const activeFilters = (periodActive ? 1 : 0) + categoryIds.length;
   const appliedFilters = [
@@ -837,6 +856,7 @@ export function TransactionsView() {
                 setPeriodTo("");
                 setCategoryIds([]);
                 setQuery("");
+                setAssistantSearch(null);
               }} className="font-medium text-[#A2185C] dark:text-[#FF74B1]">{t("assistantAllOperations")}</Link>
             </div>
           ) : <p className="text-sm font-semibold text-gray-900 dark:text-white">{periodText}</p>}
@@ -867,8 +887,8 @@ export function TransactionsView() {
             <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
               type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              value={searchValue}
+              onChange={(event) => updateQuery(event.target.value)}
               placeholder={t("searchTransactions")}
               aria-label={t("searchTransactions")}
               className="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-9 pr-3 text-base text-gray-900 dark:border-white/10 dark:bg-[#17191F] dark:text-white"
@@ -1090,14 +1110,14 @@ export function TransactionsView() {
         {ledgerTab === "upcoming" && user ? <UpcomingPeriod userId={user.id} month={period.to || period.from} accountId={settled.selectedId} /> : visibleTransactions.length === 0 ? (
           <div className="px-2 py-6 text-center">
             <p className="text-sm text-gray-500">
-              {query.trim()
+              {manualQuery.trim()
                 ? t("noSearchResults")
                 : categoryIds.length === 1 && categoryIds[0] === UNCATEGORIZED
                   ? t("everyCategorized")
                   : t("noFilterResults")}
             </p>
-            {query.trim() && (
-              <button type="button" onClick={() => setQuery("")} className="mt-3 text-sm font-medium text-flow-primary">
+            {manualQuery.trim() && (
+              <button type="button" onClick={() => updateQuery("")} className="mt-3 text-sm font-medium text-flow-primary">
                 {t("showAll")}
               </button>
             )}
@@ -1285,7 +1305,7 @@ export function TransactionsView() {
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !clearing && setConfirmClear(false)}>
           <div className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] dark:bg-[#18191E] sm:rounded-3xl" onClick={(event) => event.stopPropagation()}>
             <p className="text-sm text-gray-700 dark:text-gray-200">
-              {periodActive || categoryIds.length > 0 || query.trim() ? t("clearDespiteFilters") : t("clearAll")}
+              {periodActive || categoryIds.length > 0 || manualQuery.trim() ? t("clearDespiteFilters") : t("clearAll")}
             </p>
             <div className="mt-4 flex gap-2">
               <button type="button" onClick={() => setConfirmClear(false)} disabled={clearing} className="h-11 flex-1 rounded-xl bg-gray-100 text-sm font-medium text-gray-900 dark:bg-white/10 dark:text-white">{t("cancel")}</button>

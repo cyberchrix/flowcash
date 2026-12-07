@@ -1,0 +1,116 @@
+<div id="availo-synthese-apercu" class="viz-dotted-background">
+  <section>
+    <h3>Hiérarchie du solde</h3>
+    <div class="availo-screen">
+      <header><strong aria-current="date">Décembre 2026</strong></header>
+      <div class="availo-balance">
+        <p>Solde disponible aujourd’hui</p>
+        <strong class="availo-amount">1 842,60 €</strong>
+        <div class="availo-forecast">
+          <span>Prévision au 31 déc.</span>
+          <strong>1 216,40 €</strong>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section>
+    <h3>Retour au mois en cours</h3>
+    <div class="availo-screen">
+      <header>
+        <strong data-month-label>Novembre 2026</strong>
+        <button type="button" data-return>Mois en cours</button>
+      </header>
+      <div class="availo-balance" aria-live="polite">
+        <p data-balance-label>Solde de clôture</p>
+        <strong class="availo-amount" data-amount>934,20 €</strong>
+        <div class="availo-forecast" data-forecast hidden>
+          <span>Prévision au 31 déc.</span>
+          <strong>1 216,40 €</strong>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<style>
+  #availo-synthese-apercu {
+    color-scheme: light dark;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 278px), 1fr));
+    gap: 20px;
+    padding: 18px;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #availo-synthese-apercu h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+  #availo-synthese-apercu .availo-screen {
+    min-height: 220px;
+    padding: 0 12px 12px;
+    border: 1px solid light-dark(#e5e7eb, #272a35);
+    border-radius: 24px;
+    background: light-dark(#f5f7fa, #0b0c10);
+    color: light-dark(#111827, #f8f9fc);
+  }
+  #availo-synthese-apercu header {
+    min-height: 50px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    column-gap: 12px;
+  }
+  #availo-synthese-apercu header strong { font-weight: 600; }
+  #availo-synthese-apercu header strong:not([aria-current]) { color: light-dark(#5d6576, #a6adbe); font-weight: 500; }
+  #availo-synthese-apercu button {
+    background: none;
+    border: 0;
+    border-radius: 999px;
+    min-height: 44px;
+    padding: 0 8px;
+    color: light-dark(#a2185c, #ff74b1);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  #availo-synthese-apercu .availo-balance {
+    border: 1px solid light-dark(#e5e7eb, #292c38);
+    border-radius: 24px;
+    padding: 16px;
+    min-height: 146px;
+    background: light-dark(#fff, #17191f);
+  }
+  #availo-synthese-apercu .availo-balance p { margin: 0; color: light-dark(#575f70, #a6adbe); }
+  #availo-synthese-apercu .availo-amount {
+    display: block;
+    font-size: clamp(29px, 5.2vw, 40px);
+    line-height: 1.15;
+    letter-spacing: -.045em;
+    margin-top: 5px;
+  }
+  #availo-synthese-apercu .availo-amount,
+  #availo-synthese-apercu .availo-forecast strong { font-variant-numeric: tabular-nums; }
+  #availo-synthese-apercu .availo-forecast:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 10px;
+    margin-top: 13px;
+    padding-top: 9px;
+    border-top: 1px solid light-dark(#edf0f4, #2b2e39);
+    color: light-dark(#575f70, #a6adbe);
+  }
+  #availo-synthese-apercu .availo-forecast strong { color: light-dark(#111827, #f8f9fc); }
+</style>
+<script>
+  (() => {
+    const root = document.getElementById("availo-synthese-apercu");
+    const back = root.querySelector("[data-return]");
+    back.addEventListener("click", () => {
+      const month = root.querySelector("[data-month-label]");
+      month.textContent = "Décembre 2026";
+      month.setAttribute("aria-current", "date");
+      root.querySelector("[data-balance-label]").textContent = "Solde disponible aujourd’hui";
+      root.querySelector("[data-amount]").textContent = "1 842,60 €";
+      root.querySelector("[data-forecast]").hidden = false;
+      back.hidden = true;
+    });
+  })();
+</script>

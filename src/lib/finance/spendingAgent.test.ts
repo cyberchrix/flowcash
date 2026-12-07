@@ -35,6 +35,21 @@ describe("spending agent", () => {
       evidence: { ids: ["november", "payday"] },
     });
   });
+  it("carries a merchant search into history without changing the evidence", () => {
+    const groceries = buildLedger([
+      { id: "lidl", date: "2026-11-02", amountCents: -1234, kind: "expense", salary: false, category: "Alimentation", merchant: "Lidl Mouscron" },
+      { id: "other", date: "2026-11-03", amountCents: -2345, kind: "expense", salary: false, category: "Alimentation", merchant: "Carrefour" },
+    ], "calendar", "2026-12-05");
+
+    expect(runAgentTool(groceries, "spending_total", { query: " Lidl ", from: "2026-11", to: "2026-11" })).toMatchObject({
+      euros: "12.34",
+      source: { from: "2026-11", to: "2026-11" },
+      evidence: { ids: ["lidl"], merchantQuery: "Lidl" },
+    });
+    const categorySearch = runAgentTool(groceries, "find_operations", { query: "Alimentation" });
+    expect(categorySearch).toMatchObject({ evidence: { ids: ["lidl", "other"] } });
+    expect(categorySearch).not.toHaveProperty("evidence.merchantQuery");
+  });
   it("answers the current period from posted operations", () => {
     const detail = runAgentTool(ledger(), "period_detail", { period: "current" }) as {
       period: string;

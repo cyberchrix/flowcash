@@ -89,6 +89,18 @@ export function forecastStats(days: ForecastDayPoint[]) {
   };
 }
 
+export function forecastSpendingRoom(days: ForecastDayPoint[], purchaseDate: string, minimumCents: number) {
+  if (!days.some((day) => day.date === purchaseDate) || minimumCents < 0 || !Number.isSafeInteger(minimumCents)) return null;
+  const { lowCents, lowDate } = forecastStats(days.filter((day) => day.date >= purchaseDate));
+  if (!lowDate) return null;
+  const difference = lowCents - minimumCents;
+  return {
+    availableCents: Math.max(0, difference),
+    shortfallCents: Math.max(0, -difference),
+    lowDate,
+  };
+}
+
 export function dayDeltaCents(days: ForecastDayPoint[], date: string, currentCents: number) {
   const index = days.findIndex((day) => day.date === date);
   if (index < 0) return 0;

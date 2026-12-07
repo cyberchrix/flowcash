@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowTrendingDownIcon,
@@ -19,10 +19,12 @@ import {
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { Odometer } from "@/components/finance/Odometer";
 import { expectedChangeCents } from "@/lib/finance/accountBalance";
+import { parseOpeningInput } from "@/lib/finance/openingBalance";
 import type { VariableSpendingTrend } from "@/lib/finance/variableForecast";
 import {
   applySimulations,
   clipForecastDays,
+  forecastSpendingRoom,
   forecastStats,
   type ForecastDayPoint,
   type ForecastHorizon,
@@ -33,6 +35,7 @@ import { formatDayMonth, formatLongDayMonth, type MessageKey } from "@/lib/i18n/
 import { useDiscreet } from "@/hooks/useDiscreet";
 
 const violet = "#A78BFA";
+const showSpendingRoom = false;
 const rose = "#FF758F";
 const green = "#34D399";
 const muted = "text-[13px] text-[#6B7280] dark:text-[#A6ADBE]";
@@ -86,6 +89,10 @@ function ForecastChart({
   opsByDate: Map<string, ForecastOperation[]>;
   t: (key: MessageKey, values?: Record<string, string | number>) => string;
 }) {
+  const chartId = useId();
+  const revealId = `${chartId}-reveal`;
+  const revealClip = `url(#${revealId})`;
+  const fillId = `${chartId}-fill`;
   const width = 360;
   const height = 200;
   const values = points.map((point) => point.cents);
@@ -192,15 +199,18 @@ function ForecastChart({
       )}
       <svg viewBox={`0 0 ${width} ${height}`} className="h-52 w-full touch-pan-y">
         <defs>
-          <linearGradient id="forecast-fill" x1="0" x2="0" y1="0" y2="1">
+          <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor={Math.min(...values) < 0 ? rose : green} stopOpacity="0.22" />
             <stop offset="100%" stopColor={Math.min(...values) < 0 ? rose : green} stopOpacity="0" />
           </linearGradient>
+          <clipPath id={revealId}>
+            <rect width={width} height={height} className="forecast-curve-reveal" />
+          </clipPath>
         </defs>
-        <path d={area} fill="url(#forecast-fill)" />
+        <path d={area} fill={`url(#${fillId})`} clipPath={revealClip} />
         <line x1={left} x2={width - right} y1={zeroY} y2={zeroY} stroke="#6B7280" strokeDasharray="4 4" strokeWidth="1" />
         {referencePoints && (
-          <g aria-hidden="true" pointerEvents="none" className="stroke-[#5935D6] dark:stroke-[#C4B5FD]">
+          <g aria-hidden="true" pointerEvents="none" clipPath={revealClip} className="stroke-[#5935D6] dark:stroke-[#C4B5FD]">
             <polyline
               fill="none"
               strokeWidth="1.75"
@@ -221,6 +231,7 @@ function ForecastChart({
         {strokeSegments.map((segment, index) => (
           <polyline
             key={`s-${index}`}
+            clipPath={revealClip}
             fill="none"
             stroke={segment.color}
             strokeWidth="2.5"
@@ -235,6 +246,7 @@ function ForecastChart({
               cx={x}
               cy={y}
               r={selected === index ? 5.5 : marks.has(index) ? 3.5 : 0}
+              clipPath={revealClip}
               fill={selected === index ? "#F8F9FC" : points[index].cents < 0 ? rose : green}
             />
             <circle
@@ -325,6 +337,8 @@ export function ForecastPopup({
   const [simulationError, setSimulationError] = useState<"simulationInvalidAmount" | "simulationInvalidDate" | null>(null);
   const chartRef = useRef<HTMLElement>(null);
   const [horizonOpen, setHorizonOpen] = useState(false);
+  const [minimumBalance, setMinimumBalance] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState("");
 
   const resetLocalState = () => {
     setSimulations([]);
@@ -380,6 +394,19 @@ export function ForecastPopup({
   const clipped = useMemo(() => clipForecastDays(days, today, horizon, periodEnd), [days, today, horizon, periodEnd]);
   const path = useMemo(() => applySimulations(clipped, simulations), [clipped, simulations]);
   const stats = useMemo(() => forecastStats(path), [path]);
+  const spendingDate = purchaseDate >= today && purchaseDate <= periodEnd ? purchaseDate : today;
+  let minimumCents: number | null;
+  try {
+    minimumCents = parseOpeningInput(minimumBalance) ?? 0;
+  } catch {
+    minimumCents = null;
+  }
+  const minimumValid = minimumCents !== null && minimumCents >= 0 && Number.isSafeInteger(minimumCents);
+  const periodDays = days.filter((day) => day.date >= today && day.date <= periodEnd);
+  const periodSimulations = simulations.filter((simulation) => simulation.date >= today && simulation.date <= periodEnd);
+  const spendingRoom = showSpendingRoom && open && !discreet && minimumCents !== null && minimumValid
+    ? forecastSpendingRoom(applySimulations(periodDays, periodSimulations), spendingDate, minimumCents)
+    : null;
   const chartPoints = chartBy === "week" ? weeksOf(path) : path;
   const referencePoints = simulations.length > 0
     ? chartBy === "week" ? weeksOf(clipped) : clipped
@@ -526,6 +553,51 @@ export function ForecastPopup({
               </div>
             ))}
           </div>
+
+          {showSpendingRoom && !discreet && periodDays.length > 0 && (
+            <section className={`${card} px-4 py-3`}>
+              <h3 className="text-sm font-semibold text-[#111827] dark:text-[#F8F9FC]">{t("forecastSpendingRoomTitle")}</h3>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <label className={`min-w-0 ${muted}`}>
+                  <span className="block">{t("forecastMinimumBalance")}</span>
+                  <input value={minimumBalance} onChange={(event) => setMinimumBalance(event.currentTarget.value)}
+                    inputMode="decimal" placeholder="0" aria-invalid={!minimumValid}
+                    className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-[#E6E8EE] bg-white px-2 text-base tabular-nums text-[#111827] dark:border-[#30323B] dark:bg-[#12141A] dark:text-white" />
+                </label>
+                <label className={`min-w-0 ${muted}`}>
+                  <span className="block">{t("forecastPurchaseDate")}</span>
+                  <input type="date" min={today} max={periodEnd} value={spendingDate} onChange={(event) => setPurchaseDate(event.currentTarget.value)}
+                    className="mt-1 block min-h-11 w-full min-w-0 rounded-xl border border-[#E6E8EE] bg-white px-2 text-base text-[#111827] [color-scheme:light] dark:border-[#30323B] dark:bg-[#12141A] dark:text-white dark:[color-scheme:dark] [&::-webkit-calendar-picker-indicator]:ml-0" />
+                </label>
+              </div>
+              <div className="mt-3" aria-live="polite">
+                {!minimumValid && <p className="text-sm text-[#A2185C] dark:text-[#FF8A9B]">{t("forecastMinimumInvalid")}</p>}
+                {spendingRoom && (
+                  <>
+                    <p className={`text-lg font-semibold tabular-nums ${spendingRoom.shortfallCents > 0 ? "text-[#A2185C] dark:text-[#FF8A9B]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>
+                      {spendingRoom.shortfallCents > 0
+                        ? t("forecastSpendingShortfall", { amount: money(spendingRoom.shortfallCents), date: formatDayMonth(spendingRoom.lowDate, locale) })
+                        : t("forecastSpendingAvailable", { amount: money(spendingRoom.availableCents) })}
+                    </p>
+                    <p className={`mt-1 ${muted}`}>{t(periodSimulations.length ? "forecastRoomEstimateWithSimulations" : "forecastRoomEstimate")}</p>
+                  </>
+                )}
+              </div>
+              {spendingRoom && (
+                <button type="button" onClick={() => {
+                  setSimKind("expense");
+                  setSimAmount("");
+                  setSimDate(spendingDate);
+                  setSimLabel("");
+                  setSimOpen(true);
+                }} className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-[#5935D6] hover:underline dark:text-[#C4B5FD]">
+                  <CalculatorIcon aria-hidden="true" className="size-4" />
+                  {t("forecastSimulatePurchase")}
+                </button>
+              )}
+            </section>
+          )}
+
           <section ref={chartRef} tabIndex={-1} aria-label={t("forecastTitle")} className={`${card} px-4 py-3`}>
             <div role="status" aria-atomic="true">
               {simulationAdded && (
@@ -586,7 +658,6 @@ export function ForecastPopup({
             {!discreet && (
               <div className="mt-3">
                 <ForecastChart
-                  key={`${chartBy}-${horizon}-${simulations.length}`}
                   points={chartPoints}
                   referencePoints={referencePoints}
                   selectedDate={selectedDate}

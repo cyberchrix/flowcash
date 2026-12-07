@@ -59,9 +59,12 @@ export function buildGuestSeed(now: Date): Omit<GuestState, "version"> {
     category("guest-salary", "Revenus du travail", "Salary", "#34D399"),
     category("guest-rent", "Loyers, Charges", "Rent", "#FB923C"),
     category("guest-insurance", "Assurances (Auto/Moto)", "Car insurance", "#0EA5E9"),
+    category("guest-health", "Assurances santé", "Health insurance", "#14B8A6"),
     category("guest-financing", "Financement", "Car financing", "#8A2BFF"),
     category("guest-credit", "Crédit conso", "Consumer credit", "#FF2D8A"),
     category("guest-subscriptions", "Abonnements et téléphonie", "Subscriptions", "#818CF8"),
+    category("guest-home", "Mobilier, électroménager…", "Home goods", "#A78BFA"),
+    category("guest-sport", "Sport", "Sport", "#22C55E"),
     category("guest-groceries", "Alimentation", "Groceries", "#10B981"),
     category("guest-restaurants", "Restaurants, bars, discothèques…", "Restaurants", "#F59E0B"),
     category("guest-fuel", "Carburant", "Fuel", "#316CFF"),
@@ -97,17 +100,28 @@ export function buildGuestSeed(now: Date): Omit<GuestState, "version"> {
     updated_at: stamp,
   });
   const expenses = [
-    expense("guest-rent-bill", "Loyer", 920, "guest-rent", 5, "fixed_recurring", "LOYER"),
-    expense("guest-insurance-bill", "Assurance auto", 64.5, "guest-insurance", 8, "fixed_recurring", "ASSURANCE"),
-    expense("guest-car-bill", "Crédit auto", 210, "guest-financing", 12, "fixed_recurring", "CREDIT AUTO"),
-    expense("guest-netflix", "Netflix", 15.99, "guest-subscriptions", 15, "fixed_recurring", "NETFLIX"),
-    expense("guest-power", "Électricité", 78, "guest-rent", 20, "fixed_recurring", "EDF"),
     expense("guest-credit-bill", "Crédit conso", 145, "guest-credit", 3, "fixed_recurring", "CREDIT CONSO"),
+    expense("guest-rent-bill", "Loyer", 920, "guest-rent", 5, "fixed_recurring", "LOYER"),
+    expense("guest-phone", "Forfait mobile", 19.99, "guest-subscriptions", 6, "fixed_recurring", "ORANGE"),
+    expense("guest-insurance-bill", "Assurance auto", 64.5, "guest-insurance", 7, "fixed_recurring", "ASSURANCE AUTO"),
+    expense("guest-mutual", "Mutuelle", 42.3, "guest-health", 7, "fixed_recurring", "MUTUELLE"),
+    expense("guest-internet", "Fibre", 39.99, "guest-subscriptions", 8, "fixed_recurring", "FREE"),
+    expense("guest-pc-primary", "Location PC portable", 52, "guest-home", 10, "fixed_recurring", "LOCATIONS PC"),
+    expense("guest-pc-secondary", "Location PC fixe", 59.99, "guest-home", 10, "fixed_recurring", "LOCATIONS PC"),
+    expense("guest-car-bill", "Crédit auto", 210, "guest-financing", 12, "fixed_recurring", "CREDIT AUTO"),
+    expense("guest-cetelem", "Crédit Cetelem", 77, "guest-credit", 14, "fixed_recurring", "CETELEM"),
+    expense("guest-netflix", "Netflix", 15.99, "guest-subscriptions", 15, "fixed_recurring", "NETFLIX"),
+    expense("guest-spotify", "Spotify", 10.99, "guest-subscriptions", 16, "fixed_recurring", "SPOTIFY"),
+    expense("guest-disney", "Disney+", 11.99, "guest-subscriptions", 17, "fixed_recurring", "DISNEY"),
+    expense("guest-gym", "Salle de sport", 39.9, "guest-sport", 18, "fixed_recurring", "BASIC FIT"),
+    expense("guest-power", "Électricité", 78, "guest-rent", 20, "fixed_recurring", "EDF"),
+    expense("guest-water", "Eau", 28.5, "guest-rent", 22, "fixed_recurring", "VEOLIA"),
+    expense("guest-insurance-home", "Assurance habitation", 18.4, "guest-insurance", 24, "fixed_recurring", "HABITATION"),
     expense("guest-pension", "Pension", 250, "guest-support", 5, "fixed_recurring", null, false),
-    expense("guest-groceries-bill", "Courses", 380, "guest-groceries", 1, "variable", null),
-    expense("guest-restaurants-bill", "Restaurants", 150, "guest-restaurants", 1, "variable", null),
-    expense("guest-fuel-bill", "Carburant", 90, "guest-fuel", 1, "variable", null),
-    expense("guest-tobacco-bill", "Tabac", 45, "guest-tobacco", 1, "variable", null),
+    expense("guest-groceries-bill", "Courses", 420, "guest-groceries", 1, "variable", null),
+    expense("guest-restaurants-bill", "Restaurants", 180, "guest-restaurants", 1, "variable", null),
+    expense("guest-fuel-bill", "Carburant", 110, "guest-fuel", 1, "variable", null),
+    expense("guest-tobacco-bill", "Tabac", 55, "guest-tobacco", 1, "variable", null),
   ];
 
   let transactionCount = 0;
@@ -140,7 +154,7 @@ export function buildGuestSeed(now: Date): Omit<GuestState, "version"> {
     });
   };
 
-  for (let monthsAgo = 0; monthsAgo < 4; monthsAgo += 1) {
+  for (let monthsAgo = 0; monthsAgo < 6; monthsAgo += 1) {
     const paid = new Date(payday.getFullYear(), payday.getMonth() - monthsAgo, 26);
     addTransaction(paid, "KINGFISHER SALAIRE", "KINGFISHER", 245000, "guest-salary", "income");
   }
@@ -153,10 +167,13 @@ export function buildGuestSeed(now: Date): Omit<GuestState, "version"> {
   }
 
   const variableSpend = [
-    { daysAgo: 2, label: "CARREFOUR", merchant: "CARREFOUR", cents: -6840, categoryId: "guest-groceries" },
-    { daysAgo: 1, label: "SUSHI SHOP", merchant: "SUSHI SHOP", cents: -2450, categoryId: "guest-restaurants" },
-    { daysAgo: 4, label: "TOTAL ENERGIES", merchant: "TOTAL", cents: -5120, categoryId: "guest-fuel" },
-    { daysAgo: 3, label: "TABAC PRESSE", merchant: "TABAC", cents: -1240, categoryId: "guest-tobacco" },
+    { daysAgo: 8, label: "CARREFOUR", merchant: "CARREFOUR", cents: -9240, categoryId: "guest-groceries" },
+    { daysAgo: 6, label: "LIDL", merchant: "LIDL", cents: -4820, categoryId: "guest-groceries" },
+    { daysAgo: 5, label: "TOTAL ENERGIES", merchant: "TOTAL", cents: -6120, categoryId: "guest-fuel" },
+    { daysAgo: 4, label: "TABAC PRESSE", merchant: "TABAC", cents: -1540, categoryId: "guest-tobacco" },
+    { daysAgo: 3, label: "MC DONALD", merchant: "MCDONALD", cents: -1890, categoryId: "guest-restaurants" },
+    { daysAgo: 2, label: "CARREFOUR", merchant: "CARREFOUR", cents: -7140, categoryId: "guest-groceries" },
+    { daysAgo: 1, label: "SUSHI SHOP", merchant: "SUSHI SHOP", cents: -3250, categoryId: "guest-restaurants" },
   ];
   for (const spend of variableSpend) {
     const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - spend.daysAgo);
@@ -164,11 +181,20 @@ export function buildGuestSeed(now: Date): Omit<GuestState, "version"> {
     addTransaction(date, spend.label, spend.merchant, spend.cents, spend.categoryId, "expense");
   }
 
-  for (let monthsAgo = 1; monthsAgo < 4; monthsAgo += 1) {
+  for (let monthsAgo = 1; monthsAgo <= 6; monthsAgo += 1) {
     const paid = new Date(payday.getFullYear(), payday.getMonth() - monthsAgo, 26);
-    addTransaction(new Date(paid.getFullYear(), paid.getMonth(), 28), "CARREFOUR", "CARREFOUR", -5400, "guest-groceries", "expense");
-    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 4), "TOTAL ENERGIES", "TOTAL", -4200, "guest-fuel", "expense");
-    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 11), "RESTAURANT", "RESTAURANT", -3100, "guest-restaurants", "expense");
+    const groceries = [13800, 15200, 14100, 12900, 16000, 14700][monthsAgo - 1] ?? 14000;
+    const restaurants = [6200, 7100, 5800, 6900, 7500, 6400][monthsAgo - 1] ?? 6500;
+    const fuel = [9800, 10200, 9100, 11000, 9500, 10400][monthsAgo - 1] ?? 10000;
+    const tobacco = [4800, 5100, 4600, 5300, 4900, 5000][monthsAgo - 1] ?? 4900;
+    addTransaction(new Date(paid.getFullYear(), paid.getMonth(), 28), "CARREFOUR", "CARREFOUR", -Math.round(groceries * 0.55), "guest-groceries", "expense");
+    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 6), "LIDL", "LIDL", -Math.round(groceries * 0.45), "guest-groceries", "expense");
+    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 3), "TOTAL ENERGIES", "TOTAL", -Math.round(fuel * 0.5), "guest-fuel", "expense");
+    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 15), "TOTAL ENERGIES", "TOTAL", -Math.round(fuel * 0.5), "guest-fuel", "expense");
+    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 9), "RESTAURANT", "RESTAURANT", -Math.round(restaurants * 0.6), "guest-restaurants", "expense");
+    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 18), "SUSHI SHOP", "SUSHI SHOP", -Math.round(restaurants * 0.4), "guest-restaurants", "expense");
+    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 5), "TABAC PRESSE", "TABAC", -Math.round(tobacco * 0.5), "guest-tobacco", "expense");
+    addTransaction(new Date(paid.getFullYear(), paid.getMonth() + 1, 19), "TABAC PRESSE", "TABAC", -Math.round(tobacco * 0.5), "guest-tobacco", "expense");
   }
 
   const budgets = ["guest-groceries", "guest-restaurants", "guest-fuel", "guest-tobacco"].flatMap((categoryId) => {

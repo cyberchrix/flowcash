@@ -231,7 +231,8 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
   }
 
   if (name === "spending_total" || name === "find_operations") {
-    const query = fold(typeof args.query === "string" ? args.query : "");
+    const searchTerm = typeof args.query === "string" ? args.query.trim() : "";
+    const query = fold(searchTerm);
     if (query.length < 2) return { error: "Give a word from the merchant or the category." };
     const from = calendarBound(args.from, false);
     const to = calendarBound(args.to, true) ?? ledger.today;
@@ -264,6 +265,12 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
       byCategory.set(row.category, current);
     }
     const counted = income ? received : matches.filter((row) => row.kind === "expense" && includedPeriods.has(bucketOf(row)));
+    const evidence = evidenceFor(counted);
+    if (evidence && counted.every((row) =>
+      fold(row.merchant).includes(query) && !fold(`${row.category} ${row.group ?? ""}`).includes(query)
+    )) {
+      evidence.merchantQuery = searchTerm;
+    }
     const total = {
       query,
       basis: income ? "income" : "spending",
@@ -280,7 +287,7 @@ export function runAgentTool(ledger: AgentLedger, name: string, args: Record<str
       } : {}),
       months: months.map((month) => ({ period: month.period, euros: euros(month.cents) })),
       source: historySource(counted, period ?? from, period ?? to),
-      evidence: evidenceFor(counted),
+      evidence,
     };
     if (name === "spending_total") return total;
     return {

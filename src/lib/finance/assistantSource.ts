@@ -27,6 +27,7 @@ export type AssistantEvidence = {
   ids: string[];
   start: string;
   end: string;
+  merchantQuery?: string;
 };
 
 const EVIDENCE_PREFIX = "availo.assistant-evidence.";
