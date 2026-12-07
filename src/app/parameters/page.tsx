@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
+import { DevicePinSettings } from "@/components/DevicePinSettings";
+import { isGuestUser } from "@/lib/guest/session";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
@@ -850,6 +852,12 @@ export default function ParametersPage() {
 
           </div>
         </SettingsSection>
+
+        {!isGuestUser(user.id) && (
+          <SettingsSection title={t("devicePinTitle")}>
+            <DevicePinSettings userId={user.id} />
+          </SettingsSection>
+        )}
 
         <SettingsSection title={t("settingsFinances")}>
           <form onSubmit={handleSubmit} className="space-y-6">

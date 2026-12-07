@@ -10,23 +10,26 @@ import { ScrollToTop } from "./ScrollToTop";
 import { BackgroundGradient } from "./BackgroundGradient";
 import { SideNav } from "./SideNav";
 import { AssistantWindow } from "./AssistantWindow";
+import { DeviceLock } from "./DeviceLock";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <LocaleProvider>
     <ThemeProvider>
       <BackgroundGradient />
-      <NavigationProvider>
-        <ModalProvider>
-          <ToastProvider>
-            <ScrollToTop />
-            <SideNav />
-            {children}
-            <AssistantWindow />
-            <GlobalModals />
-          </ToastProvider>
-        </ModalProvider>
-      </NavigationProvider>
+      <DeviceLock>
+        <NavigationProvider>
+          <ModalProvider>
+            <ToastProvider>
+              <ScrollToTop />
+              <SideNav />
+              {children}
+              <AssistantWindow />
+              <GlobalModals />
+            </ToastProvider>
+          </ModalProvider>
+        </NavigationProvider>
+      </DeviceLock>
     </ThemeProvider>
     </LocaleProvider>
   );
