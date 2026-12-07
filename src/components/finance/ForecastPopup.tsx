@@ -64,8 +64,14 @@ function weeksOf(days: ForecastDayPoint[]) {
   }));
 }
 
+function chartLabelX(x: number, label: string, left: number, right: number) {
+  const width = label.length * 7;
+  return Math.max(left, Math.min(x - width / 2, right - width));
+}
+
 function ForecastChart({
   points,
+  referencePoints,
   selectedDate,
   onSelect,
   money,
@@ -73,6 +79,7 @@ function ForecastChart({
   t,
 }: {
   points: ForecastDayPoint[];
+  referencePoints: ForecastDayPoint[] | null;
   selectedDate: string | null;
   onSelect: (date: string) => void;
   money: (cents: number) => string;
@@ -83,8 +90,9 @@ function ForecastChart({
   const height = 200;
   const values = points.map((point) => point.cents);
   if (values.length === 0) return null;
-  const min = Math.min(0, ...values);
-  const max = Math.max(0, ...values);
+  const referenceValues = referencePoints?.map((point) => point.cents) ?? [];
+  const min = Math.min(0, ...values, ...referenceValues);
+  const max = Math.max(0, ...values, ...referenceValues);
   const span = Math.max(max - min, 1);
   const maxLabel = money(max);
   const minLabel = money(min);
@@ -106,8 +114,32 @@ function ForecastChart({
           points.flatMap((point, index) => (index > 0 && point.cents < 0 && points[index - 1].cents >= 0 ? [index] : [])),
         ),
   );
+  const labelIndices = [...new Set([0, points.length - 1, ...marks])];
+  const amountLabels: { index: number; x: number; y: number; width: number; text: string }[] = [];
+  const dateLabels: { index: number; x: number; width: number; text: string }[] = [];
+  for (const index of labelIndices) {
+    const [pointX, pointY] = coords[index];
+    const amount = money(points[index].cents);
+    const x = chartLabelX(pointX, amount, left + 4, width - 2);
+    const amountWidth = amount.length * 7;
+    const y = [pointY - 12, pointY + 16, pointY - 28, pointY + 32].find((candidate) =>
+      candidate >= 12 && candidate <= height - bottom + 7 &&
+      amountLabels.every((label) =>
+        Math.abs(candidate - label.y) >= 16 || x + amountWidth + 4 <= label.x || label.x + label.width + 4 <= x
+      )
+    );
+    if (y !== undefined) amountLabels.push({ index, x, y, width: amountWidth, text: amount });
+
+    const date = points[index].label;
+    const dateX = chartLabelX(pointX, date, left, width - 2);
+    const dateWidth = date.length * 7;
+    if (dateLabels.every((label) => dateX + dateWidth + 4 <= label.x || label.x + label.width + 4 <= dateX)) {
+      dateLabels.push({ index, x: dateX, width: dateWidth, text: date });
+    }
+  }
   const area = `M ${coords[0][0]} ${zeroY} ${coords.map(([x, y]) => `L ${x} ${y}`).join(" ")} L ${coords[coords.length - 1][0]} ${zeroY} Z`;
   const chosen = selected >= 0 ? points[selected] : null;
+  const referenceChosen = referencePoints?.[selected];
   const dayOps = chosen ? opsByDate.get(chosen.date) ?? [] : [];
   const spend = dayOps.filter((op) => op.kind === "expense").reduce((sum, op) => sum + op.amountCents, 0);
   const income = dayOps.filter((op) => op.kind === "income").reduce((sum, op) => sum + op.amountCents, 0);
@@ -129,9 +161,26 @@ function ForecastChart({
 
   return (
     <div>
+      {referencePoints && (
+        <div className={`mb-2 flex flex-wrap justify-center gap-x-4 gap-y-1 ${muted}`}>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="w-5 border-t-2 border-dashed border-[#5935D6] dark:border-[#C4B5FD]" />
+            {t("forecastWithoutSimulation")}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-0.5 w-5 rounded-full bg-gradient-to-r from-[#34D399] to-[#FF758F]" />
+            {t("forecastWithSimulation")}
+          </span>
+        </div>
+      )}
       {chosen && (
         <div className="mb-2 rounded-2xl border border-[#E6E8EE] bg-white px-3 py-2 text-center dark:border-[#30323B] dark:bg-[#12141A]">
-          <p className={`text-[15px] font-semibold ${tone(chosen.cents)}`}>{chosen.label} · {money(chosen.cents)}</p>
+          <p className={`text-[15px] font-semibold ${tone(chosen.cents)}`}>
+            {chosen.label} · {referenceChosen && `${t("forecastWithSimulation")} · `}{money(chosen.cents)}
+          </p>
+          {referenceChosen && (
+            <p className={muted}>{t("forecastWithoutSimulation")} · {money(referenceChosen.cents)}</p>
+          )}
           {(spend > 0 || income > 0) && (
             <p className="mt-0.5 text-[12px] text-[#9299AC]">
               {spend > 0 ? t("forecastSpendDay", { amount: money(spend) }) : null}
@@ -150,6 +199,25 @@ function ForecastChart({
         </defs>
         <path d={area} fill="url(#forecast-fill)" />
         <line x1={left} x2={width - right} y1={zeroY} y2={zeroY} stroke="#6B7280" strokeDasharray="4 4" strokeWidth="1" />
+        {referencePoints && (
+          <g aria-hidden="true" pointerEvents="none" className="stroke-[#5935D6] dark:stroke-[#C4B5FD]">
+            <polyline
+              fill="none"
+              strokeWidth="1.75"
+              strokeDasharray="5 4"
+              strokeLinejoin="round"
+              points={referenceValues.map((cents, index) => `${coords[index][0]},${yOf(cents)}`).join(" ")}
+            />
+            {(referenceChosen || referenceValues.length === 1) && (
+              <circle
+                cx={coords[Math.max(selected, 0)][0]}
+                cy={yOf(referenceChosen?.cents ?? referenceValues[0])}
+                r="3"
+                className="fill-[#F8F9FC] dark:fill-[#17191F]"
+              />
+            )}
+          </g>
+        )}
         {strokeSegments.map((segment, index) => (
           <polyline
             key={`s-${index}`}
@@ -184,12 +252,11 @@ function ForecastChart({
         <g pointerEvents="none">
           <text x={left - 8} y={top + 4} textAnchor="end" className="fill-gray-600 dark:fill-[#A6ADBE]" fontSize="10">{maxLabel}</text>
           <text x={left - 8} y={height - bottom + 4} textAnchor="end" className="fill-gray-600 dark:fill-[#A6ADBE]" fontSize="10">{minLabel}</text>
-          {coords.map(([x, y], index) => marks.has(index) && (
+          {amountLabels.map(({ index, x, y, text }) => (
             <text
               key={points[index].date}
-              x={index === 0 ? x + 6 : index === points.length - 1 ? x - 6 : x}
-              y={y - 12}
-              textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}
+              x={x}
+              y={y}
               className={`stroke-[#F8F9FC] dark:stroke-[#17191F] ${points[index].cents < 0 ? "fill-[#A2185C] dark:fill-[#FF758F]" : "fill-emerald-700 dark:fill-[#34D399]"}`}
               paintOrder="stroke"
               strokeWidth="3"
@@ -197,18 +264,17 @@ function ForecastChart({
               fontSize="11"
               fontWeight="600"
             >
-              {money(points[index].cents)}
+              {text}
             </text>
           ))}
         </g>
-        {points.map((point, index) => {
-          if (!marks.has(index) && index !== 0 && index !== points.length - 1) return null;
-          return (
-            <text key={`d-${point.date}`} x={coords[index][0]} y={height - 6} textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} fill="#A6ADBE" fontSize="10">
-              {point.label}
+        <g pointerEvents="none">
+          {dateLabels.map(({ index, x, text }) => (
+            <text key={points[index].date} x={x} y={height - 6} fill="#A6ADBE" fontSize="10">
+              {text}
             </text>
-          );
-        })}
+          ))}
+        </g>
       </svg>
     </div>
   );
@@ -313,6 +379,9 @@ export function ForecastPopup({
   const path = useMemo(() => applySimulations(clipped, simulations), [clipped, simulations]);
   const stats = useMemo(() => forecastStats(path), [path]);
   const chartPoints = chartBy === "week" ? weeksOf(path) : path;
+  const referencePoints = simulations.length > 0
+    ? chartBy === "week" ? weeksOf(clipped) : clipped
+    : null;
   const variation = expectedChangeCents(currentCents, stats.forecastCents);
 
   const simOps = useMemo<ForecastOperation[]>(
@@ -516,6 +585,7 @@ export function ForecastPopup({
                 <ForecastChart
                   key={`${chartBy}-${horizon}-${simulations.length}`}
                   points={chartPoints}
+                  referencePoints={referencePoints}
                   selectedDate={selectedDate}
                   onSelect={selectDate}
                   money={money}
