@@ -247,8 +247,8 @@ body {
   }
 }
 
-.balance-collapsing::after,
-.balance-shining:not(.balance-highlight)::after {
+.balance-collapsing:where(:not(.balance-highlight))::after,
+.balance-shining:where(:not(.balance-highlight))::after {
   content: "";
   position: absolute;
   inset: 0;

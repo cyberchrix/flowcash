@@ -136,6 +136,9 @@ export function AccountBalanceCard({
   const forecastTone = tone(discreet ? 0 : balance.forecastCents);
   const balanceFill = balancePillTone(balance.currentCents, discreet);
   const forecastFill = balancePillTone(balance.forecastCents, discreet);
+  const balanceTone = highlighted ? balanceFill
+    : pinned ? (discreet || balance.currentCents >= 0 ? "text-white" : "text-rose-100")
+      : balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]";
   const accountSelect = accounts && (
     <AccountSelect
       disabled={collapsed}
@@ -158,10 +161,10 @@ export function AccountBalanceCard({
   return (
     <>
     <div ref={barRef} className={pinned ? `sticky top-0 z-20 lg:col-span-2 ${collapsed ? "bg-[#F5F7FA] py-4 -mb-4 dark:bg-[#0B0C10]" : "pt-4"}` : "pt-4"} style={pinned ? { order: -1 } : undefined}>
-    <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${highlighted ? "balance-highlight !border-0 !px-6 !py-4" : ""} ${collapsed ? "balance-collapsing !px-4 !py-3" : ""} ${returnedShine ? "balance-shining" : ""}`}>
+    <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${pinned ? "balance-highlight !border-0" : ""} ${collapsed ? "balance-collapsing !px-4 !py-3" : highlighted ? "!px-6 !py-4" : ""} ${returnedShine ? "balance-shining" : ""}`}>
       <div className={collapsed ? "flex items-center gap-2" : undefined}>
         <div className={collapsed ? "contents" : "flex items-center gap-2"}>
-          <motion.p layout="position" transition={glide} className={highlighted ? "mr-auto text-xs font-semibold uppercase tracking-wide text-white" : muted}>
+          <motion.p layout="position" transition={glide} className={highlighted ? "mr-auto text-xs font-semibold uppercase tracking-wide text-white" : pinned ? "text-sm leading-tight text-white" : muted}>
             {pinned && !collapsed && periodKind === "current" ? t("availableToday") : title}
           </motion.p>
           {highlighted && accountSelect}
@@ -178,17 +181,19 @@ export function AccountBalanceCard({
           {highlighted && calculationButton}
         </div>
         <div className={collapsed ? "contents" : "mt-2 flex items-center gap-1"}>
-          <motion.p layout="position" transition={glide} className={`font-bold leading-none tracking-tight transition-[font-size] duration-300 ease-out motion-reduce:transition-none ${highlighted ? "-ml-3 rounded-full py-2 pl-3 pr-4 text-[clamp(1.75rem,8vw,2.625rem)]" : collapsed ? "text-[17px]" : "text-[42px]"} ${highlighted ? balanceFill : balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]"}`}>
+          <motion.p layout="position" transition={glide} className={`font-bold leading-none tracking-tight transition-[font-size] duration-300 ease-out motion-reduce:transition-none ${highlighted ? "-ml-3 rounded-full py-2 pl-3 pr-4 text-[clamp(1.75rem,8vw,2.625rem)]" : collapsed ? "text-[17px]" : "text-[42px]"} ${balanceTone}`}>
             <Odometer value={money(balance.currentCents)} />
           </motion.p>
           {!highlighted && calculationButton}
         </div>
         {collapsed && showForecast && (
           <span className="balance-forecast-slide ml-auto flex items-center gap-2">
-            <svg aria-hidden="true" viewBox="0 0 28 12" className="h-2 w-4 shrink-0 text-[#A6ADBE]">
+            <svg aria-hidden="true" viewBox="0 0 28 12" className={`h-2 w-4 shrink-0 ${pinned ? "text-white/85" : "text-[#A6ADBE]"}`}>
               <path d="M1 6h22M18 1.5 25.5 6 18 10.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <p className={`whitespace-nowrap text-[17px] font-bold leading-none tracking-tight ${forecastTone}`}>{money(balance.forecastCents)}</p>
+            <p className={`whitespace-nowrap text-[17px] font-bold leading-none tracking-tight ${pinned ? `rounded-full px-1.5 py-1 ${forecastFill}` : forecastTone}`}>
+              {money(balance.forecastCents)}
+            </p>
           </span>
         )}
       </div>
