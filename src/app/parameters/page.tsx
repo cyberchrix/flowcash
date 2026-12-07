@@ -20,6 +20,7 @@ import { useDiscreet } from "@/hooks/useDiscreet";
 import {
   isPushSupported,
   getPushSubscription,
+  showTestNotification,
   subscribeToPush,
   unsubscribeFromPush,
 } from "@/lib/push";
@@ -260,6 +261,8 @@ export default function ParametersPage() {
   const [editingFrench, setEditingFrench] = useState("");
   const [newCategoryFrench, setNewCategoryFrench] = useState("");
   const [notifSupported, setNotifSupported] = useState(false);
+  const [notifTesting, setNotifTesting] = useState(false);
+  const [notifError, setNotifError] = useState<string | null>(null);
   const [notifEnabled, setNotifEnabled] = useState(false);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifDenied, setNotifDenied] = useState(false);
@@ -329,29 +332,40 @@ export default function ParametersPage() {
     checkPush();
   }, []);
 
+  const handleTestNotification = async () => {
+    setNotifTesting(true);
+    try {
+      const shown = await showTestNotification(t("notificationTestTitle"), t("notificationTestBody"));
+      if (shown) showSuccess(t("notificationTestRequested"));
+      else showError(t("notificationTestPermission"));
+    } catch {
+      showError(t("notificationTestError"));
+    } finally {
+      setNotifDenied(Notification.permission === "denied");
+      setNotifTesting(false);
+    }
+  };
+
   const handleToggleNotifications = async () => {
     setNotifLoading(true);
-    setError(null);
+    setNotifError(null);
     try {
       if (notifEnabled) {
         await unsubscribeFromPush();
         setNotifEnabled(false);
-        showSuccess("Notifications disabled");
+        showSuccess(t("notificationDisabled"));
       } else {
         await subscribeToPush();
         setNotifEnabled(true);
         setNotifDenied(false);
-        showSuccess("Notifications enabled");
+        showSuccess(t("notificationEnabled"));
       }
     } catch (err) {
-      console.error("Error toggling notifications:", err);
       if (typeof Notification !== "undefined" && Notification.permission === "denied") {
         setNotifDenied(true);
       }
-      const message =
-        err instanceof Error ? err.message : "Error updating notifications";
-      setError(message);
-      showError(message);
+      const serviceUnavailable = err instanceof Error && /push service not available/i.test(err.message);
+      setNotifError(t(serviceUnavailable ? "notificationPushUnavailable" : "notificationUpdateError"));
     } finally {
       setNotifLoading(false);
     }
@@ -928,33 +942,31 @@ export default function ParametersPage() {
             Notifications
           </h2>
           <p className="text-sm text-gray-700 dark:text-gray-400 mb-6">
-            Get a reminder the day before a charge is due
+            {t("notificationRemindersDescription")}
           </p>
 
           {!notifSupported ? (
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Your browser doesn&apos;t support notifications. On iPhone, add
-              Availo to your home screen first, then enable them from the
-              installed app.
+              {t("notificationUnsupported")}
             </p>
           ) : (
             <div className="flex items-center justify-between p-4 rounded-lg bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent">
               <div className="text-sm pr-4">
                 <div className="font-medium text-gray-900 dark:text-gray-100">
-                  Charge reminders
+                  {t("notificationReminders")}
                 </div>
                 <div className="text-xs text-gray-700 dark:text-gray-400 mt-0.5">
                   {notifDenied
-                    ? "Blocked. Allow notifications in your browser settings."
+                    ? t("notificationBlocked")
                     : notifEnabled
-                    ? "Enabled on this device"
-                    : "Disabled"}
+                    ? t("notificationEnabled")
+                    : t("notificationDisabled")}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleToggleNotifications}
-                disabled={notifLoading || notifDenied}
+                disabled={notifLoading || notifTesting || notifDenied}
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-flow-primary focus:ring-offset-2 disabled:opacity-50 ${
                   notifEnabled ? "bg-flow-primary" : "bg-gray-300"
                 }`}
@@ -969,6 +981,13 @@ export default function ParametersPage() {
               </button>
             </div>
           )}
+          {notifSupported && (
+            <button type="button" onClick={handleTestNotification} disabled={notifDenied || notifLoading || notifTesting}
+              className="mt-3 min-h-10 rounded-xl border border-gray-200 px-3 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-white dark:hover:bg-white/10">
+              {t(notifTesting ? "notificationTesting" : "notificationTest")}
+            </button>
+          )}
+          {notifError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{notifError}</p>}
         </div>
 
         {/* Section Catégories */}

@@ -26,6 +26,22 @@ export async function getPushSubscription(): Promise<PushSubscription | null> {
   return registration.pushManager.getSubscription();
 }
 
+export async function showTestNotification(title: string, body: string): Promise<boolean> {
+  const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+  if (permission !== "granted") return false;
+
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (!registration?.active) throw new Error("No active service worker.");
+  await registration.showNotification(title, {
+    body,
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    data: { url: "/calendar" },
+    tag: "availo-test-reminder",
+  });
+  return true;
+}
+
 export async function subscribeToPush(): Promise<boolean> {
   if (!isPushSupported()) {
     throw new Error("Les notifications ne sont pas supportées sur cet appareil.");
