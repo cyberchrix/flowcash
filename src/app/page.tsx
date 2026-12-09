@@ -845,6 +845,7 @@ export default function AnalyticsPage() {
               })}
               periodStart={budgetRisk.start}
               periodEnd={budgetRisk.end}
+              hideAmounts={discreetAmounts()}
               money={(cents) => discreetAmounts() ? HIDDEN_AMOUNT : money(cents)}
               onOpenForecast={!onCharts && forecastPath ? () => setForecastOpen(true) : undefined}
             />
