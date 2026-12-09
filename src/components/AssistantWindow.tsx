@@ -29,14 +29,15 @@ type DictationRecognition = {
   start: () => void;
   stop: () => void;
   abort: () => void;
+  onstart: (() => void) | null;
   onresult: ((event: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
 };
 
-type DictationSession = { stop?: () => void; abort?: () => void };
+type DictationSession = { stop?: () => void; abort?: () => void; cancel?: () => void };
 
-const dictationPauseMs = 4_000;
+const dictationPauseMs = 1_000;
 
 function startDictationMeter(
   input: Promise<MediaStream>,
@@ -63,7 +64,11 @@ function startDictationMeter(
     analyser.fftSize = 1024;
     context.createMediaStreamSource(stream).connect(analyser);
     const samples = new Float32Array(analyser.fftSize);
+    let lastSample = -Infinity;
     const draw = (time: number) => {
+      if (!stopped) frame = requestAnimationFrame(draw);
+      if (time - lastSample < 50) return;
+      lastSample = time;
       analyser.getFloatTimeDomainData(samples);
       if (onAudioLevel) {
         let energy = 0;
@@ -83,7 +88,6 @@ function startDictationMeter(
           (bars[index] as HTMLElement).style.transform = `scaleY(${level})`;
         }
       }
-      if (!stopped) frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
   }).catch(stop);
@@ -390,7 +394,8 @@ export function AssistantWindow() {
 
   async function toggleDictation(useTranscription = false) {
     if (recognition.current) {
-      recognition.current.stop?.();
+      if (requestingMicrophone || transcribing) recognition.current.cancel?.();
+      else recognition.current.stop?.();
       return;
     }
 
@@ -404,20 +409,24 @@ export function AssistantWindow() {
       webkitSpeechRecognition?: new () => DictationRecognition;
     };
     const Recognition = speech.SpeechRecognition ?? speech.webkitSpeechRecognition;
-    const canTranscribe = user && !isGuestUser(user.id) && typeof MediaRecorder !== "undefined";
-    if (!navigator.mediaDevices?.getUserMedia || (useTranscription && !canTranscribe)) {
+    const mobileInput = window.matchMedia("(pointer: coarse)").matches;
+    const canTranscribe = user && !isGuestUser(user.id) && typeof MediaRecorder !== "undefined"
+      && navigator.mediaDevices?.getUserMedia;
+    if (useTranscription && !canTranscribe) {
       showError(t("assistantDictationUnsupported"));
       return;
     }
-    if (!useTranscription && !Recognition) {
+    if (!useTranscription && (!Recognition || (mobileInput && canTranscribe))) {
       if (canTranscribe) setNeedsTranscription(true);
       else showError(t("assistantDictationUnsupported"));
       return;
     }
 
     const session: DictationSession = {};
+    let watchdog: number | undefined;
     const finish = () => {
       if (recognition.current !== session) return;
+      window.clearTimeout(watchdog);
       recognition.current = null;
       releaseMicrophone.current?.();
       releaseMicrophone.current = undefined;
@@ -425,7 +434,21 @@ export function AssistantWindow() {
       setDictating(false);
       setTranscribing(false);
     };
+    session.cancel = () => {
+      finish();
+      session.abort?.();
+    };
+    const failOnTimeout = (delay: number, onTimeout?: () => void) => {
+      window.clearTimeout(watchdog);
+      watchdog = window.setTimeout(() => {
+        if (recognition.current !== session) return;
+        session.cancel?.();
+        if (onTimeout) onTimeout();
+        else showError(t("assistantDictationTimeout"));
+      }, delay);
+    };
     recognition.current = session;
+    if (mobileInput) input.current?.blur();
     setRequestingMicrophone(true);
     let stream: MediaStream | undefined;
     let stopMeter: (() => void) | undefined;
@@ -442,28 +465,34 @@ export function AssistantWindow() {
       }
     };
     releaseMicrophone.current = () => {
+      window.clearTimeout(watchdog);
       stopMeter?.();
       stream?.getTracks().forEach((track) => track.stop());
     };
-    try {
-      const input = navigator.mediaDevices.getUserMedia({ audio: true });
+    // On touch devices, native dictation manages its own capture to avoid opening the mic twice.
+    if (useTranscription || (!mobileInput && navigator.mediaDevices?.getUserMedia)) {
+      failOnTimeout(20_000);
       try {
-        stopMeter = startDictationMeter(input, () => waveform.current, useTranscription ? detectPause : undefined);
-      } catch {
-        // A browser can provide microphone input without a working level meter.
-      }
-      stream = await input;
-      if (recognition.current !== session) {
-        stream.getTracks().forEach((track) => track.stop());
+        const audio = navigator.mediaDevices.getUserMedia({ audio: true });
+        try {
+          stopMeter = startDictationMeter(audio, () => waveform.current, useTranscription ? detectPause : undefined);
+        } catch {
+          // A browser can provide microphone input without a working level meter.
+        }
+        stream = await audio;
+        if (recognition.current !== session) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        window.clearTimeout(watchdog);
+      } catch (error) {
+        if (recognition.current !== session) return;
+        finish();
+        showError(t(error instanceof DOMException && error.name === "NotAllowedError"
+          ? "assistantDictationPermission"
+          : "assistantDictationError"));
         return;
       }
-    } catch (error) {
-      if (recognition.current !== session) return;
-      finish();
-      showError(t(error instanceof DOMException && error.name === "NotAllowedError"
-        ? "assistantDictationPermission"
-        : "assistantDictationError"));
-      return;
     }
 
     const appendTranscript = (transcript: string) => {
@@ -472,7 +501,7 @@ export function AssistantWindow() {
         setDraft((current) => current.trimEnd() ? `${current.trimEnd()} ${transcript}` : transcript);
       }
     };
-    if (useTranscription) {
+    if (useTranscription && stream) {
       try {
         const format = ["audio/webm", "audio/mp4", "audio/ogg"].find((type) => MediaRecorder.isTypeSupported(type));
         if (!format) throw new Error("Unsupported recording format");
@@ -495,6 +524,7 @@ export function AssistantWindow() {
           session.stop = undefined;
           setDictating(false);
           setTranscribing(true);
+          failOnTimeout(5_000);
           recorder.stop();
         };
         recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
@@ -515,6 +545,7 @@ export function AssistantWindow() {
             return;
           }
           try {
+            failOnTimeout(30_000);
             const audio = new Blob(chunks, { type: recorder.mimeType || format });
             if (!audio.size) throw new Error("Empty recording");
             const body = new FormData();
@@ -546,10 +577,16 @@ export function AssistantWindow() {
       return;
     }
 
-    if (!Recognition) return;
+    if (!Recognition) {
+      finish();
+      return;
+    }
     const native = new Recognition();
     native.lang = locale === "fr" ? "fr-FR" : "en-GB";
-    session.stop = () => native.stop();
+    session.stop = () => {
+      failOnTimeout(5_000, offerTranscription);
+      native.stop();
+    };
     session.abort = () => native.abort();
     native.onresult = ({ resultIndex, results }) => {
       appendTranscript(results[resultIndex]?.[0]?.transcript.trim() ?? "");
@@ -566,10 +603,15 @@ export function AssistantWindow() {
       else showError(t("assistantDictationError"));
     };
     native.onend = finish;
-    try {
-      native.start();
+    native.onstart = () => {
+      if (recognition.current !== session) return;
       setRequestingMicrophone(false);
       setDictating(true);
+      failOnTimeout(30_000, offerTranscription);
+    };
+    try {
+      failOnTimeout(8_000, offerTranscription);
+      native.start();
     } catch {
       finish();
       offerTranscription();
@@ -669,6 +711,7 @@ export function AssistantWindow() {
   }
 
   const suggestions = [t("askThisMonth"), t("askCategories"), t("askCompare")];
+  const canClearDraft = Boolean(draft) && !pending && !dictating && !requestingMicrophone && !transcribing;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 z-[70] flex justify-center lg:left-60 lg:justify-start" style={{ bottom: frame?.lift ?? 0 }}>
@@ -756,7 +799,9 @@ export function AssistantWindow() {
             </div>
             {needsTranscription && !dictating && !requestingMicrophone && !transcribing && (
               <div className="border-t border-gray-200 px-4 py-2 text-xs text-gray-600 dark:border-white/10 dark:text-gray-300">
-                <p>{t("assistantDictationFallbackNotice")}</p>
+                <p>{t("assistantDictationFallbackNotice", {
+                  pause: new Intl.NumberFormat(locale, { style: "unit", unit: "second", unitDisplay: "long" }).format(dictationPauseMs / 1_000),
+                })}</p>
                 <button
                   type="button"
                   disabled={pending}
@@ -775,9 +820,22 @@ export function AssistantWindow() {
                   onChange={(event) => setDraft(event.target.value)}
                   aria-label={t("assistantPlaceholder")}
                   placeholder={dictating ? undefined : t(transcribing ? "assistantDictationTranscribing" : "assistantPlaceholder")}
-                  className={`h-full w-full rounded-2xl border border-gray-200 bg-white px-3 py-3 text-base text-gray-900 outline-none dark:border-white/10 dark:bg-[#262A35] dark:text-white ${dictating && draft ? "pr-14" : ""}`}
+                  className={`h-full w-full rounded-2xl border border-gray-200 bg-white px-3 py-3 text-base text-gray-900 outline-none dark:border-white/10 dark:bg-[#262A35] dark:text-white ${dictating && draft ? "pr-14" : canClearDraft ? "pr-12" : ""}`}
                   disabled={pending}
                 />
+                {canClearDraft && (
+                  <button
+                    type="button"
+                    aria-label={t("assistantClearDraft")}
+                    onClick={() => {
+                      setDraft("");
+                      input.current?.focus();
+                    }}
+                    className="absolute top-1/2 right-0.5 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+                  >
+                    <XMarkIcon aria-hidden="true" className="size-4" />
+                  </button>
+                )}
                 {dictating && (
                   <div
                     ref={waveform}
@@ -796,13 +854,13 @@ export function AssistantWindow() {
               </div>
               <button
                 type="button"
-                disabled={pending || requestingMicrophone || transcribing || (needsTranscription && !dictating)}
-                aria-label={t(dictating ? needsTranscription ? "assistantDictationFallbackStop" : "assistantDictationStop" : "assistantDictationStart")}
+                disabled={pending || (needsTranscription && !dictating && !requestingMicrophone && !transcribing)}
+                aria-label={t(requestingMicrophone || transcribing ? "assistantDictationCancel" : dictating ? needsTranscription ? "assistantDictationFallbackStop" : "assistantDictationStop" : "assistantDictationStart")}
                 aria-pressed={dictating}
                 onClick={() => void toggleDictation()}
                 className={`flex size-11 shrink-0 self-center items-center justify-center rounded-full disabled:opacity-40 ${dictating ? "bg-[#6D4AFF] text-white" : "text-gray-600 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/10"}`}
               >
-                {dictating ? <StopIcon aria-hidden="true" className="size-5" /> : <MicrophoneIcon aria-hidden="true" className="size-5" />}
+                {requestingMicrophone || transcribing ? <XMarkIcon aria-hidden="true" className="size-5" /> : dictating ? <StopIcon aria-hidden="true" className="size-5" /> : <MicrophoneIcon aria-hidden="true" className="size-5" />}
               </button>
               <span role="status" className="sr-only">{requestingMicrophone ? t("assistantDictationRequesting") : dictating ? t("assistantDictationListening") : transcribing ? t("assistantDictationTranscribing") : ""}</span>
               <button type="submit" disabled={pending || requestingMicrophone || dictating || transcribing || !draft.trim()} aria-label={t("assistantSend")} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-900 text-white disabled:opacity-40 dark:bg-white dark:text-gray-950">
