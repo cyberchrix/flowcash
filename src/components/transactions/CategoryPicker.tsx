@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { useLocale } from "@/contexts/LocaleContext";
 import { categoryBankLabel, categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { labelKeywords } from "@/lib/transactions/suggestCategory";
 
@@ -43,13 +44,19 @@ export function CategoryPicker({
   onClose: () => void;
   onSave: (categoryId: string, keyword: string | null) => void;
 }) {
+  const { locale, t } = useLocale();
+  const currentCategory = categories.find((category) => category.id === currentCategoryId);
+  const currentParent = categories.find((category) => category.id === currentCategory?.parentId);
+  const currentCategoryPath = [currentParent, currentCategory]
+    .filter((category) => category !== undefined)
+    .map((category) => locale === "fr" ? categoryBankLabel(category) || category.name : categoryDisplayName(category))
+    .join(" › ");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState(currentCategoryId ?? "");
   const [selectedWord, setSelectedWord] = useState<string | null>(null);
-  const [openParents, setOpenParents] = useState<Set<string>>(() => {
-    const current = categories.find((category) => category.id === currentCategoryId);
-    return new Set(current?.parentId ? [current.parentId] : []);
-  });
+  const [openParents, setOpenParents] = useState<Set<string>>(
+    () => new Set(currentCategory?.parentId ? [currentCategory.parentId] : []),
+  );
   const words = useMemo(() => labelKeywords(label), [label]);
   const needle = fold(query);
 
@@ -108,6 +115,7 @@ export function CategoryPicker({
             )}
             <button
               type="button"
+              aria-pressed={selectedId === category.id}
               onClick={() => setSelectedId(category.id)}
               className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1.5 text-left ${selectedId === category.id ? "bg-flow-primary/10" : ""}`}
             >
@@ -116,6 +124,7 @@ export function CategoryPicker({
                 <span className="block truncate text-sm text-gray-900 dark:text-white">{english}</span>
                 {french && french !== english && <span className="block truncate text-[11px] text-gray-500">{french}</span>}
               </span>
+              {selectedId === category.id && <CheckIcon aria-hidden="true" className="ml-auto h-4 w-4 shrink-0 text-flow-primary" />}
             </button>
           </div>
           {expanded && renderBranch(category.id, depth + 1)}
@@ -133,6 +142,15 @@ export function CategoryPicker({
         onClick={(event) => event.stopPropagation()}
       >
         <p className="break-words text-sm font-semibold text-gray-900 dark:text-white">{title}</p>
+        <div className="mt-3 rounded-xl bg-gray-100 px-3 py-2 dark:bg-white/10">
+          <p className="text-xs text-gray-600 dark:text-gray-300">{t("transactionCurrentCategory")}</p>
+          <p className="mt-1 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
+            {currentCategory && (
+              <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: currentCategory.color }} />
+            )}
+            <span className="min-w-0 break-words">{currentCategoryPath || t("uncategorized")}</span>
+          </p>
+        </div>
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}

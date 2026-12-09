@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createCookieClient } from "@/lib/supabase/server";
 import { accountKey, openingApplies } from "@/lib/finance/accounts";
@@ -10,6 +11,11 @@ import { type HistorySource, type AssistantEvidence } from "@/lib/finance/assist
 import { chargesFromExpenses, variableCategoryIds, type OutlookExpense } from "@/lib/finance/periodOutlook";
 import { AgentKind, AgentOperation, buildLedger, categoryCatalog, incomeCatalog, operationsFromBank, OutlookContext, runAgentTool } from "@/lib/finance/spendingAgent";
 import type { SpendingTransaction } from "@/lib/finance/spending";
+
+const responseCacheTtlMs = 5 * 60_000;
+const responseCacheLimit = 64;
+const responseCache = new Map<string, { body: string; expiresAt: number }>();
+const privateResponseHeaders = { "Cache-Control": "private, no-store", "Content-Type": "application/json" };
 
 const TOOLS = [
   {
@@ -209,6 +215,7 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
       .eq("user_id", user.id)
       .gte("transaction_date", "2024-01-01")
       .order("transaction_date", { ascending: true })
+      .order("id", { ascending: true })
       .range(from, from + 999);
     if (error) return { error: "load" as const };
     rows.push(...(data ?? []));
@@ -217,13 +224,14 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
   const accountIds = rows.map((row) => accountKey(row.account_number, row.account_label));
   const scoped = accountId && accountIds.includes(accountId) ? rows.filter((row) => accountKey(row.account_number, row.account_label) === accountId) : rows;
   const named = (categories ?? []).map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en ?? null }));
-  const { data: expenses } = await supabase.from("expenses").select("category_id, amount, currency, expense_type, active, expense_date, label, match_pattern").eq("user_id", user.id);
+  const { data: expenses, error: expenseError } = await supabase.from("expenses").select("category_id, amount, currency, expense_type, active, expense_date, label, match_pattern").eq("user_id", user.id);
   const { data: openingRows, error: openingError } = await supabase.from("month_opening_balances").select("month, amount_cents").eq("user_id", user.id);
   const openings: Record<string, number> = {};
   if (!openingError) {
     for (const opening of openingRows ?? []) openings[String(opening.month).slice(0, 7)] = Number(opening.amount_cents);
   }
   return {
+    cacheUserId: expenseError || openingError ? null : user.id,
     operations: operationsFromBank(scoped, categories ?? [], locale),
     outlook: {
       transactions: scoped.map((row, index) => ({
@@ -279,12 +287,17 @@ export async function POST(request: Request) {
   const history = cleanAssistantHistory(body?.messages);
   const question = history.filter((message) => message.role === "user").at(-1)?.content ?? "";
   const prior = history.slice(0, -1);
+  // An immediate repeat adds no context unless the user rated the previous answer.
+  while (prior.at(-2)?.role === "user" && prior.at(-2)?.content === question
+    && prior.at(-1)?.role === "assistant" && !prior.at(-1)?.feedback) {
+    prior.length -= 2;
+  }
   if (!question) return NextResponse.json({ error: "empty" }, { status: 400 });
 
   const accountId = typeof body?.accountId === "string" ? body.accountId.slice(0, 160) : "";
   const defaultAccountId = typeof body?.defaultAccountId === "string" ? body.defaultAccountId.slice(0, 160) : "";
   const loaded = body?.source === "guest"
-    ? { operations: cleanGuestOperations(body?.operations), outlook: cleanGuestOutlook(body?.outlook), accountIds: [] as string[], accountLabel: null }
+    ? { operations: cleanGuestOperations(body?.operations), outlook: cleanGuestOutlook(body?.outlook), accountIds: [] as string[], accountLabel: null, cacheUserId: null }
     : await accountOperations(locale, accountId);
   if ("error" in loaded && loaded.error === "auth") return NextResponse.json({ error: "auth" }, { status: 401 });
   if ("error" in loaded) return NextResponse.json({ error: "load" }, { status: 500 });
@@ -307,6 +320,22 @@ export async function POST(request: Request) {
 
   const key = process.env.OPENAI_API_KEY;
   if (!key) return NextResponse.json({ error: "unavailable" }, { status: 503 });
+  const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
+  const endpoint = process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1/chat/completions";
+  // Authenticate and reload the data before looking up an answer, so edits take effect immediately.
+  const cacheKey = loaded.cacheUserId ? createHash("sha256").update(JSON.stringify([
+    loaded.cacheUserId, accountId, loaded.accountLabel, today, locale, discreet, monthStart, paydayRule,
+    prior, question, loaded.operations, ledger.outlook, model, endpoint,
+  ])).digest("hex") : null;
+  if (cacheKey) {
+    const cached = responseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return new NextResponse(cached.body, {
+        headers: { ...privateResponseHeaders, "Server-Timing": 'assistant-cache;desc="hit"' },
+      });
+    }
+    responseCache.delete(cacheKey);
+  }
 
   const hidden = locale === "fr"
     ? "Le mode discret est actif, les montants restent masqués."
@@ -351,11 +380,11 @@ export async function POST(request: Request) {
 
   for (let step = 0; step < 5; step += 1) {
     const forceAnswer = step === 4;
-    const response = await fetch(process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1/chat/completions", {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+        model,
         temperature: 0.2,
         messages,
         ...(forceAnswer ? {} : { tools: TOOLS, tool_choice: "auto" }),
@@ -373,13 +402,27 @@ export async function POST(request: Request) {
       if (!reply) return NextResponse.json({ error: "unavailable" }, { status: 502 });
       const source = sources.get(answer.source ?? (sources.size === 1 ? latestSource ?? "" : ""));
       const estimate = source?.outlook === true && answer.estimate;
-      return NextResponse.json({
+      const body = JSON.stringify({
         reply: discreet && replyHasDigit(reply) ? hidden : reply,
         chart: discreet ? null : assistantChart(answer.chart, chartSource),
         context: source ? { ...source.period, account: loaded.accountLabel } : null,
         evidence: source?.evidence ?? null,
         estimate,
         forecast: estimate ? source?.forecast ?? null : null,
+      });
+      if (cacheKey) {
+        const now = Date.now();
+        for (const [entryKey, entry] of responseCache) {
+          if (entry.expiresAt <= now) responseCache.delete(entryKey);
+        }
+        if (responseCache.size >= responseCacheLimit && !responseCache.has(cacheKey)) {
+          const oldest = responseCache.keys().next().value;
+          if (oldest !== undefined) responseCache.delete(oldest);
+        }
+        responseCache.set(cacheKey, { body, expiresAt: now + responseCacheTtlMs });
+      }
+      return new NextResponse(body, {
+        headers: { ...privateResponseHeaders, "Server-Timing": cacheKey ? 'assistant-cache;desc="miss"' : 'assistant-cache;desc="bypass"' },
       });
     }
     messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls });

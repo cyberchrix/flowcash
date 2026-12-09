@@ -30,7 +30,8 @@ import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
 import { loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, storedHomeLayout } from "@/lib/supabase/settings";
 import { HOME_WIDGET_LABEL, HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
-import { ensureTransactionSync, getTransactions, loadLatestImportAt } from "@/lib/supabase/transactions";
+import { ensureTransactionSync, getTransactions, loadLatestImportAt, updateTransactionCategory } from "@/lib/supabase/transactions";
+import { CategoryPicker, type PickerCategory } from "@/components/transactions/CategoryPicker";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { fixedChargeStatus, fixedPlannedCents, PlannedCharge, proratedAllowance } from "@/lib/finance/budget";
 import { percentChange } from "@/lib/finance/insights";
@@ -58,7 +59,7 @@ import { formatDayMonth, formatLongDayMonth, formatMoney, formatMonthLabel, form
 
 export const dynamic = "force-dynamic";
 
-type CategoryRow = { id: string; name: string; nameEn: string | null; color: string; parentId: string | null };
+type CategoryRow = PickerCategory;
 type HistoryRow = SpendingTransaction & { name: string; accountId: string; accountName: string };
 
 function toHistoryRow(row: { id: string; transaction_date: string; amount_cents: number | string; kind: HistoryRow["kind"]; category_id: string | null; normalized_merchant: string; full_label: string; currency?: string | null; account_number: string | null; account_label: string | null }): HistoryRow {
@@ -107,6 +108,9 @@ export default function AnalyticsPage() {
   const onCharts = usePathname() === "/charts";
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [editingTransaction, setEditingTransaction] = useState<HistoryRow | null>(null);
+  const [savingTransactionCategory, setSavingTransactionCategory] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [budgets, setBudgets] = useState<Awaited<ReturnType<typeof getCategoryBudgets>>>([]);
   const [charges, setCharges] = useState<PlannedCharge[]>([]);
   const [openings, setOpenings] = useState<Record<string, number>>({});
@@ -216,6 +220,7 @@ export default function AnalyticsPage() {
   }, [user]);
 
   useEffect(() => {
+    let active = true;
     const load = async () => {
       if (!user) return;
       setMonthStart(await loadMonthStart(user.id));
@@ -228,7 +233,8 @@ export default function AnalyticsPage() {
         getExpenses(user.id),
         getMonthOpenings(user.id),
       ]);
-      setCategories(categoryRows.map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en ?? null, color: category.color, parentId: category.parent_id ?? null })));
+      if (!active) return;
+      setCategories(categoryRows.map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en ?? null, nameFr: category.name_fr ?? null, color: category.color, parentId: category.parent_id ?? null })));
       setBudgets(budgetRows);
       const variableCategoryIds = new Set(categoryRows.filter((category) => isVariableSpendCategory({ name: category.name, name_en: category.name_en })).map((category) => category.id));
       setCharges((expenseRows ?? [])
@@ -263,13 +269,14 @@ export default function AnalyticsPage() {
         categorizeWithModel(),
         ensureTransactionSync(user.id),
       ]);
-      if (model.updated + synced > 0) {
+      if (active && model.updated + synced > 0) {
         const fresh = await getTransactions(user.id, { start: historyStart, end: fetchEnd });
-        setHistory(fresh.map(toHistoryRow));
+        if (active) setHistory(fresh.map(toHistoryRow));
       }
     };
     load();
-  }, [user, onCharts, range.start, fetchEnd, previousRange.start, previousRange.end]);
+    return () => { active = false; };
+  }, [user, onCharts, range.start, fetchEnd, previousRange.start, previousRange.end, historyRevision]);
 
   const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
   const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(history)), [history, user?.id]);
@@ -750,6 +757,20 @@ export default function AnalyticsPage() {
     }
   };
 
+  const saveTransactionCategory = async (categoryId: string, keyword: string | null) => {
+    if (!editingTransaction || savingTransactionCategory) return;
+    setSavingTransactionCategory(true);
+    try {
+      await updateTransactionCategory(user.id, editingTransaction.id, categoryId, keyword);
+      setEditingTransaction(null);
+    } catch {
+      showError(t("transactionCategorySaveError"));
+    } finally {
+      setHistoryRevision((revision) => revision + 1);
+      setSavingTransactionCategory(false);
+    }
+  };
+
   return (
     <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       <Header
@@ -1043,6 +1064,10 @@ export default function AnalyticsPage() {
                 upcomingHref={`/transactions?month=${cardKey}&tab=upcoming`}
                 money={money}
                 onClearFilter={() => setSpendFilter(null)}
+                onEditPosted={onCharts ? undefined : (id) => {
+                  const transaction = cardTransactions.find((row) => row.id === id);
+                  if (transaction) setEditingTransaction(transaction);
+                }}
               />
             </div>
           );
@@ -1291,12 +1316,9 @@ export default function AnalyticsPage() {
               const category = categories.find((item) => item.id === transaction.categoryId);
               const categoryName = category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : t("uncategorized");
               const iconName = category ? `${category.name} ${categoryDisplayName(category)}` : "Other";
-              return (
-                <Link
-                  key={transaction.id}
-                  href={`/transactions?month=${cardKey}`}
-                  className={`${index >= 5 ? "hidden lg:flex" : "flex"} items-center gap-3 py-2.5 ${index > 0 ? "border-t border-gray-200 dark:border-white/10 lg:border-t-0" : ""}`}
-                >
+              const rowClassName = `${index >= 5 ? "hidden lg:flex" : "flex"} w-full items-center gap-3 py-2.5 text-left ${index > 0 ? "border-t border-gray-200 dark:border-white/10 lg:border-t-0" : ""}`;
+              const content = (
+                <>
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: category?.color ?? "#6B7280" }}>
                     <CategoryIcon name={iconName} className="h-5 w-5" />
                   </span>
@@ -1307,7 +1329,14 @@ export default function AnalyticsPage() {
                   <span className={`shrink-0 text-sm font-semibold tabular-nums ${transaction.amountCents > 0 ? "text-[#34D399]" : "text-gray-900 dark:text-white"}`}>
                     {discreetAmounts() ? HIDDEN_AMOUNT : transaction.amountCents > 0 ? `+${money(transaction.amountCents)}` : transaction.amountCents < 0 ? `−${money(Math.abs(transaction.amountCents))}` : money(0)}
                   </span>
-                </Link>
+                </>
+              );
+              return onCharts ? (
+                <Link key={transaction.id} href={`/transactions?month=${cardKey}`} className={rowClassName}>{content}</Link>
+              ) : (
+                <button key={transaction.id} type="button" aria-haspopup="dialog" className={rowClassName} onClick={() => setEditingTransaction(transaction)}>
+                  {content}
+                </button>
               );
             })}
             {cardOperations.length === 0 && <p className="py-2 text-sm text-gray-500">{t("noTransactions")}</p>}
@@ -1492,6 +1521,19 @@ export default function AnalyticsPage() {
         )}
       </main>
       <BottomNav />
+      {editingTransaction && (
+        <CategoryPicker
+          categories={categories}
+          title={editingTransaction.name || editingTransaction.merchant}
+          label={editingTransaction.name || editingTransaction.merchant}
+          currentCategoryId={editingTransaction.categoryId}
+          saving={savingTransactionCategory}
+          onClose={() => {
+            if (!savingTransactionCategory) setEditingTransaction(null);
+          }}
+          onSave={saveTransactionCategory}
+        />
+      )}
       {balanceOpen && createPortal(
         <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-black/40 px-4 py-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={() => setBalanceOpen(false)}>
           <form

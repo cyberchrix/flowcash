@@ -30,6 +30,7 @@ export function OperationsCard({
   upcomingHref,
   money,
   onClearFilter,
+  onEditPosted,
 }: {
   title: string;
   seeAll: string;
@@ -47,7 +48,9 @@ export function OperationsCard({
   upcomingHref: string;
   money: (cents: number) => string;
   onClearFilter: () => void;
+  onEditPosted?: (id: string) => void;
 }) {
+  const PostedRowElement = onEditPosted ? "button" : "div";
   const signed = (cents: number) => {
     const text = money(Math.abs(cents));
     if (cents > 0) return `+${text}`;
@@ -88,7 +91,13 @@ export function OperationsCard({
       )}
       <div className="mt-2">
         {tab === "posted" && posted.map((row, index) => (
-          <div key={row.id} className={`flex items-center gap-3 py-2.5 ${index > 0 ? "border-t border-gray-200 dark:border-white/10" : ""}`}>
+          <PostedRowElement
+            key={row.id}
+            type={onEditPosted ? "button" : undefined}
+            aria-haspopup={onEditPosted ? "dialog" : undefined}
+            onClick={onEditPosted ? () => onEditPosted(row.id) : undefined}
+            className={`flex w-full items-center gap-3 py-2.5 text-left ${index > 0 ? "border-t border-gray-200 dark:border-white/10" : ""}`}
+          >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: row.color }}>
               <CategoryIcon name={row.iconName} className="h-5 w-5" />
             </span>
@@ -97,7 +106,7 @@ export function OperationsCard({
               <span className="block text-xs text-gray-500">{row.dateLabel}</span>
             </span>
             <span className={`shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums ${row.amountCents < 0 ? "text-[#FF8A9B]" : "text-[#34D399]"}`}>{signed(row.amountCents)}</span>
-          </div>
+          </PostedRowElement>
         ))}
         {tab === "posted" && posted.length === 0 && <p className="py-3 text-sm text-gray-500">{emptyPosted}</p>}
         {tab === "upcoming" && upcoming.map((row, index) => (

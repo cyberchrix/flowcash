@@ -336,6 +336,7 @@ export function ForecastPopup({
   const [simulationAdded, setSimulationAdded] = useState<{ id: string; kind: SimulatedOperation["kind"] } | null>(null);
   const [simulationError, setSimulationError] = useState<"simulationInvalidAmount" | "simulationInvalidDate" | null>(null);
   const chartRef = useRef<HTMLElement>(null);
+  const dismissSwipe = useRef<{ id: number; x: number; y: number } | null>(null);
   const [horizonOpen, setHorizonOpen] = useState(false);
   const [minimumBalance, setMinimumBalance] = useState("");
   const [purchaseDate, setPurchaseDate] = useState("");
@@ -353,6 +354,7 @@ export function ForecastPopup({
   };
 
   const close = () => {
+    dismissSwipe.current = null;
     resetLocalState();
     onClose();
   };
@@ -508,7 +510,24 @@ export function ForecastPopup({
         className="flex max-h-[min(52rem,100%)] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border border-[#E6E8EE] bg-[#F5F7FA] dark:border-[#30323B] dark:bg-[#0B0C10] sm:rounded-[28px]"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-2 pt-4">
+        <div
+          className="relative flex shrink-0 items-start justify-between gap-3 px-5 pb-2 pt-5 max-sm:touch-none sm:pt-4"
+          onPointerDown={(event) => {
+            if (event.pointerType !== "touch" || !event.isPrimary || event.target instanceof Element && event.target.closest("button")) return;
+            dismissSwipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+          }}
+          onPointerUp={(event) => {
+            const start = dismissSwipe.current;
+            if (!start || start.id !== event.pointerId) return;
+            dismissSwipe.current = null;
+            const dy = event.clientY - start.y;
+            if (dy >= 60 && dy > Math.abs(event.clientX - start.x)) close();
+          }}
+          onPointerCancel={(event) => {
+            if (dismissSwipe.current?.id === event.pointerId) dismissSwipe.current = null;
+          }}
+        >
+          <span aria-hidden="true" className="pointer-events-none absolute top-2 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-gray-300 dark:bg-gray-600 sm:hidden" />
           <div className="flex min-w-0 items-start gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element -- brand mark asset already optimized as SVG */}
             <img src="/availo-mark.svg" alt="" className="mt-1 h-6 w-auto" />
