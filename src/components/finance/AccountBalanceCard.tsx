@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { ArrowTrendingUpIcon, ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeSlashIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
+import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeSlashIcon, InformationCircleIcon, PresentationChartLineIcon } from "@heroicons/react/24/outline";
 import { Odometer } from "@/components/finance/Odometer";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { AccountSelect } from "@/components/finance/AccountSelect";
@@ -207,23 +207,20 @@ export function AccountBalanceCard({
             <button
               type="button"
               onClick={onOpenForecast}
-              className={`flex min-h-11 w-full items-center justify-between gap-x-3 gap-y-1 rounded-xl py-2 text-left ${highlighted ? "group focus-visible:outline-white" : "flex-wrap"}`}
+              className={`group flex min-h-11 w-full items-center justify-between gap-x-3 gap-y-1 rounded-xl py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${highlighted ? "focus-visible:outline-white" : "flex-wrap focus-visible:outline-[#A78BFA]"}`}
               aria-haspopup="dialog"
               tabIndex={collapsed ? -1 : undefined}
             >
-              <span className={`text-sm ${highlighted ? "min-w-0 break-words font-medium leading-snug text-white" : "text-[#6B7280] dark:text-[#A6ADBE]"}`}>
-                {forecastLabel}
+              <span className="sr-only">{t("openForecast")}</span>
+              <span className={`flex min-w-0 items-center gap-1.5 text-sm ${highlighted ? "font-medium leading-snug text-white" : "text-[#6B7280] dark:text-[#A6ADBE]"}`}>
+                <PresentationChartLineIcon aria-hidden="true" className="size-4 shrink-0" />
+                <span className="min-w-0 break-words group-hover:underline group-focus-visible:underline">{forecastLabel}</span>
               </span>
-              <span className={`ml-auto flex items-center gap-1.5 ${highlighted ? `-mr-3 shrink-0 rounded-full px-3 py-2 group-hover:brightness-110 group-focus-visible:brightness-110 ${forecastFill}` : forecastTone}`}>
-                {highlighted && <ArrowTrendingUpIcon aria-hidden="true" className="size-4 shrink-0" />}
+              <span className={`ml-auto flex shrink-0 items-center gap-1.5 ${highlighted ? `-mr-3 rounded-full px-3 py-2 group-hover:brightness-110 group-focus-visible:brightness-110 ${forecastFill}` : forecastTone}`}>
                 <span className="whitespace-nowrap text-[17px] font-semibold leading-none tracking-tight">
                   <Odometer value={money(balance.forecastCents)} />
                 </span>
-                {!highlighted && (
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center text-[#A2185C] dark:text-[#A78BFA]">
-                    <ChevronRightIcon aria-hidden="true" className="size-3.5" />
-                  </span>
-                )}
+                <ChevronRightIcon aria-hidden="true" className={`size-3.5 shrink-0 ${highlighted ? "" : "text-[#A2185C] dark:text-[#A78BFA]"}`} />
               </span>
             </button>
           ) : (

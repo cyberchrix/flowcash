@@ -920,3 +920,12 @@ export function formatDayMonth(date: string, locale: Locale) {
   if (locale === "fr") return `${day} ${month}`;
   return `${day} ${month.replace(".", "")}`;
 }
+
+export function formatNumericDayMonth(date: string, locale: Locale) {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale === "fr" ? "fr-FR" : "en-GB", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}

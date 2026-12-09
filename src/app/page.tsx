@@ -55,7 +55,7 @@ import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
-import { formatDayMonth, formatLongDayMonth, formatMoney, formatMonthLabel, formatMonthName, formatShortMonth } from "@/lib/i18n/messages";
+import { formatDayMonth, formatLongDayMonth, formatMoney, formatMonthLabel, formatMonthName, formatNumericDayMonth, formatShortMonth } from "@/lib/i18n/messages";
 
 export const dynamic = "force-dynamic";
 
@@ -899,7 +899,7 @@ export default function AnalyticsPage() {
             <AccountBalanceCard
               balance={forecastBalance}
               periodKind={periodKind}
-              forecastLabel={t("projectedOn", { date: formatLongDayMonth(periodEnd, locale) })}
+              forecastLabel={t("projectedOn", { date: formatNumericDayMonth(periodEnd, locale) })}
               money={money}
               onEditOpening={() => openBalance(monthKey, beforePayday)}
               variableCents={variableCents}
