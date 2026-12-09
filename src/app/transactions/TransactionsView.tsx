@@ -1081,7 +1081,7 @@ export function TransactionsView() {
           </section>
         )}
 
-        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full bg-[#12141A] p-1">
+        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full bg-gray-100 p-1 dark:bg-[#12141A]">
           {([
             ["posted", t("postedTab")],
             ["upcoming", t("upcoming")],
@@ -1100,7 +1100,7 @@ export function TransactionsView() {
                   else params.delete("tab");
                   router.replace(`/transactions${params.size ? `?${params}` : ""}`);
                 }}
-                className={`rounded-full px-2 py-2 text-center text-[13px] leading-tight focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 ${selected ? "bg-[#3A4150] font-semibold text-white" : "text-gray-400"}`}
+                className={`rounded-full px-2 py-2 text-center text-[13px] leading-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flow-primary dark:focus-visible:outline-white/70 ${selected ? "bg-white font-semibold text-gray-900 shadow-sm dark:bg-[#3A4150] dark:text-white" : "text-gray-600 dark:text-gray-400"}`}
               >
                 {label}
               </button>
