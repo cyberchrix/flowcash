@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpIcon, ClipboardDocumentIcon, HandThumbDownIcon, HandThumbUpIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowUpIcon, ClipboardDocumentIcon, HandThumbDownIcon, HandThumbUpIcon, MicrophoneIcon, StopIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { HandThumbDownIcon as HandThumbDownSolidIcon, HandThumbUpIcon as HandThumbUpSolidIcon } from "@heroicons/react/24/solid";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
@@ -23,6 +23,67 @@ import { formatMoney, formatMonthLabel, formatShortMonth, formatTransactionDate 
 import { ASSISTANT_FORECAST_KEY, saveAssistantEvidence } from "@/lib/finance/assistantSource";
 
 type Turn = AssistantMessage & { chart?: AssistantChart | null; source?: string | null; context?: string; forecast?: string; accountId?: string; answerIndex?: number };
+
+type DictationRecognition = {
+  lang: string;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+};
+
+function startDictationMeter(getWaveform: () => HTMLDivElement | null) {
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext
+    || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  const context = new AudioContext();
+  let stream: MediaStream | undefined;
+  let frame = 0;
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    cancelAnimationFrame(frame);
+    stream?.getTracks().forEach((track) => track.stop());
+    void context.close().catch(() => undefined);
+  };
+
+  void context.resume().catch(stop);
+  void navigator.mediaDevices.getUserMedia({ audio: true }).then((inputStream) => {
+    if (stopped) {
+      inputStream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+
+    stream = inputStream;
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 1024;
+    context.createMediaStreamSource(stream).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const draw = () => {
+      const bars = getWaveform()?.children;
+      if (bars?.length) {
+        analyser.getFloatTimeDomainData(samples);
+        const samplesPerBar = Math.floor(samples.length / bars.length);
+        for (let index = 0; index < bars.length; index += 1) {
+          let peak = 0;
+          const end = (index + 1) * samplesPerBar;
+          for (let sample = index * samplesPerBar; sample < end; sample += 1) {
+            peak = Math.max(peak, Math.abs(samples[sample]));
+          }
+          const level = Math.min(1, 0.1 + Math.max(0, peak - 0.015) * 9);
+          (bars[index] as HTMLElement).style.transform = `scaleY(${level})`;
+        }
+      }
+      frame = requestAnimationFrame(draw);
+    };
+    frame = requestAnimationFrame(draw);
+  }).catch(stop);
+
+  return stop;
+}
 
 const ASSISTANT_INTRO_KEY = "availo.assistant-intro";
 
@@ -259,10 +320,29 @@ export function AssistantWindow() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
+  const [dictating, setDictating] = useState(false);
+  const { showError } = useToast();
+  const recognition = useRef<DictationRecognition | null>(null);
+  const waveform = useRef<HTMLDivElement>(null);
+  const stopMeter = useRef<(() => void) | undefined>(undefined);
   const thread = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const memory = useRef<AssistantMessage[]>([]);
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!open || !userId || pathname === "/auth") return;
+    return () => {
+      const active = recognition.current;
+      if (!active) return;
+      recognition.current = null;
+      stopMeter.current?.();
+      stopMeter.current = undefined;
+      active.abort();
+      setDictating(false);
+    };
+  }, [open, userId, pathname]);
 
   useEffect(() => {
     if (entrance === "intro" && reduceMotion) window.localStorage.setItem(ASSISTANT_INTRO_KEY, "1");
@@ -297,9 +377,68 @@ export function AssistantWindow() {
 
   if (pathname === "/auth" || !user) return null;
 
+  function toggleDictation() {
+    if (recognition.current) {
+      stopMeter.current?.();
+      stopMeter.current = undefined;
+      recognition.current.stop();
+      return;
+    }
+
+    const speech = window as Window & {
+      SpeechRecognition?: new () => DictationRecognition;
+      webkitSpeechRecognition?: new () => DictationRecognition;
+    };
+    const Recognition = speech.SpeechRecognition ?? speech.webkitSpeechRecognition;
+    if (!Recognition) {
+      showError(t("assistantDictationUnsupported"));
+      return;
+    }
+
+    const session = new Recognition();
+    session.lang = locale === "fr" ? "fr-FR" : "en-GB";
+    const finish = () => {
+      if (recognition.current !== session) return;
+      recognition.current = null;
+      stopMeter.current?.();
+      stopMeter.current = undefined;
+      setDictating(false);
+    };
+    session.onresult = ({ resultIndex, results }) => {
+      if (recognition.current !== session) return;
+      const transcript = results[resultIndex]?.[0]?.transcript.trim();
+      if (transcript) {
+        setDraft((current) => current.trimEnd() ? `${current.trimEnd()} ${transcript}` : transcript);
+      }
+    };
+    session.onerror = ({ error }) => {
+      if (recognition.current !== session) return;
+      finish();
+      if (error === "aborted") return;
+      showError(t(error === "not-allowed" || error === "service-not-allowed"
+        ? "assistantDictationPermission"
+        : "assistantDictationError"));
+    };
+    session.onend = finish;
+    recognition.current = session;
+    try {
+      session.start();
+      setDictating(true);
+    } catch {
+      finish();
+      showError(t("assistantDictationError"));
+      return;
+    }
+    try {
+      stopMeter.current = startDictationMeter(() => waveform.current);
+    } catch {
+      // Dictation still works when the browser cannot provide a level meter.
+    }
+  }
+
   async function ask(question: string) {
     const content = question.trim();
-    if (!content || pending || !user) return;
+    if (!content || pending || recognition.current || !user) return;
     const history = [...memory.current, { role: "user" as const, content }];
     memory.current = history;
     setTurns((current) => [...current, { role: "user", content }]);
@@ -476,15 +615,44 @@ export function AssistantWindow() {
               {pending && <p className="assistant-thinking text-sm">{t("assistantThinking")}</p>}
             </div>
             <form onSubmit={submit} className="flex shrink-0 gap-2 border-t border-gray-200 px-3 py-3 dark:border-white/10">
-              <input
-                ref={input}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={t("assistantPlaceholder")}
-                className="min-w-0 flex-1 rounded-2xl border border-gray-200 bg-white px-3 py-3 text-base text-gray-900 outline-none dark:border-white/10 dark:bg-[#262A35] dark:text-white"
+              <div className="relative min-w-0 flex-1">
+                <input
+                  ref={input}
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  aria-label={t("assistantPlaceholder")}
+                  placeholder={dictating ? undefined : t("assistantPlaceholder")}
+                  className={`h-full w-full rounded-2xl border border-gray-200 bg-white px-3 py-3 text-base text-gray-900 outline-none dark:border-white/10 dark:bg-[#262A35] dark:text-white ${dictating && draft ? "pr-14" : ""}`}
+                  disabled={pending}
+                />
+                {dictating && (
+                  <div
+                    ref={waveform}
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-y-0 flex items-center gap-[3px] text-[#6D4AFF] dark:text-[#C4B5FD] ${draft ? "right-3" : "inset-x-0 justify-center"}`}
+                  >
+                    {[10, 17, 26, 34, 26, 17, 10].map((height, index) => (
+                      <span
+                        key={index}
+                        className="w-[3px] rounded-full bg-current motion-safe:transition-transform motion-safe:duration-75"
+                        style={{ height, transform: "scaleY(0.1)" }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
                 disabled={pending}
-              />
-              <button type="submit" disabled={pending || !draft.trim()} aria-label={t("assistantSend")} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-900 text-white disabled:opacity-40 dark:bg-white dark:text-gray-950">
+                aria-label={t(dictating ? "assistantDictationStop" : "assistantDictationStart")}
+                aria-pressed={dictating}
+                onClick={toggleDictation}
+                className={`flex size-11 shrink-0 self-center items-center justify-center rounded-full disabled:opacity-40 ${dictating ? "bg-[#6D4AFF] text-white" : "text-gray-600 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-white/10"}`}
+              >
+                {dictating ? <StopIcon aria-hidden="true" className="size-5" /> : <MicrophoneIcon aria-hidden="true" className="size-5" />}
+              </button>
+              <span role="status" className="sr-only">{dictating ? t("assistantDictationListening") : ""}</span>
+              <button type="submit" disabled={pending || dictating || !draft.trim()} aria-label={t("assistantSend")} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-900 text-white disabled:opacity-40 dark:bg-white dark:text-gray-950">
                 <ArrowUpIcon className="h-5 w-5" strokeWidth={2} />
               </button>
             </form>
