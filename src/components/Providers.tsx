@@ -11,6 +11,7 @@ import { BackgroundGradient } from "./BackgroundGradient";
 import { SideNav } from "./SideNav";
 import { AssistantWindow } from "./AssistantWindow";
 import { DeviceLock } from "./DeviceLock";
+import { WelcomeTour } from "./WelcomeTour";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -24,6 +25,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <ScrollToTop />
               <SideNav />
               {children}
+              <WelcomeTour />
               <AssistantWindow />
               <GlobalModals />
             </ToastProvider>
