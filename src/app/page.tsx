@@ -824,6 +824,11 @@ export default function AnalyticsPage() {
             />
           </div>
         )}
+        {!onCharts && (
+          <p className="-order-1 px-1 text-sm leading-relaxed text-[#4B5563] dark:text-[#A1A7B3] lg:col-span-2">
+            {t("summaryIntro")}
+          </p>
+        )}
         {budgetRisk && (
           <div className={wideWidgets.includes("budgetRisk") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("budgetRisk") }}>
             <BudgetRiskCard
