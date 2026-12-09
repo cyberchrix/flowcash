@@ -12,6 +12,7 @@ afterEach(() => {
 it("reuses replies only for the same authenticated user and current inputs", async () => {
   let userId = "test-user-1";
   let amount = -1234;
+  let budgetCents = 1_000;
   const rows = () => [{
     id: "operation-1",
     transaction_date: "2026-01-03",
@@ -32,7 +33,13 @@ it("reuses replies only for the same authenticated user and current inputs", asy
     auth: { getUser: async () => ({ data: { user: { id: userId } } }) },
     from: (table: string) => ({
       select: () => ({
-        eq: () => table === "transactions" ? transactions : Promise.resolve({ data: [], error: null }),
+        eq: () => table === "transactions" ? transactions : Promise.resolve({
+          data: table === "category_budgets" ? [{
+            category_id: "restaurants", effective_month: "2026-01-01", amount_cents: budgetCents,
+            active: true, forecast: "variable", currency: "EUR",
+          }] : [],
+          error: null,
+        }),
       }),
     }),
   }) as unknown as Awaited<ReturnType<typeof createCookieClient>>);
@@ -65,4 +72,7 @@ it("reuses replies only for the same authenticated user and current inputs", asy
   const ratedAnswer = { ...answer, feedback: "down" };
   await ask(false, [question, ratedAnswer, question]);
   expect(fetchModel).toHaveBeenCalledTimes(5);
+  budgetCents = 2_000;
+  await ask();
+  expect(fetchModel).toHaveBeenCalledTimes(6);
 });

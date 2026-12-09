@@ -59,10 +59,7 @@ export function OperationsCard({
   };
   return (
     <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[17px] font-semibold leading-snug tracking-tight text-gray-900 dark:text-white">{title}</h2>
-        <Link href={tab === "posted" ? postedHref : upcomingHref} className="shrink-0 text-sm text-gray-400">{seeAll} ›</Link>
-      </div>
+      <h2 className="text-[17px] font-semibold leading-snug tracking-tight text-gray-900 dark:text-white">{title}</h2>
       <div role="tablist" className="mt-3 grid grid-cols-2 gap-1 rounded-full bg-[#12141A] p-1" onPointerDown={(event) => event.stopPropagation()}>
         {([
           ["posted", postedLabel],
@@ -123,6 +120,12 @@ export function OperationsCard({
         ))}
         {tab === "upcoming" && upcoming.length === 0 && <p className="py-3 text-sm text-gray-500">{emptyUpcoming}</p>}
       </div>
+      <Link
+        href={tab === "posted" ? postedHref : upcomingHref}
+        className="inline-flex min-h-11 items-center text-sm font-medium text-flow-primary hover:underline"
+      >
+        {seeAll}
+      </Link>
     </section>
   );
 }

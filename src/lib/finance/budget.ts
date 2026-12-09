@@ -9,8 +9,41 @@ export type MonthBudget = {
   forecast: "variable" | "fixed";
 };
 
-export function budgetForMonth(budgets: MonthBudget[], month: string): MonthBudget | null {
-  return budgets.find((budget) => budget.month === month && budget.active) ?? null;
+export function legacyVariableLimits(expenses: {
+  category_id: string | null;
+  expense_type?: string | null;
+  currency?: string | null;
+  active?: boolean | null;
+  amount: number | string;
+}[], currency: string) {
+  const amounts = new Map<string, number>();
+  for (const row of expenses) {
+    if (row.expense_type !== "variable" || row.active === false || !row.category_id || (row.currency || "EUR") !== currency) continue;
+    const cents = Math.round(Number(row.amount) * 100);
+    if (!Number.isSafeInteger(cents) || cents <= 0) continue;
+    amounts.set(row.category_id, (amounts.get(row.category_id) ?? 0) + cents);
+  }
+  return [...amounts].map(([categoryId, amountCents]) => ({ categoryId, amountCents }));
+}
+
+export function budgetForMonth<T extends MonthBudget>(budgets: T[], month: string): T | null {
+  let first: T | undefined;
+  let latest: T | undefined;
+  for (const budget of budgets) {
+    if (!first || budget.month < first.month) first = budget;
+    if (budget.month <= month && (!latest || budget.month > latest.month)) latest = budget;
+  }
+  const budget = latest ?? first;
+  return budget?.active ? budget : null;
+}
+
+function prorateBudgetMonth(amountCents: number, month: string, range: DateRange) {
+  const date = parseISODate(month);
+  const full = monthRange(date.getUTCFullYear(), date.getUTCMonth() + 1);
+  const overlap = overlaps(range, full);
+  const overlapDays = overlap ? inclusiveDays(overlap.start, overlap.end) : 0;
+  const monthDays = daysInMonth(date.getUTCFullYear(), date.getUTCMonth() + 1);
+  return { cents: Math.round(amountCents * overlapDays / monthDays), prorated: overlapDays !== monthDays };
 }
 
 export function proratedAllowance(budgets: MonthBudget[], range: DateRange): { cents: number; prorated: boolean } {
@@ -19,16 +52,38 @@ export function proratedAllowance(budgets: MonthBudget[], range: DateRange): { c
   for (const month of monthsTouched(range)) {
     const budget = budgetForMonth(budgets, month);
     if (!budget) continue;
-    const date = parseISODate(month);
-    const full = monthRange(date.getUTCFullYear(), date.getUTCMonth() + 1);
-    const overlap = overlaps(range, full);
-    if (!overlap) continue;
-    const overlapDays = inclusiveDays(overlap.start, overlap.end);
-    const monthDays = daysInMonth(date.getUTCFullYear(), date.getUTCMonth() + 1);
-    if (overlapDays !== monthDays) prorated = true;
-    cents += Math.round((budget.amountCents * overlapDays) / monthDays);
+    const allowance = prorateBudgetMonth(budget.amountCents, month, range);
+    prorated ||= allowance.prorated;
+    cents += allowance.cents;
   }
   return { cents, prorated };
+}
+
+export function categoryAllowanceCents(
+  budgets: (MonthBudget & { categoryId: string })[],
+  range: DateRange,
+  parentById: ReadonlyMap<string, string | null>,
+) {
+  const grouped = new Map<string, MonthBudget[]>();
+  for (const budget of budgets) {
+    if (!parentById.has(budget.categoryId)) continue;
+    const categoryBudgets = grouped.get(budget.categoryId) ?? [];
+    categoryBudgets.push(budget);
+    grouped.set(budget.categoryId, categoryBudgets);
+  }
+  let total = 0;
+  const months = monthsTouched(range);
+  for (const [id, categoryBudgets] of grouped) {
+    const parentId = parentById.get(id);
+    const parentBudgets = parentId ? grouped.get(parentId) ?? [] : [];
+    for (const month of months) {
+      const budget = budgetForMonth(categoryBudgets, month);
+      if (budget && !budgetForMonth(parentBudgets, month)) {
+        total += prorateBudgetMonth(budget.amountCents, month, range).cents;
+      }
+    }
+  }
+  return total;
 }
 
 export function consumedPercent(spentCents: number, budgetCents: number | null): number | null {
@@ -173,7 +228,7 @@ export function fixedChargeStatus(charges: PlannedCharge[], range: DateRange, po
   }
   upcoming.sort((left, right) => left.due.localeCompare(right.due) || left.label.localeCompare(right.label));
   paid.sort((left, right) => left.postedDate.localeCompare(right.postedDate) || left.label.localeCompare(right.label));
-  return { upcoming, paid };
+  return { upcoming, paid, matchedPostedIndices: claimed };
 }
 
 function matchingDebitIndex(

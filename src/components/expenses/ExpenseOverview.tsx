@@ -9,7 +9,7 @@ import { SalaryOnboardingModal } from "@/components/SalaryOnboardingModal";
 import { ExpenseSimulator } from "@/components/ExpenseSimulator";
 import { useAuth } from "@/hooks/useAuth";
 import { getCategories } from "@/lib/supabase/categories";
-import { getExpenses, getExpensesByCategory } from "@/lib/supabase/expenses";
+import { getFixedExpenses, getExpensesByCategory } from "@/lib/supabase/expenses";
 import { getUserSettings, updateUserSettings } from "@/lib/supabase/settings";
 import { upsertCurrentMonthSnapshot } from "@/lib/supabase/snapshots";
 import { Category } from "@/types";
@@ -52,7 +52,7 @@ export function ExpenseOverview() {
         }))
       );
 
-      const rawExpenses = await getExpenses(user.id);
+      const rawExpenses = await getFixedExpenses(user.id);
       setExpensesList(rawExpenses as Expense[]);
 
       const expensesByCategory = await getExpensesByCategory(user.id);

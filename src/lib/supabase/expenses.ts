@@ -1,9 +1,8 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
 import { isGuestSession, isGuestUser } from "@/lib/guest/session";
-import { guestCreateExpense, guestDeleteExpense, guestExpenses, guestExpensesByCategory, guestUpdateExpense } from "@/lib/guest/data";
+import { guestCreateExpense, guestDeleteExpense, guestExpenses, guestUpdateExpense } from "@/lib/guest/data";
 
-type Expense = Database["public"]["Tables"]["expenses"]["Row"];
 type ExpenseInsert = Database["public"]["Tables"]["expenses"]["Insert"];
 
 export async function getExpenses(userId: string) {
@@ -38,6 +37,11 @@ export async function createExpense(expense: ExpenseInsert) {
   }
 
   return data;
+}
+
+export async function getFixedExpenses(userId: string) {
+  const expenses = await getExpenses(userId);
+  return (expenses ?? []).filter((expense) => expense.expense_type !== "variable");
 }
 
 export async function updateExpense(
@@ -77,21 +81,7 @@ export async function deleteExpense(expenseId: string) {
 }
 
 export async function getExpensesByCategory(userId: string) {
-  if (isGuestUser(userId)) return guestExpensesByCategory();
-  ensureSupabaseConfigured();
-  const { data, error } = await supabase
-    .from("expenses")
-    .select("*, categories(name, color)")
-    .eq("user_id", userId);
-    // Filtrer les dépenses actives côté client (active !== false pour gérer les anciennes dépenses sans ce champ)
-
-  if (error) {
-    throw new Error(`Error fetching expenses by category: ${error.message}`);
-  }
-
-  if (!data || data.length === 0) {
-    return [];
-  }
+  const data = await getFixedExpenses(userId);
 
   // Type for category totals
   type CategoryTotal = { name: string; total: number; color: string };

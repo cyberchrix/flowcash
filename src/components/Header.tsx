@@ -14,7 +14,7 @@ import { stageImport } from "@/lib/transactions/pendingImport";
 import { OperationSearch } from "@/components/OperationSearch";
 
 const PAGE_TITLE: Record<string, MessageKey> = {
-  "/expenses": "expenses",
+  "/expenses": "scheduledExpenses",
   "/account": "myAccount",
   "/charts": "charts",
   "/assistant": "assistant",
@@ -22,7 +22,7 @@ const PAGE_TITLE: Record<string, MessageKey> = {
   "/budget": "budget",
   "/history": "history",
   "/calendar": "calendar",
-  "/add-expense": "addExpense",
+  "/add-expense": "addScheduledExpense",
 };
 
 export function Header({ title, center, trailing, month, isCurrentMonth, onCurrentMonth }: {

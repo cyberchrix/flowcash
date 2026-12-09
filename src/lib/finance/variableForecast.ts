@@ -1,16 +1,9 @@
 import { inclusiveDays, rangeFor, shiftAnchor, shiftDate } from "./period";
 import { configuredPeriodPayday, type MonthStart, type PaydayRule } from "./salaryPeriod";
-import { spendingCents, type SpendingTransaction } from "./spending";
-
-export type VariablePeriod = { key: string; spent: Record<string, number> };
-
-export type VariableForecastRow = {
-  id: string;
-  pastCents: number[];
-  typicalCents: number;
-  spentCents: number;
-  remainingCents: number;
-};
+import { budgetHistoricalAverage, spendingCents, type SpendingTransaction } from "./spending";
+import { budgetForMonth, proratedAllowance, type MonthBudget, type UpcomingCharge } from "./budget";
+import { monthsTouched, type DateRange } from "./period";
+import { isVariableSpendCategory, type NamedCategory } from "@/lib/transactions/categoryNames";
 
 function median(values: number[]) {
   if (values.length === 0) return 0;
@@ -61,37 +54,94 @@ export function variableSpendingTrend(input: {
   return { actualCents: spendThrough(periodStart, today), expectedCents: median(comparable) };
 }
 
-/**
- * Reserves the variable spending still needed to reach a category's usual
- * period. The usual amount is the median of the last six periods. A fast
- * start is not projected across the days left: once the usual amount is
- * already posted, nothing more is reserved.
- */
-export function variableForecast(input: {
-  periods: VariablePeriod[];
+export type ForecastBudget = MonthBudget & { categoryId: string };
+
+export function forecastBudgetsFromRows(rows: {
+  category_id: string;
+  effective_month: string;
+  amount_cents: number | string;
+  active: boolean;
+  forecast: "variable" | "fixed";
+}[]): ForecastBudget[] {
+  return rows.map((row) => ({
+    categoryId: row.category_id,
+    month: row.effective_month,
+    amountCents: Number(row.amount_cents),
+    active: row.active,
+    forecast: row.forecast,
+  }));
+}
+
+export function forecastVariableSpending({ transactions, categories, upcoming, budgets, range, currentKey, today, monthOf, currency }: {
+  transactions: SpendingTransaction[];
+  categories: (NamedCategory & { id: string; parentId?: string | null })[];
+  upcoming: UpcomingCharge[];
+  budgets: ForecastBudget[];
+  range: DateRange;
   currentKey: string;
-  categoryIds: string[];
-}): { remainingCents: number; rows: VariableForecastRow[] } {
-  const past = input.periods
-    .filter((period) => period.key < input.currentKey)
-    .sort((left, right) => left.key.localeCompare(right.key))
-    .slice(-6);
-  const current = input.periods.find((period) => period.key === input.currentKey)?.spent ?? {};
-  const rows = input.categoryIds.map((id) => {
-    const pastCents = past.map((period) => Math.max(period.spent[id] ?? 0, 0)).filter((cents) => cents > 0);
-    const typicalCents = median(pastCents);
-    const spentCents = Math.max(current[id] ?? 0, 0);
-    const projectedCents = Math.max(typicalCents, spentCents);
+  today: string;
+  monthOf: (date: string) => string;
+  currency: string;
+}) {
+  const relevantMonths = monthsTouched(range);
+  const budgetsByCategory = new Map<string, ForecastBudget[]>();
+  const knownIds = new Set(categories.map((category) => category.id));
+  for (const budget of budgets) {
+    if (!knownIds.has(budget.categoryId)) continue;
+    const categoryBudgets = budgetsByCategory.get(budget.categoryId) ?? [];
+    categoryBudgets.push(budget);
+    budgetsByCategory.set(budget.categoryId, categoryBudgets);
+  }
+  const activeBudgets = new Map<string, MonthBudget[]>();
+  for (const [id, records] of budgetsByCategory) {
+    const applied = relevantMonths.map((month): MonthBudget => {
+      const budget = budgetForMonth(records, month);
+      return { month, amountCents: budget?.amountCents ?? 0, active: budget !== null, forecast: budget?.forecast ?? "variable" };
+    });
+    if (applied.some((record) => record.active)) activeBudgets.set(id, applied);
+  }
+  const ids = new Set([...activeBudgets.keys(), ...categories.filter(isVariableSpendCategory).map((category) => category.id)]);
+  const childrenByParent = new Map<string, string[]>();
+  for (const { id, parentId } of categories) {
+    if (!parentId || !activeBudgets.has(parentId)) continue;
+    const children = childrenByParent.get(parentId) ?? [];
+    children.push(id);
+    childrenByParent.set(parentId, children);
+  }
+  const coveredChildren = new Set([...childrenByParent.values()].flat());
+  const relevantIds = new Set([...ids, ...coveredChildren]);
+  const history = transactions.filter((row) => row.currency === currency && row.date <= today);
+  const currentSpending = new Map<string, number>();
+  for (const row of history) {
+    if (!row.categoryId || !relevantIds.has(row.categoryId) || row.date < range.start || monthOf(row.date) !== currentKey) continue;
+    currentSpending.set(row.categoryId, (currentSpending.get(row.categoryId) ?? 0) + spendingCents(row));
+  }
+
+  const project = (id: string, categoryIds: string[], useLimit = true) => {
+    const average = budgetHistoricalAverage(history, currency, currentKey, categoryIds, monthOf);
+    const typicalCents = Math.max(0, average?.cents ?? 0);
+    const spentCents = Math.max(0, categoryIds.reduce((sum, categoryId) => sum + (currentSpending.get(categoryId) ?? 0), 0));
+    const records = useLimit ? activeBudgets.get(id) : undefined;
+    const limitCents = records ? proratedAllowance(records, range).cents : null;
+    const fallbackCents = records?.some((record) => record.active && record.forecast === "variable") ? limitCents ?? 0 : 0;
+    const scopedIds = new Set(categoryIds);
+    const fixedCents = upcoming.reduce((sum, charge) => charge.categoryId && scopedIds.has(charge.categoryId) ? sum + charge.amountCents : sum, 0);
     return {
       id,
-      pastCents,
       typicalCents,
       spentCents,
-      remainingCents: projectedCents - spentCents,
+      categoryIds,
+      limitCents,
+      remainingCents: Math.max(0, (average ? typicalCents : fallbackCents) - spentCents - fixedCents),
     };
-  });
-  return {
-    remainingCents: rows.reduce((sum, row) => sum + row.remainingCents, 0),
-    rows,
   };
+  const rows = [...ids].filter((id) => !coveredChildren.has(id)).map((id) => {
+    const children = childrenByParent.get(id) ?? [];
+    const parent = project(id, [id, ...children]);
+    if (!children.length) return parent;
+    // The parent covers the same expenses as its children. Honor the larger reserve once.
+    const breakdown = children.reduce((sum, child) => sum + project(child, [child]).remainingCents, project(id, [id], false).remainingCents);
+    return { ...parent, remainingCents: Math.max(parent.remainingCents, breakdown) };
+  });
+  return { rows, remainingCents: rows.reduce((sum, row) => sum + row.remainingCents, 0) };
 }

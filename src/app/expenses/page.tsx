@@ -1,28 +1,30 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
-import { getExpenses, deleteExpense, updateExpense } from "@/lib/supabase/expenses";
+import { getFixedExpenses, deleteExpense, updateExpense } from "@/lib/supabase/expenses";
 import { getCategories } from "@/lib/supabase/categories";
 import { Category } from "@/types";
 import { TrashIcon, PencilIcon, CheckIcon, XMarkIcon, ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, ChevronDownIcon, ChevronUpIcon, PlusIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { useModal } from "@/contexts/ModalContext";
 import { Database } from "@/types/database";
-import { dayToDateString, getDayOfMonth, ordinal, formatDayOfMonth } from "@/lib/date";
+import { dayToDateString, getDayOfMonth, ordinal } from "@/lib/date";
 import { useToast } from "@/contexts/ToastContext";
 import { ReconciliationSummary } from "@/components/expenses/ReconciliationSummary";
 import { ExpenseOverview } from "@/components/expenses/ExpenseOverview";
 import { formatCents } from "@/components/finance/PeriodControls";
 import { expenseCategoryChoices } from "@/lib/transactions/bankCategories";
-import { categoryDisplayName, isVariableSpendCategory } from "@/lib/transactions/categoryNames";
+import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { isIncomeCategory } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
+import { formatDayMonth } from "@/lib/i18n/messages";
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic';
@@ -33,20 +35,6 @@ type Expense = Database["public"]["Tables"]["expenses"]["Row"] & {
   categories: { name: string; name_en?: string | null; color: string } | null;
 };
 
-function expenseNamedCategory(category: { name: string; nameEn?: string | null; name_en?: string | null; name_fr?: string | null } | null | undefined) {
-  if (!category) return null;
-  return { name: category.name, nameEn: category.nameEn ?? category.name_en ?? null };
-}
-
-function typeForExpense(
-  expenseType: "fixed_recurring" | "fixed_once" | "variable" | null | undefined,
-  category: { name: string; nameEn?: string | null; name_en?: string | null } | null | undefined,
-) {
-  const named = expenseNamedCategory(category);
-  if (named && isVariableSpendCategory(named)) return "variable" as const;
-  return expenseType ?? "fixed_recurring";
-}
-
 export default function ExpensesPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
@@ -54,7 +42,7 @@ export default function ExpensesPage() {
   const view = searchParams.get("view") === "summary" ? "summary" : "detail";
   const { showSuccess, showError } = useToast();
   const { openAddExpenseModal } = useModal();
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   useDiscreet();
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -65,7 +53,8 @@ export default function ExpensesPage() {
   const [editAmount, setEditAmount] = useState("");
   const [editCategoryId, setEditCategoryId] = useState<string | null>(null);
   const [editDay, setEditDay] = useState(1);
-  const [editType, setEditType] = useState<"fixed_recurring" | "fixed_once" | "variable">("fixed_recurring");
+  const [editType, setEditType] = useState<"fixed_recurring" | "fixed_once">("fixed_recurring");
+  const [editDate, setEditDate] = useState("");
   const [editMatch, setEditMatch] = useState<"merchant" | "category" | "manual" | "none">("none");
   const [error, setError] = useState<string | null>(null);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
@@ -84,7 +73,7 @@ export default function ExpensesPage() {
 
     try {
       const [expensesData, categoriesData] = await Promise.all([
-        getExpenses(user.id),
+        getFixedExpenses(user.id),
         getCategories(user.id),
       ]);
       setExpenses(expensesData as Expense[]);
@@ -188,15 +177,10 @@ export default function ExpensesPage() {
     setEditAmount(expense.amount.toString());
     setEditCategoryId(expense.category_id || null);
     setEditDay(getDayOfMonth(expense.expense_date));
-    setEditType(typeForExpense(expense.expense_type, expense.categories));
+    setEditType(expense.expense_type === "fixed_once" ? "fixed_once" : "fixed_recurring");
+    setEditDate(expense.expense_date);
     setEditMatch(expense.match_mode ?? "none");
     setError(null);
-  };
-
-  const handleEditCategory = (categoryId: string | null) => {
-    setEditCategoryId(categoryId);
-    const category = categories.find((item) => item.id === categoryId) ?? null;
-    if (category && isVariableSpendCategory(category)) setEditType("variable");
   };
 
   const handleCancelEdit = () => {
@@ -225,25 +209,28 @@ export default function ExpensesPage() {
   const handleSaveEdit = async (expenseId: string, currency: string) => {
     const parsedAmount = parseFloat(editAmount);
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setError("Amount must be a positive number");
+      setError(t("scheduledExpenseAmountRequired"));
       return;
     }
 
     if (!editLabel.trim()) {
-      setError("Label cannot be empty");
+      setError(t("scheduledExpenseLabelRequired"));
+      return;
+    }
+    if (editType === "fixed_once" && !editDate) {
+      setError(t("scheduledExpenseDateRequired"));
       return;
     }
 
     setError(null);
 
     try {
-      const category = categories.find((item) => item.id === editCategoryId) ?? null;
       await updateExpense(expenseId, {
         label: editLabel.trim(),
         amount: parsedAmount,
         category_id: editCategoryId,
-        expense_date: dayToDateString(editDay),
-        expense_type: typeForExpense(editType, category),
+        expense_date: editType === "fixed_once" ? editDate : dayToDateString(editDay),
+        expense_type: editType,
         match_mode: editMatch,
         match_pattern: editMatch === "merchant" ? editLabel.trim() : null,
       });
@@ -334,7 +321,7 @@ export default function ExpensesPage() {
 
   const formatCurrency = (amount: number, currency: string) => {
     if (discreetAmounts()) return HIDDEN_AMOUNT;
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat(locale, {
       style: "currency",
       currency: currency,
       minimumFractionDigits: 2,
@@ -389,12 +376,12 @@ export default function ExpensesPage() {
         >
           <div className="mb-2 flex items-center justify-between gap-3">
             <h1 className="text-xs font-semibold uppercase text-gray-900 dark:text-white/50">
-              {t("plannedExpenses")}
+              {t("scheduledExpenses")}
             </h1>
             <button
               type="button"
               onClick={openAddExpenseModal}
-              aria-label={t("addExpense")}
+              aria-label={t("addScheduledExpense")}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-flow-primary text-white shadow-flowSoft hover:bg-flow-primary/90"
             >
               <PlusIcon className="h-5 w-5" />
@@ -407,6 +394,9 @@ export default function ExpensesPage() {
             </summary>
             <ReconciliationSummary userId={user.id} expenses={expenses} onActual={setActuals} />
           </details>
+          <Link href="/budget#category-budgets" className="mb-3 inline-flex min-h-11 items-center text-sm font-medium text-[#5935D6] hover:underline dark:text-[#C4B5FD]">
+            {t("scheduledExpensesBudgetLink")}
+          </Link>
 
           {error && (
             <div className="mb-4 rounded-lg bg-red-50 border border-red-200 dark:bg-red-900/20 dark:border-red-700 px-4 py-3 text-sm text-red-700 dark:text-red-300">
@@ -496,10 +486,10 @@ export default function ExpensesPage() {
           {expenses.length === 0 ? (
             <div className="text-center py-12">
               <p className="text-gray-500 text-sm">
-                No expenses recorded
+                {t("scheduledExpensesEmpty")}
               </p>
               <p className="text-gray-400 text-xs mt-2">
-                Use + to add an expense
+                {t("scheduledExpensesEmptyHint")}
               </p>
             </div>
           ) : (
@@ -532,18 +522,11 @@ export default function ExpensesPage() {
                 return sortOrder === "desc" ? amountB - amountA : amountA - amountB;
               });
 
-              const expenseIsVariable = (expense: Expense) =>
-                typeForExpense(expense.expense_type, expense.categories) === "variable";
-              const sections = [
-                { key: "fixed", label: t("fixedExpenses"), items: sortedExpenses.filter((expense) => !expenseIsVariable(expense)) },
-                { key: "variable", label: t("variableExpenses"), items: sortedExpenses.filter((expense) => expenseIsVariable(expense)) },
-              ].filter((section) => section.items.length > 0);
-
-              if (sections.length === 0) {
+              if (!sortedExpenses.length) {
                 return (
                   <div className="text-center py-8">
                     <p className="text-gray-500 dark:text-gray-400 text-sm">
-                      {needle ? t("noSearchResults") : "No expenses match the selected categories"}
+                      {needle ? t("noSearchResults") : t("scheduledExpensesNoMatch")}
                     </p>
                   </div>
                 );
@@ -614,16 +597,7 @@ export default function ExpensesPage() {
                 );
               };
 
-              return (
-                <div className="space-y-8">
-                  {sections.map((section) => (
-                    <section key={section.key} className="space-y-4">
-                      <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{section.label}</h2>
-                      {renderSectionItems(section.items)}
-                    </section>
-                  ))}
-                </div>
-              );
+              return renderSectionItems(sortedExpenses);
             })()
           )}
         </div>
@@ -690,7 +664,7 @@ export default function ExpensesPage() {
                 />
                 <select
                   value={editCategoryId || ""}
-                  onChange={(e) => handleEditCategory(e.target.value || null)}
+                  onChange={(e) => setEditCategoryId(e.target.value || null)}
                   className="w-full text-base text-gray-900 dark:text-white bg-white dark:bg-gray-700 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded focus:border-flow-primary focus:outline-none focus:ring-1 focus:ring-flow-primary mb-1"
                   style={{ fontSize: '16px' }}
                 >
@@ -701,7 +675,10 @@ export default function ExpensesPage() {
                     </option>
                   ))}
                 </select>
-                <select
+                {editType === "fixed_once" ? (
+                  <input type="date" value={editDate} onChange={(event) => setEditDate(event.target.value)} aria-label={t("scheduledExpenseDate")}
+                    className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-base dark:border-gray-600 dark:bg-gray-700" />
+                ) : <select
                   value={editDay}
                   onChange={(e) => setEditDay(Number(e.target.value))}
                   className="w-full text-base text-gray-900 dark:text-white bg-white dark:bg-gray-700 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded focus:border-flow-primary focus:outline-none focus:ring-1 focus:ring-flow-primary"
@@ -709,14 +686,13 @@ export default function ExpensesPage() {
                 >
                   {daysOfMonth.map((day) => (
                     <option key={day} value={day}>
-                      {ordinal(day)} of the month
+                      {t("scheduledExpenseOnDay", { day: locale === "fr" ? day : ordinal(day) })}
                     </option>
                   ))}
-                </select>
-                <select value={editType} onChange={(event) => setEditType(event.target.value as typeof editType)} className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700">
-                  <option value="fixed_recurring">Fixed recurring</option>
-                  <option value="fixed_once">Fixed one-time</option>
-                  <option value="variable">Variable category</option>
+                </select>}
+                <select value={editType} aria-label={t("scheduledExpenseFrequency")} onChange={(event) => setEditType(event.target.value === "fixed_once" ? "fixed_once" : "fixed_recurring")} className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700">
+                  <option value="fixed_recurring">{t("scheduledExpenseRecurring")}</option>
+                  <option value="fixed_once">{t("scheduledExpenseOnce")}</option>
                 </select>
                 <select value={editMatch} onChange={(event) => setEditMatch(event.target.value as typeof editMatch)} className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700">
                   <option value="none">No automatic match</option>
@@ -731,7 +707,7 @@ export default function ExpensesPage() {
                   {expense.label}
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                  {formatDayOfMonth(expense.expense_date)}
+                  {expense.expense_type === "fixed_once" ? formatDayMonth(expense.expense_date, locale) : t("scheduledExpenseOnDay", { day: locale === "fr" ? getDayOfMonth(expense.expense_date) : ordinal(getDayOfMonth(expense.expense_date)) })}
                   {actuals[expense.id] ? ` · ${actuals[expense.id].status.replaceAll("_", " ")} · actual ${formatCents(actuals[expense.id].cents, expense.currency)}` : ""}
                 </p>
               </>

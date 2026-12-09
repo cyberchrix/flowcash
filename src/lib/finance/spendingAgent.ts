@@ -6,6 +6,7 @@ import { periodOutlook, type OutlookCategory } from "./periodOutlook";
 import type { PlannedCharge } from "./budget";
 import { isSalaryIncome, paydaysFromSalaryDates, transactionMonth, type MonthStart, type PaydayRule } from "./salaryPeriod";
 import type { SpendingTransaction } from "./spending";
+import type { ForecastBudget } from "./variableForecast";
 
 export type AgentKind = "expense" | "income" | "transfer";
 
@@ -26,6 +27,7 @@ export type OutlookContext = {
   charges: PlannedCharge[];
   openings: Record<string, number>;
   categories: OutlookCategory[];
+  budgets?: ForecastBudget[];
   applyOpening: boolean;
 };
 

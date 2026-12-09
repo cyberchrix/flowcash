@@ -8,7 +8,8 @@ import { formatAssistantReply } from "@/lib/finance/assistantReply";
 import { monthStartForRule, readPaydayRule } from "@/lib/finance/salaryPeriod";
 import { assistantMonthArguments, resolveAssistantMonth } from "@/lib/finance/assistantPeriod";
 import { type HistorySource, type AssistantEvidence } from "@/lib/finance/assistantSource";
-import { chargesFromExpenses, variableCategoryIds, type OutlookExpense } from "@/lib/finance/periodOutlook";
+import { chargesFromExpenses, type OutlookExpense } from "@/lib/finance/periodOutlook";
+import { forecastBudgetsFromRows, type ForecastBudget } from "@/lib/finance/variableForecast";
 import { AgentKind, AgentOperation, buildLedger, categoryCatalog, incomeCatalog, operationsFromBank, OutlookContext, runAgentTool } from "@/lib/finance/spendingAgent";
 import type { SpendingTransaction } from "@/lib/finance/spending";
 
@@ -141,9 +142,13 @@ function cleanGuestOutlook(value: unknown): OutlookContext | null {
   const categories = Array.isArray(row.categories)
     ? row.categories.flatMap((item) => {
         if (!item || typeof item !== "object") return [];
-        const category = item as { id?: unknown; name?: unknown; nameEn?: unknown };
+        const category = item as { id?: unknown; name?: unknown; nameEn?: unknown; parentId?: unknown };
         if (typeof category.id !== "string" || typeof category.name !== "string") return [];
-        return [{ id: category.id.slice(0, 80), name: category.name.slice(0, 80), nameEn: typeof category.nameEn === "string" ? category.nameEn.slice(0, 80) : null }];
+        return [{
+          id: category.id.slice(0, 80), name: category.name.slice(0, 80),
+          nameEn: typeof category.nameEn === "string" ? category.nameEn.slice(0, 80) : null,
+          parentId: typeof category.parentId === "string" ? category.parentId.slice(0, 80) : null,
+        }];
       }).slice(0, 300)
     : [];
   const transactions = Array.isArray(row.transactions)
@@ -169,14 +174,22 @@ function cleanGuestOutlook(value: unknown): OutlookContext | null {
     const expense = item as OutlookExpense;
     if (typeof expense.expense_date !== "string") return [];
     return [expense];
-  }).slice(0, 300), variableCategoryIds(categories)) : [];
+  }).slice(0, 300)) : [];
   const openings: Record<string, number> = {};
   if (row.openings && typeof row.openings === "object") {
     for (const [month, cents] of Object.entries(row.openings as Record<string, unknown>)) {
       if (/^\d{4}-\d{2}$/.test(month) && typeof cents === "number" && Number.isFinite(cents)) openings[month] = Math.round(cents);
     }
   }
-  return { transactions, charges, openings, categories, applyOpening: true };
+  const budgets = Array.isArray(row.budgets) ? row.budgets.slice(0, 1_000).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const { categoryId, month, amountCents, active, forecast } = item as Record<string, unknown>;
+    if (typeof categoryId !== "string" || typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])-01$/.test(month)
+      || typeof amountCents !== "number" || !Number.isSafeInteger(amountCents) || amountCents < 0
+      || active !== true || (forecast !== "variable" && forecast !== "fixed")) return [];
+    return [{ categoryId: categoryId.slice(0, 80), month, amountCents, active, forecast } satisfies ForecastBudget];
+  }) : [];
+  return { transactions, charges, openings, categories, budgets, applyOpening: true };
 }
 
 function readSource(result: unknown): HistorySource | null {
@@ -201,6 +214,7 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
     id: string;
     transaction_date: string;
     amount_cents: number;
+    currency: string | null;
     kind: AgentKind;
     category_id: string | null;
     normalized_merchant: string;
@@ -211,7 +225,7 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
   for (let from = 0; from < 8000; from += 1000) {
     const { data, error } = await supabase
       .from("transactions")
-      .select("id, transaction_date, amount_cents, kind, category_id, normalized_merchant, full_label, account_number, account_label")
+      .select("id, transaction_date, amount_cents, currency, kind, category_id, normalized_merchant, full_label, account_number, account_label")
       .eq("user_id", user.id)
       .gte("transaction_date", "2024-01-01")
       .order("transaction_date", { ascending: true })
@@ -223,17 +237,24 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
   }
   const accountIds = rows.map((row) => accountKey(row.account_number, row.account_label));
   const scoped = accountId && accountIds.includes(accountId) ? rows.filter((row) => accountKey(row.account_number, row.account_label) === accountId) : rows;
-  const named = (categories ?? []).map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en ?? null }));
-  const { data: expenses, error: expenseError } = await supabase.from("expenses").select("category_id, amount, currency, expense_type, active, expense_date, label, match_pattern").eq("user_id", user.id);
-  const { data: openingRows, error: openingError } = await supabase.from("month_opening_balances").select("month, amount_cents").eq("user_id", user.id);
+  const named = (categories ?? []).map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en ?? null, parentId: category.parent_id }));
+  const [
+    { data: expenses, error: expenseError },
+    { data: openingRows, error: openingError },
+    { data: budgetRows, error: budgetError },
+  ] = await Promise.all([
+    supabase.from("expenses").select("category_id, amount, currency, expense_type, active, expense_date, label, match_pattern").eq("user_id", user.id),
+    supabase.from("month_opening_balances").select("month, amount_cents").eq("user_id", user.id),
+    supabase.from("category_budgets").select("category_id, effective_month, amount_cents, active, forecast, currency").eq("user_id", user.id),
+  ]);
   const openings: Record<string, number> = {};
   if (!openingError) {
     for (const opening of openingRows ?? []) openings[String(opening.month).slice(0, 7)] = Number(opening.amount_cents);
   }
   return {
-    cacheUserId: expenseError || openingError ? null : user.id,
+    cacheUserId: expenseError || openingError || budgetError ? null : user.id,
     operations: operationsFromBank(scoped, categories ?? [], locale),
-    outlook: {
+    outlook: budgetError ? null : {
       transactions: scoped.map((row, index) => ({
         id: String(index),
         date: row.transaction_date,
@@ -241,11 +262,12 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
         kind: row.kind,
         categoryId: row.category_id,
         merchant: `${row.normalized_merchant} ${row.full_label}`,
-        currency: "EUR",
+        currency: row.currency || "EUR",
       })),
-      charges: chargesFromExpenses((expenses ?? []) as OutlookExpense[], variableCategoryIds(named)),
+      charges: chargesFromExpenses((expenses ?? []) as OutlookExpense[]),
       openings,
       categories: named,
+      budgets: forecastBudgetsFromRows((budgetRows ?? []).filter((row) => row.currency === "EUR")),
       applyOpening: true,
     } satisfies OutlookContext,
     accountIds,

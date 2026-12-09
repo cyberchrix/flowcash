@@ -3,21 +3,21 @@
 import { useEffect, useState } from "react";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { useLocale } from "@/contexts/LocaleContext";
-import { getDayOfMonth } from "@/lib/date";
 import { upcomingFixedCharges } from "@/lib/finance/budget";
 import { formatISODate } from "@/lib/finance/period";
 import { fundedPeriodEnd } from "@/lib/finance/paydayTrough";
+import { chargesFromExpenses } from "@/lib/finance/periodOutlook";
 import { configuredPeriodPayday, monthPeriodBounds, monthStartForRule, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { formatDayMonth, formatMoney } from "@/lib/i18n/messages";
 import { getCategories } from "@/lib/supabase/categories";
-import { getExpenses } from "@/lib/supabase/expenses";
+import { getFixedExpenses } from "@/lib/supabase/expenses";
 import { accountKey } from "@/lib/finance/accounts";
 import { accountPaydayRule } from "@/lib/finance/accountPayday";
 import { loadMonthStart } from "@/lib/supabase/settings";
 import { getTransactions } from "@/lib/supabase/transactions";
-import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
+import { isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
 
 export function UpcomingPeriod({ userId, month, accountId }: { userId: string; month: string; accountId: string }) {
   const { locale, t } = useLocale();
@@ -31,7 +31,7 @@ export function UpcomingPeriod({ userId, month, accountId }: { userId: string; m
       const monthStart = monthStartForRule(await loadMonthStart(userId), rule);
       const bounds = month ? monthPeriodBounds(month, monthStart, rule) : null;
       const [expenses, transactions, categories] = await Promise.all([
-        getExpenses(userId),
+        getFixedExpenses(userId),
         getTransactions(userId, bounds ? { start: bounds.start, end: bounds.end } : {}),
         getCategories(userId),
       ]);
@@ -57,28 +57,15 @@ export function UpcomingPeriod({ userId, month, accountId }: { userId: string; m
         }
         : { start: "2000-01-01", end: formatISODate(new Date()) };
       const posted = history.filter((row) => !month || transactionMonth(row.date, paydays, monthStart, rule) === month);
-      const variableIds = new Set(categories.filter((category) => {
-        const name = categoryDisplayName(category);
-        return name === "Groceries" || name === "Restaurants" || name === "Tobacco" || name === "Fuel";
-      }).map((category) => category.id));
-      const charges = (expenses ?? [])
-        .filter((expense) => (expense.currency || "EUR") === "EUR")
-        .map((expense) => ({
-          categoryId: expense.category_id,
-          amountCents: Math.round(Number(expense.amount) * 100),
-          type: (expense.category_id && variableIds.has(expense.category_id) ? "variable" : (expense.expense_type ?? "fixed_recurring")) as "fixed_recurring" | "fixed_once" | "variable",
-          active: expense.active !== false,
-          day: getDayOfMonth(expense.expense_date),
-          onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
-          label: expense.label,
-          matchPattern: expense.match_pattern ?? null,
-        }));
+      const charges = chargesFromExpenses(expenses);
       const today = formatISODate(new Date());
-      setRows(upcomingFixedCharges(charges, period, today, posted).map((charge) => ({
-        label: charge.label,
-        due: formatDayMonth(charge.due, locale),
-        amountCents: charge.amountCents,
-      })));
+      setRows(upcomingFixedCharges(charges, period, today, posted)
+        .filter(({ label }) => !isVariableExpenseLabel(label))
+        .map((charge) => ({
+          label: charge.label,
+          due: formatDayMonth(charge.due, locale),
+          amountCents: charge.amountCents,
+        })));
       setReady(true);
     };
     load().catch(() => {

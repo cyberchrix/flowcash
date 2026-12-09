@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AdjustmentsHorizontalIcon, ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
+import { ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
@@ -14,6 +14,7 @@ import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
 import { accountChoiceKey, accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { PeriodAlertCard } from "@/components/finance/PeriodAlertCard";
+import { BudgetRiskCard } from "@/components/finance/BudgetRiskCard";
 import { CategoryDonutCard } from "@/components/finance/CategoryDonutCard";
 import { OperationsCard } from "@/components/finance/OperationsCard";
 import { MonthLedgerCard } from "@/components/finance/MonthLedgerCard";
@@ -23,34 +24,35 @@ import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { ChartRange } from "@/components/finance/ChartRange";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
-import { getDayOfMonth } from "@/lib/date";
 import { getCategories } from "@/lib/supabase/categories";
 import { getCategoryBudgets } from "@/lib/supabase/budgets";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
-import { loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, saveHomeWidgets, storedHomeLayout } from "@/lib/supabase/settings";
-import { HOME_WIDGET_LABEL, HomeWidget, visibleHomeWidgets } from "@/lib/finance/homeWidgets";
+import { loadCategoryView, loadHomeWidgets, loadMonthStart, saveCategoryView, storedHomeLayout } from "@/lib/supabase/settings";
+import { visibleHomeWidgets } from "@/lib/finance/homeWidgets";
 import { ensureTransactionSync, getTransactions, loadLatestImportAt, updateTransactionCategory } from "@/lib/supabase/transactions";
 import { CategoryPicker, type PickerCategory } from "@/components/transactions/CategoryPicker";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
-import { fixedChargeStatus, fixedPlannedCents, PlannedCharge, proratedAllowance } from "@/lib/finance/budget";
+import { categoryAllowanceCents, fixedChargeStatus, fixedPlannedCents, PlannedCharge, proratedAllowance } from "@/lib/finance/budget";
+import { budgetRisks } from "@/lib/finance/budgetRisk";
 import { percentChange } from "@/lib/finance/insights";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { ASSISTANT_FORECAST_KEY } from "@/lib/finance/assistantSource";
 import { accountBalance } from "@/lib/finance/accountBalance";
 import { clipForecastDays, forecastStats, type ForecastOperation } from "@/lib/finance/forecastView";
 import { periodAlert } from "@/lib/finance/periodAlert";
+import { chargesFromExpenses } from "@/lib/finance/periodOutlook";
 import { paydayTrough, fundedPeriodEnd, spreadRemainder } from "@/lib/finance/paydayTrough";
 import { monthLedger } from "@/lib/finance/monthLedger";
-import { variableForecast, variableSpendingTrend } from "@/lib/finance/variableForecast";
+import { forecastBudgetsFromRows, forecastVariableSpending, variableSpendingTrend } from "@/lib/finance/variableForecast";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
 import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
 import { accountPaydayRule } from "@/lib/finance/accountPayday";
 import { configuredPeriodPayday, monthStartForRule, MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
-import { categoryAverageMonths, operationCountByCategory, savingsByMonth, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
-import { bankParentIds, incomeCategoryIds } from "@/lib/transactions/bankCategories";
-import { categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { budgetHistoricalAverage, categoryAverageMonths, operationCountByCategory, savingsByMonth, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
+import { categoryRoot, incomeCategoryIds } from "@/lib/transactions/bankCategories";
+import { budgetWatchCategoryIds, categoryDisplayName, isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
@@ -77,13 +79,12 @@ function toHistoryRow(row: { id: string; transaction_date: string; amount_cents:
   };
 }
 
-function isVariableSpendCategory(category: { name: string; nameEn?: string | null; name_en?: string | null }) {
-  const name = categoryDisplayName(category);
-  return name === "Groceries" || name === "Restaurants" || name === "Tobacco" || name === "Fuel";
-}
-
 function synthesisCategoryHref(month: string, selected: string, others: string[]) {
   const ids = (selected === "others" ? others : [selected]).map((id) => id === "none" ? "uncategorized" : id);
+  return synthesisOperationsHref(month, ids);
+}
+
+function synthesisOperationsHref(month: string, ids: string[]) {
   const params = new URLSearchParams({ month, categories: ids.join(","), source: "synthesis" });
   return `/transactions?${params}`;
 }
@@ -125,8 +126,6 @@ export default function AnalyticsPage() {
   const [categoryView, setCategoryView] = useState<"bars" | "rings">("bars");
   const [savingCategoryView, setSavingCategoryView] = useState(false);
   const [widgetLayout, setWidgetLayout] = useState(storedHomeLayout);
-  const [widgetsReady, setWidgetsReady] = useState(false);
-  const [savingWidgets, setSavingWidgets] = useState(false);
   const widgetBoard = onCharts ? widgetLayout.charts : widgetLayout;
   const widgetOrder = useMemo(() => visibleHomeWidgets(widgetBoard), [widgetBoard]);
   const wideWidgets = widgetBoard.wide;
@@ -213,8 +212,6 @@ export default function AnalyticsPage() {
       if (active) setWidgetLayout(layout);
     }).catch(() => {
       if (active) setWidgetLayout(storedHomeLayout());
-    }).finally(() => {
-      if (active) setWidgetsReady(true);
     });
     return () => { active = false; };
   }, [user]);
@@ -236,19 +233,7 @@ export default function AnalyticsPage() {
       if (!active) return;
       setCategories(categoryRows.map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en ?? null, nameFr: category.name_fr ?? null, color: category.color, parentId: category.parent_id ?? null })));
       setBudgets(budgetRows);
-      const variableCategoryIds = new Set(categoryRows.filter((category) => isVariableSpendCategory({ name: category.name, name_en: category.name_en })).map((category) => category.id));
-      setCharges((expenseRows ?? [])
-        .filter((expense) => (expense.currency || "EUR") === currency)
-        .map((expense) => ({
-          categoryId: expense.category_id,
-          amountCents: Math.round(Number(expense.amount) * 100),
-          type: expense.category_id && variableCategoryIds.has(expense.category_id) ? "variable" as const : (expense.expense_type ?? "fixed_recurring"),
-          active: expense.active !== false,
-          day: getDayOfMonth(expense.expense_date),
-          onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
-          label: expense.label,
-          matchPattern: expense.match_pattern ?? null,
-        })));
+      setCharges(chargesFromExpenses(expenseRows ?? []));
       setOpenings(Object.fromEntries(openingRows.map((row) => [row.month, row.amountCents])));
       const mapped = rows.map(toHistoryRow);
       setHistory(mapped);
@@ -308,46 +293,27 @@ export default function AnalyticsPage() {
     () => monthFlowsFromTransactions(accountHistory, salaryCategoryIds, currency, monthStart, paydayRule),
     [accountHistory, salaryCategoryIds, monthStart, paydayRule],
   );
-  const budgetParents = useMemo(
-    () => bankParentIds(categories, transactions.map((transaction) => transaction.categoryId).filter((id): id is string => Boolean(id))),
-    [categories, transactions],
-  );
-  const allowance = proratedAllowance(
-    budgets
-      .filter((budget) => budgetParents.has(budget.category_id))
-      .map((budget) => ({
-        month: budget.effective_month,
-        amountCents: Number(budget.amount_cents),
-        active: budget.active,
-        forecast: budget.forecast,
-      })),
-    range,
-  );
+  const forecastBudgets = useMemo(() => forecastBudgetsFromRows(budgets), [budgets]);
+  const budgetParents = useMemo(() => new Map(categories.map((category) => [category.id, category.parentId])), [categories]);
+  const allowanceCents = categoryAllowanceCents(forecastBudgets, range, budgetParents);
   const payday = paydays.get(monthKey) ?? configuredPeriodPayday(paydays, monthKey, paydayRule) ?? range.start;
   const periodStart = monthStart === "calendar" ? range.start : payday;
   const periodEnd = monthStart === "calendar"
     ? range.end
     : fundedPeriodEnd(paydays, payday, monthKey, paydayRule);
   const planned = fixedPlannedCents(charges, { start: periodStart, end: periodEnd });
-  const plannedTotal = allowance.cents + planned.cents;
-  const variableAllowances = useMemo(() => {
-    const amounts = new Map<string, number>();
-    for (const charge of charges) {
-      if (!charge.active || charge.type !== "variable" || !charge.categoryId || charge.amountCents <= 0) continue;
-      amounts.set(charge.categoryId, (amounts.get(charge.categoryId) ?? 0) + charge.amountCents);
-    }
-    return amounts;
-  }, [charges]);
+  const plannedTotal = allowanceCents + planned.cents;
   const openingMap = useMemo(
     () => new Map(Object.entries(accounts.length > 1 && settled.selectedId !== settled.defaultId ? {} : openings)),
     [accounts.length, openings, settled.defaultId, settled.selectedId],
   );
   const beforePayday = openingBalanceCents(monthKey, flows, openingMap);
   const today = formatISODate(new Date());
+  const periodDebits = transactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` }));
   const { upcoming, paid } = fixedChargeStatus(
     charges,
     { start: periodStart, end: periodEnd },
-    transactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
+    periodDebits.filter((row) => row.currency === currency),
   );
   const upcomingTotal = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
   // Already posted spending is in the salary left. Only charges that have not
@@ -371,6 +337,35 @@ export default function AnalyticsPage() {
   const change = percentChange(totals.netSpend, previousTotals.netSpend);
   const byCategory = spendByCategory(transactions, currency);
   const monthOf = useMemo(() => (date: string) => transactionMonth(date, paydays, monthStart, paydayRule), [paydays, monthStart, paydayRule]);
+  const budgetRisk = widgetOrder.includes("budgetRisk") && (onCharts || periodKind === "current") ? (() => {
+    // The risk card always covers one current budget period, including in Charts.
+    const key = onCharts ? monthOf(today) : monthKey;
+    const calendar = rangeFor("month", `${key}-01`);
+    const start = onCharts && monthStart === "salary"
+      ? paydays.get(key) ?? configuredPeriodPayday(paydays, key, paydayRule) ?? calendar.start
+      : onCharts ? calendar.start : periodStart;
+    const end = onCharts && monthStart === "salary" ? fundedPeriodEnd(paydays, start, key, paydayRule) : onCharts ? calendar.end : periodEnd;
+    const scopedDebits = onCharts
+      ? accountHistory.filter((row) => row.date >= start && row.date <= today && monthOf(row.date) === key)
+      : transactions;
+    return {
+      key,
+      start,
+      end,
+      ...budgetRisks({
+        range: { start, end },
+        today,
+        currency,
+        categories,
+        transactions: onCharts ? scopedDebits.map((row) => ({ ...row, merchant: `${row.merchant} ${row.name}` })) : periodDebits,
+        charges,
+        // Planned charges have no account identifier.
+        includeUpcoming: accounts.length <= 1 || settled.selectedId === settled.defaultId,
+        budgets: forecastBudgets,
+        watchedIds: budgetWatchCategoryIds(categories),
+      }),
+    };
+  })() : null;
   const averageBreakdown = useMemo(
     () => averageCategoryId ? categoryAverageMonths(accountHistory, currency, monthKey, averageCategoryId, monthOf) : null,
     [averageCategoryId, accountHistory, monthKey, monthOf],
@@ -401,33 +396,15 @@ export default function AnalyticsPage() {
 
   const months = Array.from({ length: 6 }, (_, index) => shiftAnchor("month", anchor, index - 5, 1));
 
-  const variableProjection = useMemo(() => {
-    const ids = new Set<string>();
-    for (const category of categories) {
-      if (isVariableSpendCategory(category)) ids.add(category.id);
-    }
-    for (const charge of charges) {
-      if (charge.active && charge.type === "variable" && charge.categoryId) ids.add(charge.categoryId);
-    }
-    const spentByPeriod = new Map<string, Record<string, number>>();
-    for (const row of accountHistory) {
-      if (row.currency !== currency || row.kind !== "expense" || row.amountCents >= 0 || !row.categoryId || !ids.has(row.categoryId)) continue;
-      const key = monthOf(row.date);
-      const bucket = spentByPeriod.get(key) ?? {};
-      bucket[row.categoryId] = (bucket[row.categoryId] ?? 0) + -row.amountCents;
-      spentByPeriod.set(key, bucket);
-    }
-    return variableForecast({
-      periods: [...spentByPeriod.entries()].map(([key, spent]) => ({ key, spent })),
-      currentKey: monthKey,
-      categoryIds: [...ids],
-    });
-  }, [categories, charges, accountHistory, currency, monthOf, monthKey]);
-  const variableCents = periodKind === "current" ? variableProjection.remainingCents : 0;
-  const variableTrend = forecastOpen && periodKind === "current" && variableProjection.rows.length > 0
+  const variableProjection = periodKind === "current" ? forecastVariableSpending({
+    transactions: accountHistory, categories, upcoming, budgets: forecastBudgets,
+    range: { start: periodStart, end: periodEnd }, currentKey: monthKey, today, monthOf, currency,
+  }) : null;
+  const variableCents = variableProjection?.remainingCents ?? 0;
+  const variableTrend = forecastOpen && variableProjection?.rows.length
     ? variableSpendingTrend({
         transactions: accountHistory,
-        categoryIds: new Set(variableProjection.rows.map((row) => row.id)),
+        categoryIds: new Set(variableProjection.rows.flatMap((row) => row.categoryIds)),
         currency,
         period: monthKey,
         periodStart,
@@ -437,7 +414,7 @@ export default function AnalyticsPage() {
         paydayRule,
       })
     : undefined;
-  const variableRows = periodKind === "current"
+  const variableRows = variableProjection
     ? variableProjection.rows
       .filter((row) => row.remainingCents > 0)
       .map((row) => {
@@ -445,6 +422,7 @@ export default function AnalyticsPage() {
         return {
           label: category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : row.id,
           usualCents: row.typicalCents,
+          limitCents: row.limitCents,
           spentCents: row.spentCents,
           remainingCents: row.remainingCents,
         };
@@ -597,7 +575,7 @@ export default function AnalyticsPage() {
     const { upcoming: periodUpcoming, paid: periodPaid } = fixedChargeStatus(
       charges,
       window,
-      periodTransactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
+      periodTransactions.filter((row) => row.currency === currency).map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` })),
     );
     const periodUpcomingTotal = periodUpcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
     const opening = openingBalanceCents(first, flows, openingMap);
@@ -607,46 +585,15 @@ export default function AnalyticsPage() {
       spentCents: periodTotals.netSpend,
       upcomingCents: periodUpcomingTotal,
     });
-    const parents = bankParentIds(categories, periodTransactions.map((transaction) => transaction.categoryId).filter((id): id is string => Boolean(id)));
     const allowanceRange = { start: rangeFor("month", `${first}-01`, 1).start, end: rangeFor("month", `${last}-01`, 1).end };
-    const periodAllowance = proratedAllowance(
-      budgets
-        .filter((budget) => parents.has(budget.category_id))
-        .map((budget) => ({
-          month: budget.effective_month,
-          amountCents: Number(budget.amount_cents),
-          active: budget.active,
-          forecast: budget.forecast,
-        })),
-      allowanceRange,
-    );
+    const periodAllowanceCents = categoryAllowanceCents(forecastBudgets, allowanceRange, budgetParents);
     const periodPlanned = fixedPlannedCents(charges, window);
     const focusKey = keys.includes(monthKey) ? monthKey : last;
     const focus = periodBounds(focusKey);
-    const variableIds = new Set<string>();
-    for (const category of categories) {
-      if (isVariableSpendCategory(category)) variableIds.add(category.id);
-    }
-    for (const charge of charges) {
-      if (charge.active && charge.type === "variable" && charge.categoryId) variableIds.add(charge.categoryId);
-    }
-    const spentByPeriod = new Map<string, Record<string, number>>();
-    for (const row of accountHistory) {
-      if (row.currency !== currency || row.kind !== "expense" || row.amountCents >= 0 || !row.categoryId || !variableIds.has(row.categoryId)) continue;
-      const period = monthOf(row.date);
-      const bucket = spentByPeriod.get(period) ?? {};
-      bucket[row.categoryId] = (bucket[row.categoryId] ?? 0) + -row.amountCents;
-      spentByPeriod.set(period, bucket);
-    }
-    const variable = variableForecast({
-      periods: [...spentByPeriod.entries()].map(([periodKey, spent]) => ({ key: periodKey, spent })),
-      currentKey: focusKey,
-      categoryIds: [...variableIds],
-    });
     const reserveVariable = kind === "current" && keys.includes(monthKey);
     const periodForecast = {
       ...periodBalance,
-      forecastCents: periodBalance.forecastCents - (reserveVariable ? variable.remainingCents : 0),
+      forecastCents: periodBalance.forecastCents - (reserveVariable ? variableCents : 0),
     };
     const periodAlertResult = keys.includes(monthKey) ? periodAlert({
       currentCents: balance.currentCents,
@@ -693,9 +640,9 @@ export default function AnalyticsPage() {
       beforePayday: opening,
       forecastBalance: periodForecast,
       alert: periodAlertResult,
-      variableRemaining: reserveVariable ? variable.remainingCents : 0,
+      variableRemaining: reserveVariable ? variableCents : 0,
       projectedLeft: salaryLeftCents(focusKey, flows, openingMap) - (reserveVariable ? periodUpcomingTotal : 0),
-      plannedTotal: periodAllowance.cents + periodPlanned.cents,
+      plannedTotal: periodAllowanceCents + periodPlanned.cents,
       ledger: periodLedger,
       monthAnchors,
       chartMax: periodChartMax,
@@ -743,20 +690,6 @@ export default function AnalyticsPage() {
     action: t("openForecast"),
     onOpen: () => setForecastOpen(true),
   } : undefined;
-  const setWidgetVisible = async (id: HomeWidget, visible: boolean) => {
-    const hidden = visible ? widgetLayout.hidden.filter((item) => item !== id) : [...widgetLayout.hidden, id];
-    const next = { ...widgetLayout, hidden };
-    setWidgetLayout(next);
-    setSavingWidgets(true);
-    try {
-      await saveHomeWidgets(user.id, next);
-    } catch {
-      showError(t("widgetVisibilitySaveError"));
-    } finally {
-      setSavingWidgets(false);
-    }
-  };
-
   const saveTransactionCategory = async (categoryId: string, keyword: string | null) => {
     if (!editingTransaction || savingTransactionCategory) return;
     setSavingTransactionCategory(true);
@@ -801,6 +734,7 @@ export default function AnalyticsPage() {
           days={forecastDays}
           operations={forecastOperations}
           variableCents={variableCents}
+          variableRows={variableRows}
           variableTrend={variableTrend}
           money={money}
           locale={locale}
@@ -869,31 +803,6 @@ export default function AnalyticsPage() {
           setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
-        {!onCharts && (
-          <details className="relative -order-2 px-1 lg:col-span-2 [&:not([open])]:-mb-7">
-            <summary
-              title={t("chooseWidgets")}
-              className="ml-auto flex size-11 cursor-pointer list-none items-center justify-center rounded-full text-gray-500 hover:bg-gray-200/50 hover:text-gray-900 dark:text-[#9299AC] dark:hover:bg-white/5 dark:hover:text-white [&::-webkit-details-marker]:hidden"
-            >
-              <AdjustmentsHorizontalIcon aria-hidden="true" className="size-[18px]" />
-              <span className="sr-only">{t("chooseWidgets")}</span>
-            </summary>
-            <fieldset disabled={!widgetsReady || savingWidgets} className="mt-1 grid min-w-0 gap-x-5 rounded-2xl border border-gray-200 bg-white px-3 py-1 dark:border-white/10 dark:bg-[#17191F] sm:grid-cols-2">
-              <legend className="sr-only">{t("homeWidgets")}</legend>
-              {widgetLayout.order.map((id) => (
-                <label key={id} className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm text-gray-900 dark:text-white">
-                  <span>{t(HOME_WIDGET_LABEL[id])}</span>
-                  <input
-                    type="checkbox"
-                    checked={!widgetLayout.hidden.includes(id)}
-                    onChange={(event) => void setWidgetVisible(id, event.currentTarget.checked)}
-                    className="size-4 shrink-0 accent-flow-primary"
-                  />
-                </label>
-              ))}
-            </fieldset>
-          </details>
-        )}
         {widgetOrder.includes("balance") && !onCharts && (
           <div className="contents">
             <AccountBalanceCard
@@ -912,6 +821,32 @@ export default function AnalyticsPage() {
               accounts={accounts.length > 1 ? { items: accounts, selectedId: settled.selectedId, defaultId: settled.defaultId, onSelect: selectAccount } : null}
               onOpenForecast={forecastPath ? () => setForecastOpen(true) : undefined}
               t={t}
+            />
+          </div>
+        )}
+        {budgetRisk && (
+          <div className={wideWidgets.includes("budgetRisk") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("budgetRisk") }}>
+            <BudgetRiskCard
+              hasBudget={budgetRisk.hasBudget}
+              incompleteBudget={budgetRisk.incompleteBudget}
+              insufficientHistory={budgetRisk.insufficientHistory}
+              hasAlerts={budgetRisk.alerts.length > 0}
+              rows={[
+                ...budgetRisk.watched,
+                ...budgetRisk.alerts.filter(({ categoryId }) => !budgetRisk.watched.some((risk) => risk.categoryId === categoryId)),
+              ].map((risk) => {
+                const category = categories.find((item) => item.id === risk.categoryId);
+                return {
+                  ...risk,
+                  name: category ? (locale === "fr" ? category.name : categoryDisplayName(category)) : t("uncategorized"),
+                  href: synthesisOperationsHref(budgetRisk.key, risk.categoryIds),
+                  average: budgetHistoricalAverage(accountHistory, currency, budgetRisk.key, risk.categoryIds, monthOf),
+                };
+              })}
+              periodStart={budgetRisk.start}
+              periodEnd={budgetRisk.end}
+              money={(cents) => discreetAmounts() ? HIDDEN_AMOUNT : money(cents)}
+              onOpenForecast={!onCharts && forecastPath ? () => setForecastOpen(true) : undefined}
             />
           </div>
         )}
@@ -936,7 +871,7 @@ export default function AnalyticsPage() {
         {onCharts && widgetOrder.includes("balance") && (() => {
           const view = onCharts ? chartView : null;
           const cardKind = view?.periodKind ?? periodKind;
-          const cardRemaining = view?.variableRemaining ?? variableProjection.remainingCents;
+          const cardRemaining = view?.variableRemaining ?? variableCents;
           const cardKey = view?.key ?? monthKey;
           return (
             <div className={wideWidgets.includes("balance") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("balance") }}>
@@ -959,7 +894,7 @@ export default function AnalyticsPage() {
         {widgetOrder.includes("shortfall") && (() => {
           const view = onCharts ? chartView : null;
           const cardAlert = view ? view.alert : alert;
-          if (!cardAlert) return null;
+          if (!cardAlert || (!onCharts && cardAlert.kind === "safe" && !shortfall)) return null;
           return (
             <div className={wideWidgets.includes("shortfall") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("shortfall") }}>
               <PeriodAlertCard
@@ -1013,18 +948,18 @@ export default function AnalyticsPage() {
           const view = onCharts ? chartView : null;
           const cardTransactions = view?.transactions ?? transactions;
           const cardSlices = view?.slices ?? slices;
-          const cardUpcoming = view?.upcoming ?? upcoming;
+          const cardUpcoming = (view?.upcoming ?? upcoming).filter(({ label }) => !isVariableExpenseLabel(label));
           const cardKey = view?.key ?? monthKey;
           const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount, count: slice.count })));
           return (
             <div className={wideWidgets.includes("operations") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("operations") }}>
               <OperationsCard
                 title={t("operationsTitle")}
-                seeAll={t("seeAll")}
+                seeAll={t(opsTab === "posted" ? "seeAllOperations" : "seeAllScheduledExpenses")}
                 postedLabel={t("postedTab")}
-                upcomingLabel={t("upcoming")}
+                upcomingLabel={t("scheduledExpenses")}
                 emptyPosted={t("noTransactions")}
-                emptyUpcoming={t("noUpcomingPeriod")}
+                emptyUpcoming={t("scheduledExpensesEmpty")}
                 clearFilterLabel={t("clearFilter")}
                 filterLabel={spendFilter == null ? null : spendFilter === "others" ? t("otherCategories") : (locale === "fr" ? cardSlices.find((slice) => slice.category.id === spendFilter)?.category.name : categoryDisplayName(cardSlices.find((slice) => slice.category.id === spendFilter)?.category ?? { name: "" })) || t("uncategorized")}
                 tab={opsTab}
@@ -1042,7 +977,7 @@ export default function AnalyticsPage() {
                     return id === spendFilter;
                   })
                   .sort((left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id))
-                  .slice(0, 10)
+                  .slice(0, 5)
                   .map((transaction) => {
                     const category = categories.find((item) => item.id === transaction.categoryId);
                     return {
@@ -1184,9 +1119,14 @@ export default function AnalyticsPage() {
           const cardStart = view?.periodStart ?? periodStart;
           const cardTop = categoriesOpen ? cardSlices : cardSlices.slice(0, categoryView === "rings" ? 3 : 5);
           const cardRows = categoriesOpen ? cardSlices : cardSlices.slice(0, 8);
-          const allowanceHint = (categoryId: string, spent: number) => {
-            const allowance = variableAllowances.get(categoryId);
-            if (allowance == null) return null;
+          const recordedSpending = view ? spendByCategory(view.transactions, currency) : byCategory;
+          const allowanceHint = (categoryId: string) => {
+            const limits = forecastBudgets.filter((budget) => budget.categoryId === categoryId && budget.active
+              && budget.month >= `${cardStart.slice(0, 7)}-01` && budget.month <= `${(view?.periodEnd ?? periodEnd).slice(0, 7)}-01`);
+            if (!limits.length) return null;
+            const allowance = proratedAllowance(limits, { start: cardStart, end: view?.periodEnd ?? periodEnd }).cents;
+            const spent = categories.reduce((sum, item) => item.id === categoryId || categoryRoot(item.id, budgetParents) === categoryId
+              ? sum + (recordedSpending.get(item.id) ?? 0) : sum, 0);
             const left = allowance - spent;
             return (
               <p className={`mt-1 text-[11px] ${left < 0 ? "text-red-400" : "text-gray-400"}`}>
@@ -1256,7 +1196,7 @@ export default function AnalyticsPage() {
                     <p className="mt-2 text-sm font-bold tabular-nums" style={{ color: slice.category.color }}>{locale === "fr" ? `${share} %` : `${share}%`}</p>
                     <p className="mt-1 truncate text-xs text-gray-500">{label}</p>
                     <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{money(slice.amount)}</p>
-                    {allowanceHint(slice.category.id, slice.amount)}
+                    {allowanceHint(slice.category.id)}
                   </Link>
                 );
               })}
@@ -1287,7 +1227,7 @@ export default function AnalyticsPage() {
                       <span className="w-10 text-right text-xs text-gray-500">{locale === "fr" ? `${share} %` : `${share}%`}</span>
                     </div>
                     <ShareBar share={share} color={slice.category.color} delay={index * 90} />
-                    {allowanceHint(slice.category.id, slice.amount)}
+                    {allowanceHint(slice.category.id)}
                   </Link>
                 );
               })}

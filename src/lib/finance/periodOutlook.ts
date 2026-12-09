@@ -1,6 +1,6 @@
 import { getDayOfMonth } from "@/lib/date";
-import { isVariableSpendCategory } from "@/lib/transactions/categoryNames";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
+import { isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
 import { accountBalance } from "./accountBalance";
 import { upcomingFixedCharges, type PlannedCharge } from "./budget";
 import { openingBalanceCents, monthFlowsFromTransactions } from "./openingBalance";
@@ -8,9 +8,9 @@ import { rangeFor } from "./period";
 import { fundedPeriodEnd } from "./paydayTrough";
 import { configuredPeriodPayday, paydayByFundedMonth, transactionMonth, type MonthStart, type PaydayRule } from "./salaryPeriod";
 import { totalsFor, type SpendingTransaction } from "./spending";
-import { variableForecast } from "./variableForecast";
+import { forecastVariableSpending, type ForecastBudget } from "./variableForecast";
 
-export type OutlookCategory = { id: string; name: string; nameEn?: string | null; name_en?: string | null };
+export type OutlookCategory = { id: string; name: string; nameEn?: string | null; name_en?: string | null; parentId?: string | null };
 
 export type OutlookExpense = {
   category_id: string | null;
@@ -23,27 +23,25 @@ export type OutlookExpense = {
   match_pattern?: string | null;
 };
 
-export function variableCategoryIds(categories: OutlookCategory[]) {
-  return new Set(categories.filter((category) => isVariableSpendCategory(category)).map((category) => category.id));
-}
-
-export function chargesFromExpenses(expenses: OutlookExpense[], variableIds: ReadonlySet<string>): PlannedCharge[] {
+export function chargesFromExpenses(expenses: OutlookExpense[]): PlannedCharge[] {
   return expenses
     .filter((expense) => (expense.currency || "EUR") === "EUR")
-    .map((expense) => ({
-      categoryId: expense.category_id,
-      amountCents: Math.round(Number(expense.amount) * 100),
-      type: expense.category_id && variableIds.has(expense.category_id)
-        ? "variable" as const
-        : expense.expense_type === "fixed_once" || expense.expense_type === "variable"
-          ? expense.expense_type
-          : "fixed_recurring",
-      active: expense.active !== false,
-      day: getDayOfMonth(expense.expense_date),
-      onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
-      label: expense.label ?? "",
-      matchPattern: expense.match_pattern ?? null,
-    }));
+    .map((expense) => {
+      const label = expense.label ?? "";
+      const type = expense.expense_type === "variable" || isVariableExpenseLabel(label) ? "variable"
+        : expense.expense_type === "fixed_once" ? "fixed_once"
+        : "fixed_recurring";
+      return {
+        categoryId: expense.category_id,
+        amountCents: Math.round(Number(expense.amount) * 100),
+        type,
+        active: expense.active !== false,
+        day: getDayOfMonth(expense.expense_date),
+        onceMonth: type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
+        label,
+        matchPattern: expense.match_pattern ?? null,
+      };
+    });
 }
 
 export function periodOutlook(input: {
@@ -51,13 +49,14 @@ export function periodOutlook(input: {
   charges: PlannedCharge[];
   openings: Record<string, number>;
   categories: OutlookCategory[];
+  budgets?: ForecastBudget[];
   monthStart: MonthStart;
   paydayRule?: PaydayRule | null;
   today: string;
   period: string;
   applyOpening: boolean;
 }) {
-  const salaryIds = incomeCategoryIds(input.categories.map((category) => ({ id: category.id, name: category.name, parentId: null })));
+  const salaryIds = incomeCategoryIds(input.categories.map(({ id, name, parentId }) => ({ id, name, parentId: parentId ?? null })));
   const paydays = paydayByFundedMonth(input.transactions, salaryIds, input.paydayRule);
   const monthOf = (date: string) => transactionMonth(date, paydays, input.monthStart, input.paydayRule);
   const flows = monthFlowsFromTransactions(input.transactions, salaryIds, "EUR", input.monthStart, input.paydayRule);
@@ -70,7 +69,7 @@ export function periodOutlook(input: {
   const periodEnd = input.monthStart === "calendar"
     ? range.end
     : fundedPeriodEnd(paydays, payday, input.period, input.paydayRule);
-  const upcoming = upcomingFixedCharges(input.charges, { start: periodStart, end: periodEnd }, input.today, periodRows);
+  const upcoming = upcomingFixedCharges(input.charges, { start: periodStart, end: periodEnd }, input.today, periodRows.filter((row) => row.currency === "EUR"));
   const upcomingCents = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
   const balance = accountBalance({
     openingCents: openingBalanceCents(input.period, flows, openingMap),
@@ -78,24 +77,12 @@ export function periodOutlook(input: {
     spentCents: totals.netSpend,
     upcomingCents,
   });
-  const ids = variableCategoryIds(input.categories);
-  for (const charge of input.charges) {
-    if (charge.active && charge.type === "variable" && charge.categoryId) ids.add(charge.categoryId);
-  }
-  const spentByPeriod = new Map<string, Record<string, number>>();
-  for (const row of input.transactions) {
-    if (row.kind !== "expense" || row.amountCents >= 0 || !row.categoryId || !ids.has(row.categoryId)) continue;
-    const key = monthOf(row.date);
-    const bucket = spentByPeriod.get(key) ?? {};
-    bucket[row.categoryId] = (bucket[row.categoryId] ?? 0) + -row.amountCents;
-    spentByPeriod.set(key, bucket);
-  }
-  const variable = variableForecast({
-    periods: [...spentByPeriod.entries()].map(([key, spent]) => ({ key, spent })),
-    currentKey: input.period,
-    categoryIds: [...ids],
-  });
   const current = monthOf(input.today) === input.period;
+  const variableCents = current ? forecastVariableSpending({
+    transactions: input.transactions, categories: input.categories, upcoming,
+    budgets: input.budgets ?? [], range: { start: periodStart, end: periodEnd },
+    today: input.today, currentKey: input.period, monthOf, currency: "EUR",
+  }).remainingCents : 0;
   return {
     period: input.period,
     current,
@@ -103,8 +90,8 @@ export function periodOutlook(input: {
     incomeCents: balance.incomeCents,
     spentCents: balance.spentCents,
     upcomingCents: balance.upcomingCents,
-    variableCents: current ? variable.remainingCents : 0,
+    variableCents,
     currentCents: balance.currentCents,
-    forecastCents: balance.forecastCents - (current ? variable.remainingCents : 0),
+    forecastCents: balance.forecastCents - variableCents,
   };
 }

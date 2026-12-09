@@ -29,7 +29,7 @@ export function PeriodControls({
   unit: PeriodUnit;
   month?: string;
   onMonth?: (month: string) => void;
-  onUnit: (unit: PeriodUnit) => void;
+  onUnit?: (unit: PeriodUnit) => void;
   onPrevious: () => void;
   onNext: () => void;
   showUnits?: boolean;
@@ -102,7 +102,7 @@ export function PeriodControls({
           </div>
         </div>
       )}
-      {showUnits && (
+      {showUnits && onUnit && (
         <div className="grid grid-cols-4 rounded-full bg-gray-100 p-1 text-xs dark:bg-white/5">
           {UNITS.map((item) => (
             <button

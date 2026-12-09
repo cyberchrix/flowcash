@@ -6,8 +6,9 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
-import { getExpenses } from "@/lib/supabase/expenses";
+import { getFixedExpenses } from "@/lib/supabase/expenses";
 import { getDayOfMonth, ordinal } from "@/lib/date";
+import { formatISODate } from "@/lib/finance/period";
 import { Database } from "@/types/database";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
@@ -34,7 +35,7 @@ export default function CalendarPage() {
         return;
       }
       try {
-        const data = await getExpenses(user.id);
+        const data = await getFixedExpenses(user.id);
         setExpenses(data as Expense[]);
         setError(null);
       } catch (err) {
@@ -72,7 +73,9 @@ export default function CalendarPage() {
   }
 
   // On ne garde que les charges actives (celles réellement prélevées)
-  const activeExpenses = expenses.filter((e) => e.active !== false);
+  const month = formatISODate(new Date()).slice(0, 7);
+  const activeExpenses = expenses.filter((e) => e.active !== false
+    && (e.expense_type !== "fixed_once" || e.expense_date.startsWith(month)));
 
   // Total mensuel prélevé
   const monthlyTotal = activeExpenses.reduce(

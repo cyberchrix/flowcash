@@ -10,7 +10,8 @@ import { dayToDateString, ordinal } from "@/lib/date";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { expenseCategoryChoices } from "@/lib/transactions/bankCategories";
-import { categoryBankLabel, isVariableSpendCategory } from "@/lib/transactions/categoryNames";
+import { categoryBankLabel } from "@/lib/transactions/categoryNames";
+import { formatISODate } from "@/lib/finance/period";
 
 function foldCategory(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -45,6 +46,8 @@ export function AddExpenseModal({
   const [label, setLabel] = useState("");
   const [amount, setAmount] = useState("");
   const [expenseDay, setExpenseDay] = useState(() => new Date().getDate());
+  const [expenseDate, setExpenseDate] = useState(() => formatISODate(new Date()));
+  const [expenseType, setExpenseType] = useState<"fixed_recurring" | "fixed_once">("fixed_recurring");
   const [selectedCurrency, setSelectedCurrency] = useState(currencies[0]);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
     categories[0] || null
@@ -83,27 +86,31 @@ export function AddExpenseModal({
 
     try {
       if (!user) {
-        setError("You must be logged in to add an expense");
+        setError(t("scheduledExpenseSignIn"));
         setIsSubmitting(false);
         return;
       }
 
       if (!selectedCategory || !selectedCategory.id) {
-        setError("Please select a category");
+        setError(t("scheduledExpenseCategoryRequired"));
         setIsSubmitting(false);
         return;
       }
 
       if (!label.trim()) {
-        setError("Please enter a label");
+        setError(t("scheduledExpenseLabelRequired"));
         setIsSubmitting(false);
         return;
       }
 
       const parsedAmount = parseFloat(amount);
       if (isNaN(parsedAmount) || parsedAmount <= 0) {
-        setError("Please enter a valid amount");
+        setError(t("scheduledExpenseAmountRequired"));
         setIsSubmitting(false);
+        return;
+      }
+      if (expenseType === "fixed_once" && !expenseDate) {
+        setError(t("scheduledExpenseDateRequired"));
         return;
       }
 
@@ -113,24 +120,23 @@ export function AddExpenseModal({
         amount: parsedAmount,
         currency: selectedCurrency.code,
         category_id: selectedCategory.id,
-        expense_date: dayToDateString(expenseDay),
-        expense_type: isVariableSpendCategory(selectedCategory) ? "variable" : "fixed_recurring",
+        expense_date: expenseType === "fixed_once" ? expenseDate : dayToDateString(expenseDay),
+        expense_type: expenseType,
       });
 
       // Réinitialiser le formulaire et fermer
       setLabel("");
       setAmount("");
       setExpenseDay(new Date().getDate());
+      setExpenseDate(formatISODate(new Date()));
+      setExpenseType("fixed_recurring");
       setSelectedCategory(categories[0] || null);
       setError(null);
-      showSuccess(`Expense "${label.trim()}" added successfully`);
+      showSuccess(t("scheduledExpenseAdded"));
       onExpenseAdded?.();
       onClose();
-    } catch (err) {
-      console.error("Error adding expense:", err);
-      const errorMessage = err instanceof Error
-        ? err.message
-        : "Error adding expense. Please try again.";
+    } catch {
+      const errorMessage = t("scheduledExpenseAddError");
       setError(errorMessage);
       showError(errorMessage);
     } finally {
@@ -139,7 +145,7 @@ export function AddExpenseModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t("addExpense")}>
+    <Modal isOpen={isOpen} onClose={onClose} title={t("addScheduledExpense")}>
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
           <div className="rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300">
@@ -149,20 +155,21 @@ export function AddExpenseModal({
 
         {options.length === 0 && (
           <div className="rounded-lg bg-yellow-50 dark:bg-yellow-900/30 border border-yellow-200 dark:border-yellow-800 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-300">
-            ⚠️ No categories available. Default categories should be created automatically on registration.
+            {t("scheduledExpenseNoCategories")}
           </div>
         )}
 
         {/* Label */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-white mb-2">
-            Label
+          <label htmlFor="scheduled-expense-label" className="block text-sm font-medium text-gray-700 dark:text-white mb-2">
+            {t("scheduledExpenseLabel")}
           </label>
           <input
+            id="scheduled-expense-label"
             type="text"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="e.g. Groceries"
+            placeholder={t("scheduledExpenseExample")}
             required
             className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
           />
@@ -170,11 +177,12 @@ export function AddExpenseModal({
 
         {/* Amount */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-white mb-2">
-            Amount
+          <label htmlFor="scheduled-expense-amount" className="block text-sm font-medium text-gray-700 dark:text-white mb-2">
+            {t("scheduledExpenseAmount")}
           </label>
           <div className="flex gap-2">
             <input
+              id="scheduled-expense-amount"
               type="number"
               step="0.01"
               value={amount}
@@ -200,22 +208,37 @@ export function AddExpenseModal({
           </div>
         </div>
 
-        {/* Day of the month */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-white mb-2">
-            Day of the month
+          <label htmlFor="scheduled-expense-frequency" className="block text-sm font-medium text-gray-700 dark:text-white mb-2">
+            {t("scheduledExpenseFrequency")}
           </label>
+          <select id="scheduled-expense-frequency" value={expenseType} onChange={(event) => setExpenseType(event.target.value === "fixed_once" ? "fixed_once" : "fixed_recurring")}
+            className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+            <option value="fixed_recurring">{t("scheduledExpenseRecurring")}</option>
+            <option value="fixed_once">{t("scheduledExpenseOnce")}</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="scheduled-expense-due" className="block text-sm font-medium text-gray-700 dark:text-white mb-2">
+            {t(expenseType === "fixed_once" ? "scheduledExpenseDate" : "scheduledExpenseDay")}
+          </label>
+          {expenseType === "fixed_once" ? (
+            <input id="scheduled-expense-due" type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} required
+              className="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-4 py-2 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+          ) : (
           <select
+            id="scheduled-expense-due"
             value={expenseDay}
             onChange={(e) => setExpenseDay(Number(e.target.value))}
             className="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white px-4 py-2 focus:border-flow-primary focus:outline-none focus:ring-2 focus:ring-flow-primary/20"
           >
             {daysOfMonth.map((day) => (
               <option key={day} value={day}>
-                {ordinal(day)}
+                {locale === "fr" ? day : ordinal(day)}
               </option>
             ))}
           </select>
+          )}
         </div>
 
         {options.length > 0 && (
@@ -275,14 +298,14 @@ export function AddExpenseModal({
             className="flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-4 py-2 text-sm font-medium text-gray-700 dark:text-white hover:bg-gray-50 dark:hover:bg-gray-600"
             disabled={isSubmitting}
           >
-            Cancel
+            {t("cancel")}
           </button>
           <button
             type="submit"
             disabled={isSubmitting || !selectedOption}
             className="flex-1 rounded-lg bg-flow-primary px-4 py-2 text-sm font-medium text-white hover:bg-flow-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isSubmitting ? "Adding..." : "Add Expense"}
+            {t(isSubmitting ? "settingsSaving" : "addScheduledExpense")}
           </button>
         </div>
       </form>

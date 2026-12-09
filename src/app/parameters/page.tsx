@@ -11,7 +11,8 @@ import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { getUserSettings, loadHomeWidgets, loadMonthStart, saveHomeWidgets, saveMonthStart, storedHomeLayout, updateUserSettings } from "@/lib/supabase/settings";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
-import { HOME_WIDGET_LABEL, HomeLayout, HomeWidget, WidgetBoard } from "@/lib/finance/homeWidgets";
+import { WIDGET_CATALOG, HomeLayout, HomeWidget, WidgetBoard } from "@/lib/finance/homeWidgets";
+import { WidgetBetaBadge } from "@/components/finance/WidgetBetaBadge";
 import { MonthStart, readPaydayRule, type PaydayRule } from "@/lib/finance/salaryPeriod";
 import { accountPaydayRule, saveAccountPaydayRule } from "@/lib/finance/accountPayday";
 import { accountChoiceKey, accountKey, accountName, collectAccounts, knownAccounts, rememberAccounts } from "@/lib/finance/accounts";
@@ -130,7 +131,7 @@ function TileOrder({ layout, onChange }: { layout: WidgetBoard; onChange: (next:
   return (
     <div ref={listRef} className="relative flex flex-col gap-2" style={drag?.lifted ? { paddingBottom: step } : undefined}>
       {order.map((id, index) => {
-        const label = t(HOME_WIDGET_LABEL[id]);
+        const label = t(WIDGET_CATALOG[id].label);
         const shown = !layout.hidden.includes(id);
         const lifted = drag?.lifted === true && drag.index === index;
         const natural = drag?.lifted && index > drag.index ? index - 1 : index;
@@ -196,7 +197,10 @@ function TileOrder({ layout, onChange }: { layout: WidgetBoard; onChange: (next:
             >
               <Bars3Icon className="h-5 w-5" />
             </button>
-            <span className="min-w-0 flex-1 select-none text-sm font-medium text-gray-900 dark:text-gray-100">{label}</span>
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span title={label} className="min-w-0 truncate select-none text-sm font-medium text-gray-900 dark:text-gray-100">{label}</span>
+              <WidgetBetaBadge widget={id} />
+            </div>
             <div className="flex shrink-0 rounded-full bg-gray-100 p-0.5 dark:bg-black/30" onPointerDown={(event) => event.stopPropagation()}>
               {([false, true] as const).map((full) => {
                 const selected = layout.wide.includes(id) === full;
@@ -277,6 +281,8 @@ export default function ParametersPage() {
     setPaydayValue(rule && "value" in rule ? String(rule.value) : "");
   };
   const [widgetLayout, setWidgetLayout] = useState<HomeLayout>(() => storedHomeLayout());
+  const [widgetPage, setWidgetPage] = useState<"synthesis" | "charts">("synthesis");
+  const widgetSaveQueue = useRef(Promise.resolve());
   const [taxWithholdingRate, setTaxWithholdingRate] = useState("");
   const [selectedCurrency, setSelectedCurrency] = useState(currencies[0]);
   const [loading, setLoading] = useState(true);
@@ -768,7 +774,10 @@ export default function ParametersPage() {
     if (authLoading || loading || !user) return;
     const openLinkedSection = () => {
       const id = window.location.hash.slice(1);
-      const section = document.getElementById(id);
+      if (id === "synthesis-widgets" || id === "charts-widgets") {
+        setWidgetPage(id === "charts-widgets" ? "charts" : "synthesis");
+      }
+      const section = document.getElementById(id === "charts-widgets" ? "synthesis-widgets" : id);
       if (section instanceof HTMLDetailsElement) {
         section.open = true;
         section.scrollIntoView({ block: "nearest" });
@@ -1031,28 +1040,32 @@ export default function ParametersPage() {
           </form>
         </SettingsSection>
 
-        <SettingsSection id="synthesis-widgets" title={t("homeWidgets")}>
-          <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("homeWidgetsHint")}</p>
+        <SettingsSection id="synthesis-widgets" title={t("widgetCatalog")}>
+          <div role="group" aria-label={t("widgetPage")} className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1 dark:bg-white/5">
+            {(["synthesis", "charts"] as const).map((page) => (
+              <button
+                key={page}
+                type="button"
+                aria-pressed={page === widgetPage}
+                onClick={() => setWidgetPage(page)}
+                className={`min-h-10 rounded-lg px-2 text-sm font-medium ${page === widgetPage ? "bg-white text-gray-900 shadow-sm dark:bg-white/15 dark:text-white" : "text-gray-600 dark:text-gray-300"}`}
+              >
+                {t(page === "synthesis" ? "analytics" : "charts")}
+              </button>
+            ))}
+          </div>
+          <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("widgetCatalogHint")}</p>
           <TileOrder
-            layout={widgetLayout}
+            key={widgetPage}
+            layout={widgetPage === "synthesis" ? widgetLayout : widgetLayout.charts}
             onChange={(next) => {
-              const saved = { ...widgetLayout, order: next.order, hidden: next.hidden, wide: next.wide };
+              const { order, hidden, wide } = next;
+              const board = { order, hidden, wide };
+              const saved = widgetPage === "synthesis" ? { ...widgetLayout, ...board } : { ...widgetLayout, charts: board };
               setWidgetLayout(saved);
-              if (!user) return;
-              void saveHomeWidgets(user.id, saved).catch((error: unknown) => showError(error instanceof Error ? error.message : t("homeWidgets")));
-            }}
-          />
-        </SettingsSection>
-
-        <SettingsSection id="charts-widgets" title={t("chartsWidgets")}>
-          <p className="mb-4 text-sm text-gray-700 dark:text-gray-400">{t("chartsWidgetsHint")}</p>
-          <TileOrder
-            layout={widgetLayout.charts}
-            onChange={(next) => {
-              const saved = { ...widgetLayout, charts: { order: next.order, hidden: next.hidden, wide: next.wide } };
-              setWidgetLayout(saved);
-              if (!user) return;
-              void saveHomeWidgets(user.id, saved).catch((error: unknown) => showError(error instanceof Error ? error.message : t("chartsWidgets")));
+              widgetSaveQueue.current = widgetSaveQueue.current
+                .then(() => saveHomeWidgets(user.id, saved))
+                .catch(() => showError(t("widgetVisibilitySaveError")));
             }}
           />
         </SettingsSection>

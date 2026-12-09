@@ -302,6 +302,7 @@ export function ForecastPopup({
   days,
   operations,
   variableCents,
+  variableRows,
   variableTrend,
   money,
   locale,
@@ -316,6 +317,7 @@ export function ForecastPopup({
   days: ForecastDayPoint[];
   operations: ForecastOperation[];
   variableCents: number;
+  variableRows: { label: string; remainingCents: number }[];
   variableTrend?: VariableSpendingTrend | null;
   money: (cents: number) => string;
   locale: "fr" | "en";
@@ -707,6 +709,19 @@ export function ForecastPopup({
                   ))}
                 </dl>
                 <p className="mt-2 text-xs text-[#6B7280] dark:text-[#A6ADBE]">{t("forecastVariableSpread")}</p>
+                {variableRows.length > 0 && (
+                  <details className="mt-2 border-t border-gray-200 text-sm dark:border-white/10">
+                    <summary className="cursor-pointer py-3 text-flow-primary">{t("spendingByCategory")}</summary>
+                    <ul className="space-y-2 pb-1 text-[#6B7280] dark:text-[#A6ADBE]">
+                      {variableRows.map((row, index) => (
+                        <li key={`${row.label}-${index}`} className="flex justify-between gap-3">
+                          <span>{row.label}</span>
+                          <span className="shrink-0 tabular-nums">{discreet ? "••••" : money(row.remainingCents)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </div>
             )}
           </section>

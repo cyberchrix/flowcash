@@ -5,7 +5,7 @@ import { projectedSalaryLeftCents, spendingPace } from "./pace";
 import { daysInMonth, isLeapYear, weekRange } from "./period";
 import { allocationFits, expenseStatus, planSummary, suggestLinks } from "./reconcile";
 import { expectedPayday, fundedMonth, monthPeriodBounds, paydayByFundedMonth, salaryFetchStart, salaryPeriodMonth, transactionInPeriod } from "./salaryPeriod";
-import { categoryAverageDelta, categoryAverageMonths, savingsByMonth, spendingCents, subscriptionCandidates, totalsFor } from "./spending";
+import { budgetHistoricalAverage, categoryAverageDelta, categoryAverageMonths, savingsByMonth, spendingCents, subscriptionCandidates, totalsFor } from "./spending";
 import { SpendingTransaction } from "./spending";
 
 const expense = (partial: Partial<SpendingTransaction>): SpendingTransaction => ({
@@ -19,6 +19,20 @@ const expense = (partial: Partial<SpendingTransaction>): SpendingTransaction => 
 });
 
 describe("category average", () => {
+  it("uses at most three previous months for a category family and distinguishes missing history", () => {
+    const history = [
+      expense({ date: "2026-08-03", amountCents: -20_000, categoryId: "restaurants" }),
+      expense({ date: "2026-09-10", amountCents: -3_000, categoryId: "restaurants" }),
+      expense({ date: "2026-10-10", amountCents: -2_000, categoryId: "unrelated" }),
+      expense({ date: "2026-11-10", amountCents: -5_000, categoryId: "daily" }),
+      expense({ date: "2026-11-12", amountCents: 500, categoryId: "restaurants" }),
+      expense({ date: "2026-11-13", amountCents: -7_000, currency: "USD", categoryId: "restaurants" }),
+      expense({ date: "2026-12-01", amountCents: -50_000, categoryId: "restaurants" }),
+    ];
+    expect(budgetHistoricalAverage(history, "EUR", "2026-12", ["daily", "restaurants"])).toEqual({ cents: 2_500, months: 3 });
+    expect(budgetHistoricalAverage(history.slice(3), "EUR", "2026-12", ["restaurants"])).toEqual({ cents: -500, months: 1 });
+    expect(budgetHistoricalAverage(history.slice(-1), "EUR", "2026-12", ["restaurants"])).toBeNull();
+  });
   it("compares the month with the average since the first expense", () => {
     const history = [
       expense({ id: "a", date: "2026-01-10", amountCents: -1000 }),

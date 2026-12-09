@@ -86,10 +86,30 @@ export function categoryDisplayName(category: NamedCategory) {
   return categoryEnglishName(category.name) ?? category.name;
 }
 
-const VARIABLE_SPEND_NAMES = new Set(["Groceries", "Restaurants", "Tobacco", "Fuel"]);
+const VARIABLE_SPEND_NAMES = new Set(["groceries", "courses", "restaurants", "tobacco", "fuel"]);
+
+const BUDGET_WATCH_NAMES = [
+  new Set(["restaurants", "restaurant", "restaurants, bars, discotheques…", "resto", "restos"]),
+  new Set(["fuel", "carburant", "essence"]),
+  new Set(["tobacco", "tabac", "cigarettes", "clopes"]),
+];
+
+export function budgetWatchCategoryIds(categories: (NamedCategory & { id: string })[]) {
+  return BUDGET_WATCH_NAMES.flatMap((aliases) => categories
+    .filter((category) => [category.name, categoryDisplayName(category), categoryBankLabel(category)]
+      .some((name) => aliases.has(fold(name))))
+    .map(({ id }) => id));
+}
 
 export function isVariableSpendCategory(category: NamedCategory) {
-  return VARIABLE_SPEND_NAMES.has(categoryDisplayName(category));
+  const displayName = categoryDisplayName(category);
+  return VARIABLE_SPEND_NAMES.has(fold(displayName)) || VARIABLE_SPEND_NAMES.has(fold(category.name)) || BUDGET_WATCH_NAMES.some((aliases) =>
+    [category.name, displayName, categoryBankLabel(category)].some((name) => aliases.has(fold(name)))
+  );
+}
+
+export function isVariableExpenseLabel(label: string) {
+  return isVariableSpendCategory({ name: label.trim() });
 }
 
 export function categoryBankLabel(category: NamedCategory) {

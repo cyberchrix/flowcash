@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BanknotesIcon, ChartBarIcon, ChartPieIcon, Cog6ToothIcon, PresentationChartLineIcon } from "@heroicons/react/24/outline";
+import { BanknotesIcon, ChartBarIcon, ChartPieIcon, Cog6ToothIcon, PresentationChartLineIcon, WalletIcon } from "@heroicons/react/24/outline";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
@@ -11,7 +11,8 @@ const ITEMS = [
   { href: "/", key: "analytics", icon: ChartPieIcon },
   { href: "/transactions", key: "transactions", icon: BanknotesIcon },
   { href: "/charts", key: "charts", icon: PresentationChartLineIcon },
-  { href: "/expenses", key: "expenses", icon: ChartBarIcon },
+  { href: "/budget", key: "budget", icon: WalletIcon },
+  { href: "/expenses", key: "scheduledExpenses", icon: ChartBarIcon },
   { href: "/parameters", key: "parameters", icon: Cog6ToothIcon },
 ] as const;
 

@@ -13,7 +13,8 @@ import { useToast } from "@/contexts/ToastContext";
 import { accountPaydayRule } from "@/lib/finance/accountPayday";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { isGuestUser } from "@/lib/guest/session";
-import { guestCategories, guestExpenses, guestOpenings, guestTransactions } from "@/lib/guest/data";
+import { guestBudgets, guestCategories, guestExpenses, guestOpenings, guestTransactions } from "@/lib/guest/data";
+import { forecastBudgetsFromRows } from "@/lib/finance/variableForecast";
 import { AssistantChart, AssistantBar } from "@/lib/finance/assistantChart";
 import { assistantBlocks, assistantReplyPlainText } from "@/lib/finance/assistantReply";
 import type { AssistantFeedback, AssistantMessage } from "@/lib/finance/assistantConversation";
@@ -629,7 +630,7 @@ export function AssistantWindow() {
     try {
       const guest = isGuestUser(user.id);
       const guestRows = guest ? guestTransactions({ start: "2024-01-01", end: "2099-12-31" }) : [];
-      const guestNamed = guest ? guestCategories().map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en })) : [];
+      const guestNamed = guest ? guestCategories().map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en, parentId: category.parent_id })) : [];
       const response = await fetch("/api/assistant", {
         method: "POST",
         credentials: "include",
@@ -646,6 +647,7 @@ export function AssistantWindow() {
           outlook: guest ? {
             categories: guestNamed,
             charges: guestExpenses(),
+            budgets: forecastBudgetsFromRows(guestBudgets().filter((budget) => budget.currency === "EUR")),
             openings: Object.fromEntries(guestOpenings().map((opening) => [opening.month.slice(0, 7), opening.amountCents])),
             transactions: guestRows.map((row) => ({
               date: row.transaction_date,

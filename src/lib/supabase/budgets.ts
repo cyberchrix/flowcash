@@ -37,6 +37,7 @@ export async function saveCategoryBudget(input: {
   effectiveMonth: string;
   active?: boolean;
   forecast?: "variable" | "fixed";
+  keepExisting?: boolean;
 }) {
   if (isGuestUser(input.userId)) {
     guestSaveBudget(input);
@@ -54,7 +55,7 @@ export async function saveCategoryBudget(input: {
       active: input.active ?? true,
       forecast: input.forecast ?? "variable",
     },
-    { onConflict: "user_id,category_id,currency,effective_month" }
+    { onConflict: "user_id,category_id,currency,effective_month", ignoreDuplicates: input.keepExisting === true }
   );
   if (error) throw new Error(`Error saving budget: ${error.message}`);
 }

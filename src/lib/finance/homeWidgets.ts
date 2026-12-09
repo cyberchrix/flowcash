@@ -1,7 +1,10 @@
+import type { MessageKey } from "@/lib/i18n/messages";
+
 export const NEW_HOME_WIDGETS = ["balance", "categoryDonut", "operations"] as const;
 
 export const HOME_WIDGETS = [
   "balance",
+  "budgetRisk",
   "shortfall",
   ...NEW_HOME_WIDGETS.filter((id) => id !== "balance"),
   "months",
@@ -16,26 +19,27 @@ export const HOME_WIDGETS = [
   "figures",
 ] as const;
 
-export const HOME_LAYOUT_VERSION = 2;
+export const HOME_LAYOUT_VERSION = 4;
 
 export type HomeWidget = (typeof HOME_WIDGETS)[number];
 
-export const HOME_WIDGET_LABEL = {
-  balance: "accountBalance",
-  shortfall: "periodAlert",
-  categoryDonut: "spendingByCategory",
-  operations: "operationsTitle",
-  months: "monthLedger",
-  forecast: "forecastLeft",
-  spending: "monthSpending",
-  categories: "topCategories",
-  transactions: "latestOperations",
-  upcoming: "upcoming",
-  chart: "sixMonths",
-  savings: "savings",
-  merchants: "topMerchants",
-  figures: "moreFigures",
-} as const;
+export const WIDGET_CATALOG: Record<HomeWidget, { label: MessageKey; beta?: boolean }> = {
+  balance: { label: "accountBalance" },
+  budgetRisk: { label: "budgetRiskTitle", beta: true },
+  shortfall: { label: "periodAlert" },
+  categoryDonut: { label: "spendingByCategory" },
+  operations: { label: "operationsTitle" },
+  months: { label: "monthLedger" },
+  forecast: { label: "forecastLeft" },
+  spending: { label: "monthSpending" },
+  categories: { label: "topCategories" },
+  transactions: { label: "latestOperations" },
+  upcoming: { label: "upcoming" },
+  chart: { label: "sixMonths" },
+  savings: { label: "savings" },
+  merchants: { label: "topMerchants" },
+  figures: { label: "moreFigures" },
+};
 
 export const DEFAULT_WIDE_WIDGETS: HomeWidget[] = ["balance", "shortfall", "months", "forecast", "savings"];
 
@@ -77,7 +81,7 @@ function freshLayout(): HomeLayout {
   return {
     version: HOME_LAYOUT_VERSION,
     order: [...HOME_WIDGETS],
-    hidden: HOME_WIDGETS.filter((id) => !NEW_WIDGET_IDS.has(id) && id !== "shortfall" && id !== "months"),
+    hidden: HOME_WIDGETS.filter((id) => !NEW_WIDGET_IDS.has(id) && id !== "shortfall" && id !== "budgetRisk"),
     wide: [...DEFAULT_WIDE_WIDGETS],
     charts: freshCharts(),
   };
@@ -90,11 +94,9 @@ function readBoard(value: unknown): WidgetBoard | undefined {
   for (const id of record.order) {
     if (isWidget(id) && !order.includes(id)) order.push(id);
   }
-  return {
-    order: withEveryWidget(order),
-    hidden: Array.isArray(record.hidden) ? record.hidden.filter(isWidget) : [],
-    wide: readWide(record.wide) ?? [...CHART_WIDGETS],
-  };
+  const hidden = Array.isArray(record.hidden) ? record.hidden.filter(isWidget) : [];
+  if (!order.includes("budgetRisk") && !hidden.includes("budgetRisk")) hidden.push("budgetRisk");
+  return { order: withEveryWidget(order), hidden, wide: readWide(record.wide) ?? [...CHART_WIDGETS] };
 }
 
 function readWide(value: unknown): HomeWidget[] | undefined {
@@ -126,21 +128,40 @@ function readSaved(raw: string): { version: number; order: HomeWidget[]; hidden:
   }
 }
 
-/** Saved layouts older than the current version show the new tiles once and hide the previous ones. */
 export function homeLayout(raw: string | null | undefined): HomeLayout {
   if (!raw) return freshLayout();
   const saved = readSaved(raw);
   if (!saved) return freshLayout();
   const wide = saved.wide ?? [...DEFAULT_WIDE_WIDGETS];
-  const charts = saved.charts ?? freshCharts();
+  let charts = saved.charts ?? freshCharts();
   if (saved.version >= HOME_LAYOUT_VERSION) {
     return { version: HOME_LAYOUT_VERSION, order: withEveryWidget(saved.order), hidden: saved.hidden, wide, charts };
   }
-  const legacy = withEveryWidget(saved.order).filter((id) => !NEW_WIDGET_IDS.has(id) && id !== "shortfall" && id !== "months");
+  if (saved.version >= 2) {
+    let order = withEveryWidget(saved.order);
+    if (saved.version === 2) {
+      order = order.filter((id) => id !== "budgetRisk");
+      order.splice(order.indexOf("balance") + 1, 0, "budgetRisk");
+    }
+
+    const hidden = new Set(saved.hidden);
+    if (!hidden.has("months")) {
+      hidden.add("months");
+      charts = { ...charts, hidden: charts.hidden.filter((id) => id !== "months") };
+    }
+    if (!hidden.has("balance")) hidden.add("forecast");
+    if (!hidden.has("categoryDonut")) hidden.add("categories");
+    if (!hidden.has("operations")) {
+      hidden.add("transactions");
+      hidden.add("upcoming");
+    }
+    return { version: HOME_LAYOUT_VERSION, order, hidden: [...hidden], wide, charts };
+  }
+  const legacy = withEveryWidget(saved.order).filter((id) => !NEW_WIDGET_IDS.has(id) && id !== "shortfall" && id !== "months" && id !== "budgetRisk");
   return {
     version: HOME_LAYOUT_VERSION,
-    order: ["balance", "shortfall", ...NEW_HOME_WIDGETS.filter((id) => id !== "balance"), "months", ...legacy],
-    hidden: legacy,
+    order: ["balance", "budgetRisk", "shortfall", ...NEW_HOME_WIDGETS.filter((id) => id !== "balance"), "months", ...legacy],
+    hidden: ["months", ...legacy],
     wide,
     charts,
   };
@@ -158,16 +179,12 @@ export function visibleHomeWidgets(layout: WidgetBoard): HomeWidget[] {
 }
 
 export function homeLayoutJson(layout: Omit<HomeLayout, "charts"> & { charts?: WidgetBoard }): string {
-  const charts = layout.charts ?? freshCharts();
+  const charts = readBoard(layout.charts) ?? freshCharts();
   return JSON.stringify({
     version: HOME_LAYOUT_VERSION,
     order: withEveryWidget(layout.order),
     hidden: layout.hidden.filter(isWidget),
     wide: layout.wide.filter(isWidget),
-    charts: {
-      order: withEveryWidget(charts.order),
-      hidden: charts.hidden.filter(isWidget),
-      wide: charts.wide.filter(isWidget),
-    },
+    charts,
   });
 }

@@ -91,18 +91,19 @@ export function monthsTouched(range: DateRange): string[] {
   return keys;
 }
 
-export function formatPeriodLabel(unit: PeriodUnit, anchor: string, weekStartsOn = 1): string {
+export function formatPeriodLabel(unit: PeriodUnit, anchor: string, weekStartsOn = 1, locale: "fr" | "en" = "en"): string {
   const range = rangeFor(unit, anchor, weekStartsOn);
   const start = parseISODate(range.start);
-  const month = start.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const language = locale === "fr" ? "fr-FR" : "en-US";
+  const month = start.toLocaleDateString(language, { month: "long", year: "numeric", timeZone: "UTC" });
   if (unit === "month") return month;
   if (unit === "year") return String(start.getUTCFullYear());
   if (unit === "day") {
-    return start.toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    return start.toLocaleDateString(language, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   }
   const end = parseISODate(range.end);
   const sameMonth = start.getUTCMonth() === end.getUTCMonth();
-  const startLabel = start.toLocaleDateString("en-US", { day: "numeric", month: sameMonth ? undefined : "short", timeZone: "UTC" });
-  const endLabel = end.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const startLabel = start.toLocaleDateString(language, { day: "numeric", month: sameMonth ? undefined : "short", timeZone: "UTC" });
+  const endLabel = end.toLocaleDateString(language, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   return `${startLabel} – ${endLabel}`;
 }

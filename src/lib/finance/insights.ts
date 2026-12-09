@@ -1,5 +1,6 @@
 import { BudgetStatus } from "./budget";
 import { PaceResult } from "./pace";
+import { formatDayMonth, formatMoney, translate, type Locale } from "@/lib/i18n/messages";
 
 export type Insight = { id: string; text: string };
 
@@ -12,14 +13,18 @@ export function buildInsights(input: {
   pace: PaceResult;
   topMerchant?: string | null;
   comparisonLabel: string;
+  locale: Locale;
 }): Insight[] {
   const insights: Insight[] = [];
+  const { locale } = input;
   if (input.previousSpentCents != null && input.previousSpentCents > 0 && input.spentCents > 0) {
     const change = Math.round(((input.spentCents - input.previousSpentCents) / input.previousSpentCents) * 100);
     if (Math.abs(change) >= 10 && input.categoryName) {
       insights.push({
         id: "category-change",
-        text: `${input.categoryName} spending is ${Math.abs(change)}% ${change > 0 ? "higher" : "lower"} than ${input.comparisonLabel}.`,
+        text: translate(locale, change > 0 ? "budgetInsightHigher" : "budgetInsightLower", {
+          category: input.categoryName, percent: Math.abs(change), period: input.comparisonLabel,
+        }),
       });
     }
   }
@@ -29,7 +34,7 @@ export function buildInsights(input: {
     if (used >= 80 && input.categoryName) {
       insights.push({
         id: "budget-used",
-        text: `You have consumed ${used}% of your ${input.categoryName} budget.`,
+        text: translate(locale, "budgetInsightUsed", { percent: used, category: input.categoryName }),
       });
     }
   }
@@ -37,29 +42,29 @@ export function buildInsights(input: {
   if (input.pace.estimate && input.pace.overshootCents > 0) {
     insights.push({
       id: "pace",
-      text: "At your current spending pace, you may exceed your monthly budget. This is an estimate.",
+      text: translate(locale, "budgetInsightPace"),
     });
   }
 
   if (input.pace.estimate && input.pace.remainingPerDayCents != null && input.pace.remainingDays > 0 && input.pace.remainingPerDayCents >= 0) {
-    const amount = (input.pace.remainingPerDayCents / 100).toFixed(2);
+    const days = new Intl.NumberFormat(locale, { style: "unit", unit: "day", unitDisplay: "long" }).format(input.pace.remainingDays);
     insights.push({
       id: "allowance",
-      text: `About €${amount} per day remains for the next ${input.pace.remainingDays} day${input.pace.remainingDays === 1 ? "" : "s"}.`,
+      text: translate(locale, "budgetInsightAllowance", { amount: formatMoney(input.pace.remainingPerDayCents, locale), days }),
     });
   }
 
   if (input.topMerchant && input.spentCents > 0) {
     insights.push({
       id: "merchant",
-      text: `Your largest merchant this period is ${input.topMerchant}.`,
+      text: translate(locale, "budgetInsightMerchant", { merchant: input.topMerchant }),
     });
   }
 
   if (input.pace.coverageLimited && input.pace.coverageDate) {
     insights.push({
       id: "coverage",
-      text: `Estimates use transactions through ${input.pace.coverageDate}, not through today.`,
+      text: translate(locale, "budgetInsightCoverage", { date: formatDayMonth(input.pace.coverageDate, locale) }),
     });
   }
 

@@ -7,30 +7,32 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
-import { formatCents, PeriodControls, ProgressBar } from "@/components/finance/PeriodControls";
+import { BudgetThresholdManager } from "@/components/finance/BudgetThresholdManager";
+import { BudgetAverageLabel } from "@/components/finance/BudgetAverageLabel";
+import { PeriodControls, ProgressBar } from "@/components/finance/PeriodControls";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
+import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { getDayOfMonth } from "@/lib/date";
 import { getCategories } from "@/lib/supabase/categories";
 import { getExpenses } from "@/lib/supabase/expenses";
-import { deleteCategoryBudget, duplicateBudgets, getCategoryBudgets, saveCategoryBudget } from "@/lib/supabase/budgets";
+import { duplicateBudgets, getCategoryBudgets, saveCategoryBudget } from "@/lib/supabase/budgets";
 import { ensureTransactionSync, getTransactions } from "@/lib/supabase/transactions";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
 import { bankParentIds, categoryRoot, incomeCategoryIds } from "@/lib/transactions/bankCategories";
-import { categoryDisplayName } from "@/lib/transactions/categoryNames";
-import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
-import { displayMerchant, isIncomeCategory } from "@/lib/transactions/suggestCategory";
-import { MonthStart, paydayByFundedMonth, salaryFetchStart, transactionInPeriod, transactionMonth } from "@/lib/finance/salaryPeriod";
+import { categoryBankLabel, categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { formatDayMonth, formatMoney } from "@/lib/i18n/messages";
+import { displayMerchant } from "@/lib/transactions/suggestCategory";
+import { MonthStart, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { loadMonthStart } from "@/lib/supabase/settings";
-import { MonthFlow, monthFlowsFromTransactions, openingBalanceCents, openingHistoryStart, parseOpeningInput, salaryLeftCents as carriedSalaryLeft } from "@/lib/finance/openingBalance";
-import { deleteMonthOpening, getMonthOpenings, saveMonthOpening } from "@/lib/supabase/openings";
-import { budgetStatus, consumedPercent, fixedPlannedCents, PlannedCharge, proratedAllowance, statusLabel } from "@/lib/finance/budget";
+import { openingHistoryStart } from "@/lib/finance/openingBalance";
+import { budgetForMonth, budgetStatus, categoryAllowanceCents, consumedPercent, fixedPlannedCents, legacyVariableLimits, PlannedCharge } from "@/lib/finance/budget";
 import { buildInsights } from "@/lib/finance/insights";
-import { projectedSalaryLeftCents, spendingPace } from "@/lib/finance/pace";
+import { spendingPace } from "@/lib/finance/pace";
 import { invalidateBudgetCache, readBudgetCache, writeBudgetCache } from "@/lib/finance/budgetCache";
-import { formatISODate, formatPeriodLabel, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor } from "@/lib/finance/period";
-import { spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
+import { formatISODate, formatPeriodLabel, inclusiveDays, monthsTouched, rangeFor, shiftAnchor } from "@/lib/finance/period";
+import { budgetAverageMonths, budgetHistoricalAverage, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
 
 export const dynamic = "force-dynamic";
 
@@ -49,80 +51,81 @@ type TodayRow = {
 type BudgetSnapshot = {
   categories: CategoryRow[];
   transactions: SpendingTransaction[];
+  history: SpendingTransaction[];
+  legacyLimits: ReturnType<typeof legacyVariableLimits>;
   today: TodayRow[];
   budgets: Awaited<ReturnType<typeof getCategoryBudgets>>;
   charges: PlannedCharge[];
-  openings: Record<string, number>;
-  monthFlows: Record<string, MonthFlow> | null;
 };
 
 export default function BudgetPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  const { showSuccess, showError } = useToast();
+  const { showError } = useToast();
+  const { locale, t } = useLocale();
+  const categoryName = (category: CategoryRow) => locale === "fr" ? categoryBankLabel(category) || category.name : categoryDisplayName(category);
+  const money = (cents: number) => formatMoney(cents, locale);
   useDiscreet();
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [transactions, setTransactions] = useState<SpendingTransaction[]>([]);
+  const [history, setHistory] = useState<SpendingTransaction[]>([]);
+  const [legacyLimits, setLegacyLimits] = useState<ReturnType<typeof legacyVariableLimits>>([]);
   const [todayRows, setTodayRows] = useState<TodayRow[]>([]);
   const [budgets, setBudgets] = useState<Awaited<ReturnType<typeof getCategoryBudgets>>>([]);
   const [charges, setCharges] = useState<PlannedCharge[]>([]);
-  const [openings, setOpenings] = useState<Record<string, number>>({});
-  const [monthFlows, setMonthFlows] = useState<Record<string, MonthFlow> | null>(null);
-  const [editingOpening, setEditingOpening] = useState(false);
-  const [openingDraft, setOpeningDraft] = useState("");
-  const [unit, setUnit] = useState<PeriodUnit>("month");
   const [anchor, setAnchor] = useState(() => formatISODate(new Date()));
   const [loading, setLoading] = useState(true);
   const [monthStart, setMonthStart] = useState<MonthStart>("salary");
   const [shownKey, setShownKey] = useState("");
   const [managing, setManaging] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const request = useRef(0);
-  const skipOpeningSave = useRef(false);
   const currency = "EUR";
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
   }, [user, authLoading, router]);
 
-  const range = rangeFor(unit, anchor, 1);
-  const month = `${range.start.slice(0, 7)}-01`;
+  const range = rangeFor("month", anchor, 1);
+  const monthKey = range.start.slice(0, 7);
+  const month = `${monthKey}-01`;
+  const calendarMonth = formatISODate(new Date()).slice(0, 7);
+  const averageBefore = month.slice(0, 7) < calendarMonth ? month.slice(0, 7) : calendarMonth;
+  const snapshotKey = (mode: MonthStart) => `${user?.id ?? ""}:${range.start}:${range.end}:${mode}:today`;
 
   const applySnapshot = (snapshot: BudgetSnapshot, key: string) => {
     setCategories(snapshot.categories);
     setBudgets(snapshot.budgets);
     setCharges(snapshot.charges);
     setTransactions(snapshot.transactions);
+    setHistory(snapshot.history);
+    setLegacyLimits(snapshot.legacyLimits);
     setTodayRows(snapshot.today ?? []);
-    setOpenings(snapshot.openings ?? {});
-    setMonthFlows(snapshot.monthFlows ?? null);
-    setEditingOpening(false);
     setShownKey(key);
   };
 
   const load = async () => {
     if (!user) return;
     const id = ++request.current;
-    const cacheKey = `${user.id}:${range.start}:${range.end}:${await loadMonthStart(user.id)}:today`;
-    const cached = readBudgetCache<BudgetSnapshot>(cacheKey);
-    if (cached) applySnapshot(cached, cacheKey);
-    else setLoading(true);
     try {
       const today = formatISODate(new Date());
       const monthStart = await loadMonthStart(user.id);
+      if (id !== request.current) return;
+      const cacheKey = snapshotKey(monthStart);
+      const cached = readBudgetCache<BudgetSnapshot>(cacheKey);
       setMonthStart(monthStart);
-      const [categoryRows, budgetRows, expenseRows, todaySource, openingRows] = await Promise.all([
+      if (cached) applySnapshot(cached, cacheKey);
+      setLoading(!cached);
+      const [categoryRows, budgetRows, expenseRows, todaySource] = await Promise.all([
         getCategories(user.id),
         getCategoryBudgets(user.id, currency),
         getExpenses(user.id),
         getTransactions(user.id, { start: today, end: today }),
-        getMonthOpenings(user.id),
       ]);
-      const openingMap = Object.fromEntries(openingRows.map((row) => [row.month, row.amountCents]));
-      const historyStart = unit === "month"
-        ? openingHistoryStart(range.start.slice(0, 7))
-        : salaryFetchStart(range, unit);
-      const transactionRows = await getTransactions(user.id, { start: historyStart, end: range.end });
+      const historyStart = openingHistoryStart(range.start.slice(0, 7));
+      const averageStart = shiftAnchor("month", `${averageBefore}-01`, -budgetAverageMonths);
+      const inAverageWindow = (row: SpendingTransaction) => row.date >= averageStart && row.date < `${averageBefore}-01`;
+      const fetchStart = averageStart < historyStart ? averageStart : historyStart;
+      const transactionRows = await getTransactions(user.id, { start: fetchStart, end: range.end });
       const salaryCategoryIds = incomeCategoryIds(toCategoryRows(categoryRows));
       const toSpending = (row: (typeof transactionRows)[number]) => ({
         id: row.id,
@@ -140,10 +143,14 @@ export default function BudgetPage() {
         kind: row.kind,
         categoryId: row.category_id,
       });
-      const spendingRows = transactionRows.map(toSpending);
+      const fullHistory = transactionRows.map(toSpending);
+      const spendingRows = fullHistory.filter((row) => row.date >= historyStart);
+      const paydays = paydayByFundedMonth(spendingRows, salaryCategoryIds);
       const snapshot: BudgetSnapshot = {
         categories: toCategoryRows(categoryRows),
         budgets: budgetRows,
+        history: fullHistory.filter(inAverageWindow),
+        legacyLimits: legacyVariableLimits(expenseRows ?? [], currency),
         charges: expenseRows
           .filter((expense) => (expense.currency || "EUR") === currency)
           .map((expense) => ({
@@ -154,12 +161,8 @@ export default function BudgetPage() {
             day: getDayOfMonth(expense.expense_date),
             onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
           })),
-        transactions: spendingRows.filter((transaction) => unit === "month"
-          ? transactionMonth(transaction.date, paydayByFundedMonth(spendingRows, salaryCategoryIds), monthStart) === range.start.slice(0, 7)
-          : transactionInPeriod(transaction, range, unit, salaryCategoryIds)),
+        transactions: spendingRows.filter(({ date }) => transactionMonth(date, paydays, monthStart) === monthKey),
         today: todaySource.map(toToday),
-        openings: openingMap,
-        monthFlows: Object.fromEntries(monthFlowsFromTransactions(spendingRows, salaryCategoryIds, currency, monthStart)),
       };
       if (id !== request.current) return;
       writeBudgetCache(cacheKey, snapshot);
@@ -173,54 +176,73 @@ export default function BudgetPage() {
       if (model.updated + synced > 0) {
         const [freshCategories, freshRows, freshToday] = await Promise.all([
           getCategories(user.id),
-          getTransactions(user.id, { start: historyStart, end: range.end }),
+          getTransactions(user.id, { start: fetchStart, end: range.end }),
           getTransactions(user.id, { start: today, end: today }),
         ]);
+        if (id !== request.current) return;
         const freshSalaryIds = incomeCategoryIds(toCategoryRows(freshCategories));
-        const freshSpending = freshRows.map(toSpending);
+        const freshHistory = freshRows.map(toSpending);
+        const freshSpending = freshHistory.filter((row) => row.date >= historyStart);
+        const freshPaydays = paydayByFundedMonth(freshSpending, freshSalaryIds);
         const fresh = {
           ...snapshot,
+          history: freshHistory.filter(inAverageWindow),
           categories: toCategoryRows(freshCategories),
-          transactions: freshSpending.filter((transaction) => unit === "month"
-            ? transactionMonth(transaction.date, paydayByFundedMonth(freshSpending, freshSalaryIds), monthStart) === range.start.slice(0, 7)
-            : transactionInPeriod(transaction, range, unit, freshSalaryIds)),
-          monthFlows: Object.fromEntries(monthFlowsFromTransactions(freshSpending, freshSalaryIds, currency, monthStart)),
+          transactions: freshSpending.filter(({ date }) => transactionMonth(date, freshPaydays, monthStart) === monthKey),
           today: freshToday.map(toToday),
         };
         writeBudgetCache(cacheKey, fresh);
         applySnapshot(fresh, cacheKey);
       }
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Could not load budgets");
+    } catch {
+      if (id === request.current) showError(t("budgetLoadError"));
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, anchor, unit]);
+  }, [user, anchor]);
 
-  const ready = shownKey === `${user?.id ?? ""}:${range.start}:${range.end}:today`;
+  const ready = shownKey === snapshotKey(monthStart);
   const visibleTransactions = ready ? transactions : [];
   const parentById = useMemo(() => new Map(categories.map((category) => [category.id, category.parentId])), [categories]);
+  const averages = useMemo(() => new Map(categories.map(({ id }) => {
+    const categoryIds = categories.filter((category) => category.id === id || categoryRoot(category.id, parentById) === id).map((category) => category.id);
+    return [id, budgetHistoricalAverage(history, currency, averageBefore, categoryIds)];
+  })), [categories, history, averageBefore, parentById]);
   const parents = useMemo(
-    () => bankParentIds(categories, visibleTransactions.map((transaction) => transaction.categoryId).filter((id): id is string => Boolean(id))),
-    [categories, visibleTransactions]
+    () => bankParentIds(categories, [
+      ...visibleTransactions.flatMap((transaction) => transaction.categoryId ? [transaction.categoryId] : []),
+      ...budgets.filter((budget) => budget.active).map((budget) => budget.category_id),
+    ]),
+    [categories, visibleTransactions, budgets]
   );
   const monthBudgets = useMemo(
-    () => budgets.filter((budget) => parents.has(budget.category_id)).map((budget) => ({
+    () => budgets.map((budget) => ({
+      categoryId: budget.category_id,
       month: budget.effective_month,
       amountCents: Number(budget.amount_cents),
       active: budget.active,
       forecast: budget.forecast,
+      source: budget,
     })),
-    [budgets, parents]
+    [budgets]
   );
-  const allowance = proratedAllowance(monthBudgets, range);
+  const periodMonths = monthsTouched(range);
+  const configuredIds = new Set<string>();
+  const currentBudgets = categories.flatMap(({ id }) => {
+    const records = monthBudgets.filter((budget) => budget.categoryId === id);
+    if (periodMonths.some((periodMonth) => budgetForMonth(records, periodMonth))) configuredIds.add(id);
+    const current = budgetForMonth(records, month);
+    return current ? [current.source] : [];
+  });
+  const currentBudgetIds = new Set(currentBudgets.map((budget) => budget.category_id));
+  const recoverableLimits = legacyLimits.filter(({ categoryId }) => parentById.has(categoryId) && !currentBudgetIds.has(categoryId));
   const planned = fixedPlannedCents(charges, range);
-  const budgetCents = allowance.cents + planned.cents;
+  const budgetCents = categoryAllowanceCents(monthBudgets, range, parentById) + planned.cents;
   const byCategory = spendByCategory(visibleTransactions, currency);
   const spendByParent = new Map<string, number>();
   for (const [categoryId, amount] of byCategory) {
@@ -235,6 +257,19 @@ export default function BudgetPage() {
     plannedByParent.set(root, (plannedByParent.get(root) ?? 0) + amount);
   }
   const incomeIds = incomeCategoryIds(categories);
+  const categoryCards = categories.flatMap((category) => {
+    if (incomeIds.has(category.id)) return [];
+    const categoryBudgets = monthBudgets.filter((budget) =>
+      budget.categoryId === category.id || (!category.parentId && categoryRoot(budget.categoryId, parentById) === category.id)
+    );
+    const configured = categoryBudgets.some((budget) => configuredIds.has(budget.categoryId));
+    const spentCents = (category.parentId ? byCategory : spendByParent).get(category.id) ?? 0;
+    if (!configured && (!parents.has(category.id) || spentCents <= 0)) return [];
+    const variableCents = categoryAllowanceCents(categoryBudgets, range, parentById);
+    const fixedCents = (category.parentId ? planned.byCategory : plannedByParent).get(category.id) ?? 0;
+    const limitCents = variableCents + fixedCents;
+    return [{ category, spentCents, budgetCents: limitCents > 0 || configured ? limitCents : null }];
+  }).sort((left, right) => right.spentCents - left.spentCents);
   const incomeByParent = new Map<string, number>();
   for (const transaction of visibleTransactions) {
     if (transaction.kind !== "income" || transaction.currency !== currency || transaction.amountCents <= 0) continue;
@@ -242,8 +277,8 @@ export default function BudgetPage() {
     if (!root) continue;
     incomeByParent.set(root, (incomeByParent.get(root) ?? 0) + transaction.amountCents);
   }
-  const expenseSlices = rankedCategorySlices(spendByParent, categories, (category) => !incomeIds.has(category.id));
-  const incomeSlices = rankedCategorySlices(incomeByParent, categories, () => true);
+  const expenseSlices = rankedCategorySlices(spendByParent, categories, categoryName, (category) => !incomeIds.has(category.id));
+  const incomeSlices = rankedCategorySlices(incomeByParent, categories, categoryName, () => true);
   const periodTotals = totalsFor(visibleTransactions, currency);
   const spent = periodTotals.netSpend;
   const elapsed = Math.min(inclusiveDays(range.start, formatISODate(new Date()) < range.end ? formatISODate(new Date()) : range.end), inclusiveDays(range.start, range.end));
@@ -266,30 +301,18 @@ export default function BudgetPage() {
     budgetCents: budgetCents || null,
     status: budgetStatus(spent, budgetCents || null, elapsedRatio),
     pace,
-    comparisonLabel: "the previous period",
+    comparisonLabel: t("budgetPreviousPeriod"),
+    locale,
   });
 
-  const saveDrafts = async () => {
-    if (!user) return;
+  const updateBudgets = async <T,>(ownerId: string, operation: () => Promise<T>): Promise<T> => {
+    const id = ++request.current;
+    invalidateBudgetCache();
     try {
-      for (const category of categories) {
-        const raw = drafts[category.id];
-        if (raw == null || raw.trim() === "") continue;
-        const cents = Math.round(Number(raw.replace(",", ".")) * 100);
-        if (!Number.isFinite(cents) || cents < 0) continue;
-        await saveCategoryBudget({
-          userId: user.id,
-          categoryId: category.id,
-          amountCents: cents,
-          currency,
-          effectiveMonth: month,
-        });
-      }
-      showSuccess("Budgets saved");
-      setManaging(false);
-      await load();
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Could not save budgets");
+      return await operation();
+    } finally {
+      const current = await getCategoryBudgets(ownerId, currency);
+      if (id === request.current) setBudgets(current);
     }
   };
 
@@ -298,142 +321,32 @@ export default function BudgetPage() {
   }
   if (!user) return null;
 
-  const remainingCents = budgetCents - spent;
-  const monthKey = range.start.slice(0, 7);
-  const flowMap = monthFlows ? new Map(Object.entries(monthFlows)) : null;
-  const overrideMap = new Map(Object.entries(openings));
-  const carry = unit === "month" && ready && flowMap;
-  const openingCents = carry ? openingBalanceCents(monthKey, flowMap, overrideMap) : null;
-  const salaryLeftAmount = carry
-    ? carriedSalaryLeft(monthKey, flowMap, overrideMap)
-    : periodTotals.income - spent;
-  const incomeCents = periodTotals.income;
-  const projectedLeft = projectedSalaryLeftCents(salaryLeftAmount, budgetCents, spent);
-  const projectedOver = projectedLeft < 0;
-  const euros = (cents: number) => discreetAmounts() ? HIDDEN_AMOUNT : `${(Math.abs(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-  const signedEuros = (cents: number) => discreetAmounts() ? HIDDEN_AMOUNT : `${cents < 0 ? "-" : ""}${(Math.abs(cents) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-  const commitOpening = async (value: string) => {
-    if (skipOpeningSave.current) {
-      skipOpeningSave.current = false;
-      return;
-    }
-    try {
-      const cents = parseOpeningInput(value);
-      const saved = openings[monthKey];
-      if (cents == null) {
-        if (saved == null) {
-          setEditingOpening(false);
-          return;
-        }
-        await deleteMonthOpening(user.id, monthKey);
-      } else if (cents === saved || (saved == null && cents === openingCents)) {
-        setEditingOpening(false);
-        return;
-      } else {
-        await saveMonthOpening(user.id, monthKey, cents);
-      }
-      setOpenings((current) => {
-        const next = { ...current };
-        if (cents == null) delete next[monthKey];
-        else next[monthKey] = cents;
-        return next;
-      });
-      invalidateBudgetCache();
-      setEditingOpening(false);
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Could not save the starting balance");
-    }
-  };
-
   return (
     <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-flowBg px-4 dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
       <Header />
       <main className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] pt-[var(--availo-header)] lg:pb-4">
         <PeriodControls
-          label={formatPeriodLabel(unit, anchor, 1)}
-          unit={unit}
+          label={formatPeriodLabel("month", anchor, 1, locale)}
+          unit="month"
           month={anchor.slice(0, 7)}
           onMonth={(value) => setAnchor(`${value}-01`)}
-          onUnit={setUnit}
-          onPrevious={() => setAnchor(shiftAnchor(unit, anchor, -1, 1))}
-          onNext={() => setAnchor(shiftAnchor(unit, anchor, 1, 1))}
+          showUnits={false}
+          onPrevious={() => setAnchor(shiftAnchor("month", anchor, -1, 1))}
+          onNext={() => setAnchor(shiftAnchor("month", anchor, 1, 1))}
         />
-
-        <section className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-3 rounded-3xl border border-gray-200 bg-white px-4 py-3 dark:border-transparent dark:bg-white/5">
-          {openingCents != null && (
-            <>
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{monthStart === "salary" ? "Before payday" : "From last month"}</p>
-              {editingOpening ? (
-                <input
-                  autoFocus
-                  inputMode="decimal"
-                  aria-label="Before payday"
-                  value={openingDraft}
-                  onChange={(event) => setOpeningDraft(event.target.value)}
-                  onBlur={(event) => void commitOpening(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") event.currentTarget.blur();
-                    if (event.key === "Escape") {
-                      skipOpeningSave.current = true;
-                      setEditingOpening(false);
-                    }
-                  }}
-                  className="w-28 bg-transparent text-right text-sm font-medium tabular-nums text-gray-400 outline-none"
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpeningDraft(`${openingCents < 0 ? "-" : ""}${(Math.abs(openingCents) / 100).toFixed(2).replace(".", ",")}`);
-                    setEditingOpening(true);
-                  }}
-                  className="text-right text-sm font-medium tabular-nums text-gray-400"
-                >
-                  {signedEuros(openingCents)}
-                </button>
-              )}
-            </>
-          )}
-          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Incomes</p>
-          <p className={`text-right text-2xl font-bold tabular-nums ${ready ? "text-[#34D399]" : "text-gray-900 dark:text-white"}`}>
-            {ready ? `+${euros(incomeCents)}` : "—"}
-          </p>
-          {ready && budgetCents > 0 && (
-            <>
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Planned expenses</p>
-              <p className="text-right text-sm font-medium tabular-nums text-gray-400">
-                {euros(budgetCents)}
-              </p>
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Budget left</p>
-              <p className={`text-right text-2xl font-bold tabular-nums ${remainingCents < 0 ? "text-red-400" : "text-[#34D399]"}`}>
-                {`${remainingCents < 0 ? "-" : "+"}${euros(remainingCents)}`}
-              </p>
-            </>
-          )}
-          {ready && budgetCents <= 0 && (
-            <>
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Total spending</p>
-              <p className="text-right text-sm font-medium tabular-nums text-gray-400">{euros(spent)}</p>
-            </>
-          )}
-          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{projectedOver ? "Projected over" : "Projected left"}</p>
-          <p className={`text-right text-2xl font-bold tabular-nums ${!ready ? "text-gray-900 dark:text-white" : projectedOver ? "text-red-400" : "text-[#34D399]"}`}>
-            {ready ? `${projectedOver ? "-" : "+"}${euros(projectedLeft)}` : "—"}
-          </p>
-        </section>
 
         <section className="grid grid-cols-2 gap-3">
           <FlowSplitCard
-            title="Spending"
-            amount={ready ? formatCents(spent, currency) : "—"}
+            title={t("spent")}
+            amount={ready ? money(spent) : "—"}
             amountClass="text-gray-900 dark:text-white"
             total={ready ? spent : 0}
             slices={expenseSlices}
             month={month.slice(0, 7)}
           />
           <FlowSplitCard
-            title="Income"
-            amount={ready ? formatCents(periodTotals.income, currency) : "—"}
+            title={t("income")}
+            amount={ready ? money(periodTotals.income) : "—"}
             amountClass="text-[#34D399]"
             total={ready ? periodTotals.income : 0}
             slices={incomeSlices}
@@ -442,9 +355,9 @@ export default function BudgetPage() {
         </section>
 
         <section>
-          <h2 className="px-1 text-base font-semibold text-gray-900 dark:text-white">Today</h2>
+          <h2 className="px-1 text-base font-semibold text-gray-900 dark:text-white">{t("budgetToday")}</h2>
           {!ready ? null : todayRows.length === 0 ? (
-            <p className="mt-2 px-1 text-sm text-gray-500">No transactions today.</p>
+            <p className="mt-2 px-1 text-sm text-gray-500">{t("budgetNothingToday")}</p>
           ) : (
             <ul className="mt-2 space-y-2">
               {todayRows.map((row) => {
@@ -457,9 +370,9 @@ export default function BudgetPage() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">{displayMerchant(row.label)}</span>
-                      <span className="block text-xs text-gray-500">{category?.name ?? "Uncategorized"}</span>
+                      <span className="block text-xs text-gray-500">{category ? categoryName(category) : t("uncategorized")}</span>
                     </span>
-                    <span className={`text-sm font-semibold tabular-nums ${row.kind === "income" ? "text-[#34D399]" : "text-gray-900 dark:text-white"}`}>{formatCents(amount)}</span>
+                    <span className={`text-sm font-semibold tabular-nums ${row.kind === "income" ? "text-[#34D399]" : "text-gray-900 dark:text-white"}`}>{money(amount)}</span>
                   </>
                 );
                 const className = "flex items-center gap-3 rounded-2xl border border-gray-200 bg-white px-3 py-3 dark:border-transparent dark:bg-white/5";
@@ -477,27 +390,12 @@ export default function BudgetPage() {
           )}
         </section>
 
-        <div className="flex items-center justify-between px-1">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white">Budget by category</h2>
-          <button type="button" onClick={() => setManaging(true)} className="text-sm font-medium text-flow-primary">Manage</button>
+        <div id="category-budgets" className="flex items-center justify-between px-1">
+          <h2 className="text-base font-semibold text-gray-900 dark:text-white">{t("budgetByCategory")}</h2>
+          <button type="button" aria-haspopup="dialog" disabled={!ready} onClick={() => setManaging(true)} className="min-h-11 text-sm font-medium text-flow-primary disabled:opacity-50">{t("budgetThresholdManage")}</button>
         </div>
 
-        {ready && <div className="grid grid-cols-2 gap-3">{categories.filter((category) => parents.has(category.id) && !isIncomeCategory(category.name) && ((spendByParent.get(category.id) ?? 0) > 0 || budgets.some((budget) => budget.category_id === category.id && budget.active)))
-          .sort((a, b) => (spendByParent.get(b.id) ?? 0) - (spendByParent.get(a.id) ?? 0))
-          .map((category) => {
-          const direct = budgets.find((budget) => budget.category_id === category.id && budget.effective_month === month && budget.active);
-          const variableCents = proratedAllowance(
-            budgets.filter((budget) => budget.category_id === category.id).map((budget) => ({
-              month: budget.effective_month,
-              amountCents: Number(budget.amount_cents),
-              active: budget.active,
-              forecast: budget.forecast,
-            })),
-            range
-          ).cents;
-          const categoryBudget = variableCents + (plannedByParent.get(category.id) ?? 0);
-          const budgetCents = categoryBudget > 0 || direct ? categoryBudget : null;
-          const categorySpend = spendByParent.get(category.id) ?? 0;
+        {ready && <div className="grid grid-cols-2 gap-3">{categoryCards.map(({ category, spentCents: categorySpend, budgetCents }) => {
           const categoryPercent = consumedPercent(categorySpend, budgetCents);
           const status = budgetStatus(categorySpend, budgetCents, elapsedRatio);
           const bar = status === "over" ? "#FB7185" : category.color;
@@ -510,31 +408,34 @@ export default function BudgetPage() {
               <span className="flex h-9 w-9 items-center justify-center rounded-2xl" style={{ backgroundColor: `${category.color}22`, color: category.color }}>
                 <CategoryIcon name={category.name} className="h-5 w-5" />
               </span>
-              <p className="mt-2 truncate text-sm font-medium text-gray-900 dark:text-white">{categoryDisplayName(category)}</p>
-              <p className={`mt-1 text-base font-semibold tabular-nums ${status === "over" ? "text-[#FB7185]" : "text-gray-900 dark:text-white"}`}>{formatCents(categorySpend, currency)}</p>
-              <p className="text-[11px] text-gray-500">{budgetCents == null ? "No budget" : `of ${formatCents(budgetCents, currency)}`}</p>
+              <p className="mt-2 truncate text-sm font-medium text-gray-900 dark:text-white">{categoryName(category)}</p>
+              <p className={`mt-1 text-base font-semibold tabular-nums ${status === "over" ? "text-[#FB7185]" : "text-gray-900 dark:text-white"}`}>{money(categorySpend)}</p>
+              <p className="text-[11px] text-gray-500">{budgetCents == null ? t("budgetNoBudget") : t("ofPlanned", { amount: money(budgetCents) })}</p>
+              <BudgetAverageLabel average={averages.get(category.id) ?? null} />
               <div className="mt-2"><ProgressBar value={categoryPercent ?? 0} color={bar} /></div>
               <p className={`mt-2 text-[11px] leading-snug ${status === "over" ? "text-[#FB7185]" : "text-[#34D399]"}`}>
-                {budgetCents == null ? "No budget configured" : categorySpend > budgetCents ? `Over by ${formatCents(categorySpend - budgetCents, currency)}` : `${formatCents(budgetCents - categorySpend, currency)} left`}
+                {budgetCents == null ? t("budgetNotConfigured") : categorySpend > budgetCents
+                  ? t("budgetOverBy", { amount: money(categorySpend - budgetCents) })
+                  : t("budgetAmountLeft", { amount: money(budgetCents - categorySpend) })}
               </p>
             </Link>
           );
         })}</div>}
 
         <section className="rounded-3xl border border-gray-200 bg-white px-5 py-4 dark:border-transparent dark:bg-white/5">
-          <p className="text-[11px] font-semibold uppercase text-gray-500">Spending pace</p>
+          <p className="text-[11px] font-semibold uppercase text-gray-500">{t("budgetPace")}</p>
           <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
-            {pace.estimate ? `Projected ${formatCents(pace.projectedCents ?? 0, currency)}.` : "Fixed budgets are not linearly forecast."}
-            {pace.coverageLimited ? ` Estimate based on transactions through ${coverage}.` : ""}
+            {pace.estimate ? t("budgetProjectedAmount", { amount: money(pace.projectedCents ?? 0) }) : t("budgetFixedPace")}
+            {pace.coverageLimited && coverage ? ` ${t("budgetPaceCoverage", { date: formatDayMonth(coverage, locale) })}` : ""}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <div className="rounded-2xl bg-gray-50 p-3 dark:bg-white/5">
-              <p className="text-[11px] text-gray-500">Projected spending</p>
-              <p className="font-semibold tabular-nums text-gray-900 dark:text-white">{pace.projectedCents == null ? "—" : formatCents(pace.projectedCents, currency)}</p>
+              <p className="text-[11px] text-gray-500">{t("budgetProjectedSpending")}</p>
+              <p className="font-semibold tabular-nums text-gray-900 dark:text-white">{pace.projectedCents == null ? "—" : money(pace.projectedCents)}</p>
             </div>
             <div className="rounded-2xl bg-gray-50 p-3 dark:bg-white/5">
-              <p className="text-[11px] text-gray-500">Remaining per day</p>
-              <p className="font-semibold tabular-nums text-gray-900 dark:text-white">{pace.remainingPerDayCents == null ? "—" : formatCents(pace.remainingPerDayCents, currency)}</p>
+              <p className="text-[11px] text-gray-500">{t("budgetRemainingPerDay")}</p>
+              <p className="font-semibold tabular-nums text-gray-900 dark:text-white">{pace.remainingPerDayCents == null ? "—" : money(pace.remainingPerDayCents)}</p>
             </div>
           </div>
           {insights.map((insight) => (
@@ -545,60 +446,32 @@ export default function BudgetPage() {
       <BottomNav />
 
       {managing && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 px-4 pb-6">
-          <div className="max-h-[80vh] w-full max-w-md overflow-auto rounded-3xl bg-white p-5 dark:bg-[#24252C]">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Manage budgets</h2>
-            <p className="mb-3 text-xs text-gray-500">These amounts are the variable allowance for {formatPeriodLabel("month", anchor)}. Planned expenses are already included in the budget.</p>
-            <div className="space-y-2">
-              {categories.filter((category) => parents.has(category.id) && !isIncomeCategory(category.name)).map((category) => {
-                const current = budgets.find((budget) => budget.category_id === category.id && budget.effective_month === month);
-                return (
-                  <label key={category.id} className="flex items-center justify-between gap-3 text-sm text-gray-900 dark:text-white">
-                    {categoryDisplayName(category)}
-                    <input
-                      inputMode="decimal"
-                      defaultValue={current ? (Number(current.amount_cents) / 100).toFixed(2) : ""}
-                      onChange={(event) => setDrafts((previous) => ({ ...previous, [category.id]: event.target.value }))}
-                      className="w-28 rounded-lg border border-gray-300 bg-white px-2 py-1 text-right dark:border-white/10 dark:bg-transparent"
-                      aria-label={`${categoryDisplayName(category)} budget`}
-                    />
-                  </label>
-                );
-              })}
-            </div>
-            <div className="mt-4 flex gap-2">
-              <button type="button" className="flex-1 rounded-xl border px-3 py-2 text-sm" onClick={() => setManaging(false)}>Close</button>
-              <button
-                type="button"
-                className="flex-1 rounded-xl border px-3 py-2 text-sm"
-                onClick={async () => {
-                  if (!user) return;
-                  const previous = shiftAnchor("month", anchor, -1);
-                  const count = await duplicateBudgets(user.id, `${previous.slice(0, 7)}-01`, month, currency);
-                  showSuccess(`Copied ${count} budget${count === 1 ? "" : "s"}`);
-                  await load();
-                }}
-              >
-                Copy previous
-              </button>
-              <button type="button" className="flex-1 rounded-xl bg-flow-primary px-3 py-2 text-sm text-white" onClick={saveDrafts}>Save</button>
-            </div>
-            {budgets.filter((budget) => budget.effective_month === month && parents.has(budget.category_id)).map((budget) => (
-              <button
-                key={budget.id}
-                type="button"
-                className="mt-2 text-xs text-[#FB7185]"
-                onClick={async () => {
-                  if (!user) return;
-                  await deleteCategoryBudget(user.id, budget.id);
-                  await load();
-                }}
-              >
-                Remove {categoryDisplayName(categories.find((category) => category.id === budget.category_id) ?? { name: "category" })}
-              </button>
-            ))}
-          </div>
-        </div>
+        <BudgetThresholdManager
+          key={month}
+          month={monthKey}
+          categories={categories}
+          budgets={currentBudgets}
+          averageFor={(id) => averages.get(id) ?? null}
+          onClose={() => setManaging(false)}
+          onSave={(categoryId, amountCents, existing) => updateBudgets(user.id, () => saveCategoryBudget({
+            userId: user.id, categoryId, amountCents, currency, effectiveMonth: month,
+            active: existing?.active, forecast: existing?.forecast,
+          }))}
+          onDelete={async (budgetId) => {
+            const budget = currentBudgets.find(({ id }) => id === budgetId);
+            if (!budget) return;
+            await updateBudgets(user.id, () => saveCategoryBudget({
+              userId: user.id, categoryId: budget.category_id, amountCents: budget.amount_cents,
+              currency, effectiveMonth: month, active: false, forecast: budget.forecast,
+            }));
+          }}
+          onCopy={() => updateBudgets(user.id, () => duplicateBudgets(user.id, shiftAnchor("month", month, -1), month, currency))}
+          onImportLegacy={recoverableLimits.length ? () => updateBudgets(user.id, async () => {
+            for (const { categoryId, amountCents } of recoverableLimits) {
+              await saveCategoryBudget({ userId: user.id, categoryId, amountCents, currency, effectiveMonth: month, keepExisting: true });
+            }
+          }) : undefined}
+        />
       )}
     </div>
   );
@@ -609,6 +482,7 @@ type FlowSlice = { id: string; name: string; color: string; amount: number };
 function rankedCategorySlices(
   totals: Map<string, number>,
   categories: CategoryRow[],
+  categoryName: (category: CategoryRow) => string,
   include: (category: CategoryRow) => boolean,
 ) {
   return [...totals.entries()]
@@ -616,7 +490,7 @@ function rankedCategorySlices(
     .flatMap(([id, amount]) => {
       const category = categories.find((item) => item.id === id);
       if (!category || !include(category)) return [];
-      return [{ id, name: categoryDisplayName(category), color: category.color, amount }];
+      return [{ id, name: categoryName(category), color: category.color, amount }];
     })
     .sort((left, right) => right.amount - left.amount);
 }
@@ -636,6 +510,7 @@ function FlowSplitCard({
   slices: FlowSlice[];
   month: string;
 }) {
+  const { locale, t } = useLocale();
   const radius = 38;
   const circumference = 2 * Math.PI * radius;
   const gap = slices.length > 1 ? 3 : 0;
@@ -677,11 +552,11 @@ function FlowSplitCard({
             <Link href={`/budget/${slice.id}?month=${month}`} className="flex items-center gap-1.5 text-[11px]">
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: slice.color }} />
               <span className="min-w-0 flex-1 truncate text-gray-700 dark:text-gray-300">{slice.name}</span>
-              <span className={`shrink-0 font-medium tabular-nums ${amountClass}`}>{formatCents(slice.amount)}</span>
+              <span className={`shrink-0 font-medium tabular-nums ${amountClass}`}>{formatMoney(slice.amount, locale)}</span>
             </Link>
           </li>
         ))}
-        {slices.length === 0 && <li className="text-[11px] text-gray-500">Nothing this period.</li>}
+        {slices.length === 0 && <li className="text-[11px] text-gray-500">{t("budgetNothingThisPeriod")}</li>}
       </ul>
     </article>
   );

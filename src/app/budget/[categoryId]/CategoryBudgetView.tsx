@@ -8,53 +8,57 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
-import { formatCents, ProgressBar } from "@/components/finance/PeriodControls";
+import { ProgressBar } from "@/components/finance/PeriodControls";
+import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { getDayOfMonth } from "@/lib/date";
-import { fixedPlannedCents, PlannedCharge, proratedAllowance } from "@/lib/finance/budget";
+import { categoryAllowanceCents, fixedPlannedCents, PlannedCharge } from "@/lib/finance/budget";
 import { monthRange } from "@/lib/finance/period";
 import { spendingCents } from "@/lib/finance/spending";
 import { getCategories } from "@/lib/supabase/categories";
 import { getCategoryBudgets } from "@/lib/supabase/budgets";
 import { getExpenses } from "@/lib/supabase/expenses";
 import { getTransactions, TransactionListItem, updateTransactionCategory } from "@/lib/supabase/transactions";
-import { usableBankCategory } from "@/lib/transactions/bankCategories";
-import { categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { categoryRoot, usableBankCategory } from "@/lib/transactions/bankCategories";
+import { categoryBankLabel, categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
+import { formatDayMonth, formatMoney, type MessageKey } from "@/lib/i18n/messages";
 
-const MATCH_LABEL: Record<string, string> = {
-  category: "Category-based matching",
-  merchant: "Merchant matching",
-  manual: "Manual matching",
-  none: "No automatic matching",
+const MATCH_LABEL: Record<string, MessageKey> = {
+  category: "budgetMatchByCategory",
+  merchant: "budgetMatchByMerchant",
+  manual: "budgetMatchManual",
+  none: "budgetMatchNone",
 };
 
-function formatDay(iso: string) {
-  const [year, month, day] = iso.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(
-    new Date(Date.UTC(year, month - 1, day))
-  );
-}
+type Category = { id: string; name: string; nameEn: string | null; nameFr: string | null; color: string; parentId: string | null };
 
 export function CategoryBudgetView() {
   const params = useParams<{ categoryId: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const { locale, t } = useLocale();
   useDiscreet();
   const month = searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
-  const [category, setCategory] = useState<{ id: string; name: string; nameEn: string | null; color: string } | null>(null);
+  const [category, setCategory] = useState<Category | null>(null);
   const [plannedCents, setPlannedCents] = useState(0);
   const [matchMode, setMatchMode] = useState("category");
-  const [matchDetail, setMatchDetail] = useState("");
-  const [categories, setCategories] = useState<{ id: string; name: string; nameEn: string | null; color: string; parentId: string | null }[]>([]);
+  const [matchPatterns, setMatchPatterns] = useState<string[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [transactions, setTransactions] = useState<TransactionListItem[]>([]);
   const [editing, setEditing] = useState<TransactionListItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const { showSuccess, showError } = useToast();
+  const categoryName = (item: Category) => locale === "fr" ? categoryBankLabel(item) || item.name : categoryDisplayName(item);
+  const categoryNameById = (id: string | null) => {
+    const item = categories.find((candidate) => candidate.id === id);
+    return item ? categoryName(item) : "";
+  };
+  const money = (cents: number) => formatMoney(cents, locale);
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
@@ -73,20 +77,25 @@ export function CategoryBudgetView() {
       getTransactions(user.id, { month }),
     ]).then(([categories, budgets, expenses, rows]) => {
       if (cancelled) return;
-      setCategories(categories.map((item) => ({ id: item.id, name: item.name, nameEn: item.name_en ?? null, color: item.color, parentId: item.parent_id ?? null })));
-      const current = categories.find((item) => item.id === categoryId) ?? null;
-      setCategory(current ? { id: current.id, name: current.name, nameEn: current.name_en ?? null, color: current.color } : null);
-      const family = new Set([categoryId, ...categories.filter((item) => item.parent_id === categoryId).map((item) => item.id)]);
-      const allowance = proratedAllowance(
+      const options = categories.map((item) => ({ id: item.id, name: item.name, nameEn: item.name_en ?? null, nameFr: item.name_fr ?? null, color: item.color, parentId: item.parent_id ?? null }));
+      setCategories(options);
+      setCategory(options.find((item) => item.id === categoryId) ?? null);
+      const parentById = new Map(options.map(({ id, parentId }) => [id, parentId]));
+      const family = new Set(options
+        .filter(({ id }) => id === categoryId || categoryRoot(id, parentById) === categoryId)
+        .map(({ id }) => id));
+      const allowanceCents = categoryAllowanceCents(
         budgets
-          .filter((budget) => budget.category_id === categoryId)
+          .filter((budget) => family.has(budget.category_id))
           .map((budget) => ({
+            categoryId: budget.category_id,
             month: budget.effective_month,
             amountCents: Number(budget.amount_cents),
             active: budget.active,
             forecast: budget.forecast,
           })),
-        range
+        range,
+        parentById
       );
       const charges: PlannedCharge[] = expenses
         .filter((expense) => expense.category_id && family.has(expense.category_id) && (expense.currency || "EUR") === "EUR")
@@ -99,20 +108,16 @@ export function CategoryBudgetView() {
           onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
         }));
       const fixed = fixedPlannedCents(charges, range).cents;
-      setPlannedCents(allowance.cents + fixed);
+      setPlannedCents(allowanceCents + fixed);
       const modes = expenses
         .filter((expense) => expense.category_id === categoryId && expense.active !== false)
         .map((expense) => expense.match_mode ?? "none");
-      const mode = allowance.cents > 0 ? "category" : modes.find((item) => item !== "none") ?? "category";
+      const mode = allowanceCents > 0 ? "category" : modes.find((item) => item !== "none") ?? "category";
       setMatchMode(mode);
       const patterns = expenses
         .filter((expense) => expense.category_id === categoryId && expense.match_mode === "merchant" && expense.match_pattern)
-        .map((expense) => expense.match_pattern);
-      setMatchDetail(
-        mode === "merchant" && patterns.length > 0
-          ? `Transactions whose label contains ${patterns.join(", ")}`
-          : `All transactions categorized as ${current ? categoryDisplayName(current) : "this category"}`
-      );
+        .flatMap((expense) => expense.match_pattern ? [expense.match_pattern] : []);
+      setMatchPatterns(patterns);
       setTransactions(
         rows
           .filter((row) => row.category_id && family.has(row.category_id) && row.kind === "expense")
@@ -133,7 +138,6 @@ export function CategoryBudgetView() {
     try {
       await updateTransactionCategory(user.id, editing.id, nextCategoryId);
       const nextCategory = categories.find((item) => item.id === nextCategoryId);
-      const nextName = nextCategory ? categoryDisplayName(nextCategory) : "the new category";
       const rows = await getTransactions(user.id, { month });
       setTransactions(
         rows
@@ -143,10 +147,10 @@ export function CategoryBudgetView() {
           })
           .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date))
       );
-      showSuccess(`Moved to ${nextName}`);
+      showSuccess(nextCategory ? t("budgetCategoryMoved", { category: categoryName(nextCategory) }) : t("budgetCategoryUpdated"));
       setEditing(null);
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Could not update the category");
+    } catch {
+      showError(t("transactionCategorySaveError"));
     } finally {
       setSaving(false);
     }
@@ -178,10 +182,10 @@ export function CategoryBudgetView() {
       <main className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] pt-[var(--availo-header)] lg:pb-4">
         <Link href="/budget" className="inline-flex items-center gap-1 text-sm font-medium text-flow-primary">
           <ChevronLeftIcon className="h-4 w-4" />
-          Budget
+          {t("budget")}
         </Link>
         {!category ? (
-          <p className="text-sm text-gray-500">This category is not available.</p>
+          <p className="text-sm text-gray-500">{t("budgetCategoryUnavailable")}</p>
         ) : (
           <section className="rounded-3xl border border-gray-200 bg-white px-5 py-5 dark:border-transparent dark:bg-white/5">
             <div className="flex items-center gap-3">
@@ -189,18 +193,18 @@ export function CategoryBudgetView() {
                 <CategoryIcon name={category.name} className="h-5 w-5" />
               </span>
               <div>
-                <h1 className="text-base font-semibold text-gray-900 dark:text-white">{categoryDisplayName(category)}</h1>
-                <p className="text-xs text-gray-500">{matchMode === "merchant" ? "Monthly fixed expense" : "Monthly variable expense"}</p>
+                <h1 className="text-base font-semibold text-gray-900 dark:text-white">{categoryName(category)}</h1>
+                <p className="text-xs text-gray-500">{t(matchMode === "merchant" ? "budgetMonthlyFixed" : "budgetMonthlyVariable")}</p>
               </div>
             </div>
             <div className="mt-5 grid grid-cols-2 gap-4">
               <div>
-                <p className="text-xs text-gray-500">Planned</p>
-                <p className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{formatCents(plannedCents)}</p>
+                <p className="text-xs text-gray-500">{t("planned")}</p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{money(plannedCents)}</p>
               </div>
               <div className="text-right">
-                <p className="text-xs text-gray-500">Actual</p>
-                <p className={`mt-1 text-lg font-semibold tabular-nums ${over ? "text-[#FB7185]" : "text-gray-900 dark:text-white"}`}>{formatCents(actualCents)}</p>
+                <p className="text-xs text-gray-500">{t("actual")}</p>
+                <p className={`mt-1 text-lg font-semibold tabular-nums ${over ? "text-[#FB7185]" : "text-gray-900 dark:text-white"}`}>{money(actualCents)}</p>
               </div>
             </div>
             <div className="mt-3">
@@ -208,36 +212,39 @@ export function CategoryBudgetView() {
             </div>
             <p className={`mt-2 text-sm ${over ? "text-[#FB7185]" : "text-[#34D399]"}`}>
               {plannedCents === 0
-                ? "No budget configured"
+                ? t("budgetNotConfigured")
                 : over
-                  ? `Over budget by ${formatCents(actualCents - plannedCents)}`
-                  : `${formatCents(plannedCents - actualCents)} remaining`}
+                  ? t("budgetOverBy", { amount: money(actualCents - plannedCents) })
+                  : t("budgetAmountLeft", { amount: money(plannedCents - actualCents) })}
             </p>
 
             <div className="mt-5 border-t border-gray-200 pt-4 dark:border-white/10">
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Matching method</h2>
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("budgetMatchMethod")}</h2>
               <div className="mt-3 rounded-2xl bg-gray-50 px-4 py-3 dark:bg-white/5">
                 <p className="flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-white">
                   <CheckCircleIcon className="h-4 w-4 text-[#34D399]" />
-                  {MATCH_LABEL[matchMode] ?? MATCH_LABEL.category}
+                  {t(MATCH_LABEL[matchMode] ?? MATCH_LABEL.category)}
                 </p>
-                <p className="mt-1 pl-6 text-xs text-gray-500">{matchDetail}</p>
+                <p className="mt-1 pl-6 text-xs text-gray-500">
+                  {matchMode === "merchant" && matchPatterns.length
+                    ? t("budgetMatchPatterns", { patterns: matchPatterns.join(", ") })
+                    : t("budgetMatchCategoryDetail", { category: categoryName(category) })}
+                </p>
               </div>
             </div>
 
             <div className="mt-5">
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Linked transactions</h2>
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("budgetLinkedTransactions")}</h2>
               {transactions.length === 0 ? (
-                <p className="mt-3 text-sm text-gray-500">No transactions in this category for this month.</p>
+                <p className="mt-3 text-sm text-gray-500">{t("budgetNoCategoryTransactions")}</p>
               ) : (
                 <ul className="mt-3 space-y-2">
                   {[...transactions].sort((left, right) => {
-                    const leftName = categoryDisplayName(categories.find((item) => item.id === left.category_id) ?? { name: "" });
-                    const rightName = categoryDisplayName(categories.find((item) => item.id === right.category_id) ?? { name: "" });
-                    return leftName.localeCompare(rightName, "en") || right.transaction_date.localeCompare(left.transaction_date);
+                    return categoryNameById(left.category_id).localeCompare(categoryNameById(right.category_id), locale)
+                      || right.transaction_date.localeCompare(left.transaction_date);
                   }).map((row, index, ordered) => {
-                    const subcategory = categoryDisplayName(categories.find((item) => item.id === row.category_id) ?? { name: "" });
-                    const previous = index === 0 ? "" : categoryDisplayName(categories.find((item) => item.id === ordered[index - 1]?.category_id) ?? { name: "" });
+                    const subcategory = categoryNameById(row.category_id);
+                    const previous = index === 0 ? "" : categoryNameById(ordered[index - 1].category_id);
                     const spent = spendingCents({
                       id: row.id,
                       date: row.transaction_date,
@@ -262,9 +269,9 @@ export function CategoryBudgetView() {
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-gray-900 dark:text-white">{displayMerchant(row.full_label || row.normalized_merchant)}</p>
-                          <p className="text-xs text-gray-500">{formatDay(row.transaction_date)}</p>
+                          <p className="text-xs text-gray-500">{formatDayMonth(row.transaction_date, locale)}</p>
                         </div>
-                        <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{formatCents(spent)}</p>
+                        <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">{money(spent)}</p>
                         </button>
                       </li>
                     );
@@ -280,11 +287,11 @@ export function CategoryBudgetView() {
         <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 px-4 pb-6" onClick={() => !saving && setEditing(null)}>
           <div
             role="dialog"
-            aria-label="Change category"
+            aria-label={t("budgetChangeCategory")}
             className="max-h-[70vh] w-full max-w-md overflow-auto rounded-3xl bg-white p-5 dark:bg-[#24252C]"
             onClick={(event) => event.stopPropagation()}
           >
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Change category</h2>
+            <h2 className="text-base font-semibold text-gray-900 dark:text-white">{t("budgetChangeCategory")}</h2>
             <p className="mt-1 truncate text-sm text-gray-500">{displayMerchant(editing.full_label || editing.normalized_merchant)}</p>
             <div className="mt-4 space-y-1">
               {categories.map((item) => {
@@ -302,7 +309,7 @@ export function CategoryBudgetView() {
                     <span className="flex h-8 w-8 items-center justify-center rounded-xl" style={{ backgroundColor: `${item.color}22`, color: item.color }}>
                       <CategoryIcon name={item.name} className="h-4 w-4" />
                     </span>
-                    <span className="flex-1">{categoryDisplayName(item)}</span>
+                    <span className="flex-1">{categoryName(item)}</span>
                     {selected && <CheckCircleIcon className="h-4 w-4" />}
                   </button>
                 );

@@ -1,42 +1,85 @@
 import { describe, expect, it } from "vitest";
-import { variableForecast, variableSpendingTrend } from "./variableForecast";
+import { forecastVariableSpending, variableSpendingTrend } from "./variableForecast";
 import type { SpendingTransaction } from "./spending";
 
-describe("variable forecast", () => {
-  it("reserves what is left to reach the usual period", () => {
-    const forecast = variableForecast({
-      currentKey: "2026-12",
-      categoryIds: ["groceries"],
-      periods: [
-        { key: "2026-09", spent: { groceries: 38000 } },
-        { key: "2026-10", spent: { groceries: 42000 } },
-        { key: "2026-11", spent: { groceries: 40000 } },
-        { key: "2026-12", spent: { groceries: 10000 } },
-      ],
+describe("forecast with category limits", () => {
+  const categories = [
+    { id: "daily", name: "Vie quotidienne" },
+    { id: "groceries", name: "Alimentation", parentId: "daily" },
+    { id: "restaurants", name: "Restaurants", parentId: "daily" },
+  ];
+  const base = {
+    categories, currency: "EUR", today: "2026-12-10", currentKey: "2026-12",
+    range: { start: "2026-12-01", end: "2026-12-31" },
+    monthOf: (date: string) => date.slice(0, 7),
+  };
+  const limit = (categoryId: string, amountCents: number, month = "2026-12-01") => ({ categoryId, amountCents, month, active: true, forecast: "variable" as const });
+  const debit = (date: string, amountCents: number, currency = "EUR"): SpendingTransaction => ({
+    id: date, date, amountCents, currency, kind: "expense", categoryId: "groceries", merchant: "Market",
+  });
+  const upcoming = [{ categoryId: "groceries", amountCents: 4_000, due: "2026-12-15", label: "Planned payment" }];
+
+  it("uses the larger overlapping reserve without adding the parent and children together", () => {
+    const result = forecastVariableSpending({
+      ...base, upcoming,
+      budgets: [limit("daily", 30_000), limit("groceries", 24_000), limit("restaurants", 7_000)],
+      transactions: [debit("2026-12-03", -5_000), debit("2026-12-04", 1_000), debit("2026-12-05", -50_000, "USD")],
     });
-    expect(forecast.rows[0]).toMatchObject({ typicalCents: 40000, remainingCents: 30000 });
-    expect(forecast.remainingCents).toBe(30000);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({ id: "daily", limitCents: 30_000, spentCents: 4_000 });
+    expect(result.remainingCents).toBe(23_000);
   });
 
-  it("does not project a fast start across the rest of the period", () => {
-    const forecast = variableForecast({
-      currentKey: "2026-12",
-      categoryIds: ["restaurants"],
-      periods: [
-        { key: "2026-11", spent: { restaurants: 20000 } },
-        { key: "2026-12", spent: { restaurants: 20000 } },
+  it("uses the last three months' average even with a higher limit, net of refunds and fixed payments", () => {
+    const result = forecastVariableSpending({
+      ...base, upcoming, budgets: [limit("groceries", 80_000)],
+      transactions: [
+        debit("2026-08-03", -90_000), debit("2026-09-03", -10_000),
+        debit("2026-10-03", -40_000), debit("2026-11-03", -40_000),
+        debit("2026-12-03", -10_000), debit("2026-12-04", 2_000),
+        debit("2026-12-24", -40_000),
       ],
     });
-    expect(forecast.rows[0].remainingCents).toBe(0);
+    expect(result.rows.find((row) => row.id === "groceries")).toMatchObject({
+      typicalCents: 30_000, limitCents: 80_000, spentCents: 8_000, remainingCents: 18_000,
+    });
   });
 
-  it("reserves nothing when the category has no history", () => {
-    const forecast = variableForecast({
-      currentKey: "2026-12",
-      categoryIds: ["fuel"],
-      periods: [{ key: "2026-12", spent: { fuel: 9000 } }],
+  it("reserves nothing after the average is reached, or without history or a limit", () => {
+    const transactions = [debit("2026-12-03", -20_000)];
+    expect(forecastVariableSpending({ ...base, upcoming: [], budgets: [], transactions }).remainingCents).toBe(0);
+    expect(forecastVariableSpending({
+      ...base, upcoming: [], budgets: [limit("groceries", 40_000)],
+      transactions: [debit("2026-11-03", -20_000), ...transactions],
+    }).remainingCents).toBe(0);
+  });
+
+  it("smooths the historical remainder for any budgeted category, excluding its scheduled bills", () => {
+    const categoryId = "gifts";
+    const result = forecastVariableSpending({
+      ...base,
+      categories: [...categories, { id: categoryId, name: "Cadeaux" }],
+      budgets: [{ ...limit(categoryId, 20_000), forecast: "fixed" }],
+      transactions: [
+        { ...debit("2026-11-03", -15_000), categoryId },
+        { ...debit("2026-12-03", -4_000), categoryId },
+      ],
+      upcoming: [{ ...upcoming[0], categoryId }],
     });
-    expect(forecast.rows[0].remainingCents).toBe(0);
+    expect(result.rows.find(({ id }) => id === categoryId)).toMatchObject({
+      typicalCents: 15_000, spentCents: 4_000, remainingCents: 7_000,
+    });
+    expect(result.remainingCents).toBe(7_000);
+  });
+
+  it("prorates active limits for a pay cycle across New Year", () => {
+    const result = forecastVariableSpending({
+      ...base, today: "2027-01-03", currentKey: "2027-01",
+      range: { start: "2026-12-25", end: "2027-01-10" }, monthOf: () => "2027-01",
+      budgets: [limit("groceries", 31_000)],
+      upcoming: [], transactions: [],
+    });
+    expect(result.remainingCents).toBe(17_000);
   });
 });
 

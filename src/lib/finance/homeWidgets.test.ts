@@ -5,10 +5,10 @@ const freshIds = new Set<string>(NEW_HOME_WIDGETS);
 const legacy = HOME_WIDGETS.filter((id) => !freshIds.has(id));
 
 describe("home widgets", () => {
-  it("shows the three new tiles when nothing is saved", () => {
-    expect(visibleHomeWidgets(homeLayout(null))).toEqual(["balance", "shortfall", "categoryDonut", "operations", "months"]);
-    expect(visibleHomeWidgets(homeLayout("not json"))).toEqual(["balance", "shortfall", "categoryDonut", "operations", "months"]);
-    expect(homeLayout(null).hidden).toEqual(legacy.filter((id) => id !== "shortfall" && id !== "months"));
+  it("shows the default tiles when nothing is saved", () => {
+    expect(visibleHomeWidgets(homeLayout(null))).toEqual(["balance", "budgetRisk", "shortfall", "categoryDonut", "operations"]);
+    expect(visibleHomeWidgets(homeLayout("not json"))).toEqual(["balance", "budgetRisk", "shortfall", "categoryDonut", "operations"]);
+    expect(homeLayout(null).hidden).toEqual(legacy.filter((id) => id !== "shortfall" && id !== "budgetRisk"));
     expect(homeLayout(null).wide).toEqual(DEFAULT_WIDE_WIDGETS);
   });
 
@@ -17,12 +17,57 @@ describe("home widgets", () => {
       order: ["transactions", "forecast", "spending"],
       hidden: ["chart"],
     }));
-    expect(visibleHomeWidgets(layout)).toEqual(["balance", "shortfall", "categoryDonut", "operations", "months"]);
-    expect(layout.order.slice(0, 5)).toEqual(["balance", "shortfall", "categoryDonut", "operations", "months"]);
-    expect(layout.order[5]).toBe("transactions");
-    expect(layout.order[6]).toBe("forecast");
+    expect(visibleHomeWidgets(layout)).toEqual(["balance", "budgetRisk", "shortfall", "categoryDonut", "operations"]);
+    expect(layout.order.slice(0, 6)).toEqual(["balance", "budgetRisk", "shortfall", "categoryDonut", "operations", "months"]);
+    expect(layout.order[6]).toBe("transactions");
+    expect(layout.order[7]).toBe("forecast");
     expect(layout.hidden).toEqual(expect.arrayContaining(["forecast", "transactions", "chart"]));
     expect(savedLayoutVersion(JSON.stringify({ order: ["forecast"], hidden: [] }))).toBe(0);
+  });
+
+  it("adds the budget widget once to a version 2 synthesis without moving saved tiles", () => {
+    const layout = homeLayout(JSON.stringify({
+      version: 2,
+      order: ["transactions", "balance", "forecast"],
+      hidden: ["balance", "forecast"],
+      wide: ["transactions"],
+      charts: { order: ["chart"], hidden: ["balance"], wide: [] },
+    }));
+    expect(layout.order.slice(0, 4)).toEqual(["transactions", "balance", "budgetRisk", "forecast"]);
+    expect(layout.hidden).toEqual(["balance", "forecast", "months", "categories", "transactions", "upcoming"]);
+    expect(layout.wide).toEqual(["transactions"]);
+    expect(layout.charts.order[0]).toBe("chart");
+    expect(layout.charts.order).toContain("budgetRisk");
+    expect(visibleHomeWidgets(layout.charts)).not.toContain("budgetRisk");
+    expect(homeLayout(homeLayoutJson({ ...layout, hidden: [...layout.hidden, "budgetRisk"] })).hidden).toContain("budgetRisk");
+  });
+
+  it("hides overlapping widgets once and moves the monthly summary to charts", () => {
+    const layout = homeLayout(JSON.stringify({
+      version: 3,
+      order: [...HOME_WIDGETS],
+      hidden: ["balance", "categories"],
+      charts: { ...homeLayout(null).charts, hidden: ["months", "balance", "budgetRisk"] },
+    }));
+    expect(visibleHomeWidgets(layout)).toContain("forecast");
+    expect(visibleHomeWidgets(layout)).not.toContain("transactions");
+    expect(visibleHomeWidgets(layout)).not.toContain("upcoming");
+    expect(visibleHomeWidgets(layout)).not.toContain("months");
+    expect(visibleHomeWidgets(layout.charts)).toContain("months");
+    expect(visibleHomeWidgets(layout.charts)).not.toContain("balance");
+    const customized = homeLayout(homeLayoutJson({ ...layout, hidden: layout.hidden.filter((id) => id !== "transactions") }));
+    expect(visibleHomeWidgets(customized)).toContain("transactions");
+  });
+
+  it("keeps placement of the beta widget independent on both pages", () => {
+    const layout = homeLayout(null);
+    const saved = homeLayout(homeLayoutJson({
+      ...layout,
+      hidden: [...layout.hidden, "budgetRisk"],
+      charts: { ...layout.charts, hidden: layout.charts.hidden.filter((id) => id !== "budgetRisk") },
+    }));
+    expect(visibleHomeWidgets(saved)).not.toContain("budgetRisk");
+    expect(visibleHomeWidgets(saved.charts)).toContain("budgetRisk");
   });
 
   it("keeps a choice made after the new layout version", () => {

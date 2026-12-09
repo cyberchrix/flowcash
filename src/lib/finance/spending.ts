@@ -1,3 +1,5 @@
+import { shiftAnchor } from "./period";
+
 export type SpendingKind = "expense" | "income" | "transfer";
 
 export type SpendingTransaction = {
@@ -128,10 +130,12 @@ export function categoryAverageMonths(
   history: SpendingTransaction[],
   currency: string,
   currentMonth: string,
-  categoryId: string,
+  categoryId: string | readonly string[],
   monthOf: (date: string) => string = (date) => date.slice(0, 7),
+  limit?: number,
 ): { months: AverageMonth[]; average: number } {
   const byMonth = new Map<string, number>();
+  const categoryIds = new Set(typeof categoryId === "string" ? [categoryId] : categoryId);
   let first: string | null = null;
   for (const transaction of history) {
     if (transaction.currency !== currency) continue;
@@ -139,7 +143,7 @@ export function categoryAverageMonths(
     if (spend === 0) continue;
     const month = monthOf(transaction.date);
     if (!first || month < first) first = month;
-    if ((transaction.categoryId ?? "none") !== categoryId) continue;
+    if (!categoryIds.has(transaction.categoryId ?? "none") || month >= currentMonth) continue;
     byMonth.set(month, (byMonth.get(month) ?? 0) + spend);
   }
   if (!first || first >= currentMonth) return { months: [], average: 0 };
@@ -147,7 +151,8 @@ export function categoryAverageMonths(
   const months: AverageMonth[] = [];
   let total = 0;
   let count = 0;
-  for (let month = first; month < currentMonth; month = nextMonthKey(month)) {
+  const earliest = limit ? shiftAnchor("month", `${currentMonth}-01`, -limit).slice(0, 7) : first;
+  for (let month = first > earliest ? first : earliest; month < currentMonth; month = nextMonthKey(month)) {
     const cents = byMonth.get(month) ?? 0;
     months.push({ month, cents, outlier: false });
     total += cents;
@@ -159,6 +164,20 @@ export function categoryAverageMonths(
     month.outlier = median > 0 && month.cents >= median * 2 && month.cents - median >= 5000;
   }
   return { months, average: Math.round(total / count) };
+}
+
+export const budgetAverageMonths = 3;
+export type BudgetHistoricalAverage = { cents: number; months: number };
+
+export function budgetHistoricalAverage(
+  history: SpendingTransaction[],
+  currency: string,
+  beforeMonth: string,
+  categoryIds: readonly string[],
+  monthOf?: (date: string) => string,
+): BudgetHistoricalAverage | null {
+  const result = categoryAverageMonths(history, currency, beforeMonth, categoryIds, monthOf, budgetAverageMonths);
+  return result.months.length ? { cents: result.average, months: result.months.length } : null;
 }
 
 export type SubscriptionCandidate = {

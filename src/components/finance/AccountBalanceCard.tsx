@@ -83,7 +83,7 @@ export function AccountBalanceCard({
   money: (cents: number) => string;
   onEditOpening: () => void;
   variableCents?: number;
-  variableRows?: { label: string; usualCents: number; spentCents: number; remainingCents: number }[];
+  variableRows?: { label: string; usualCents: number; spentCents: number; remainingCents: number; limitCents?: number | null }[];
   upcomingRows?: { label: string; hint: string; amountCents: number }[];
   paidCharges?: PostedCharge[];
   collapsed?: boolean;
@@ -297,7 +297,9 @@ export function AccountBalanceCard({
                       <CalculationLine
                         key={detail.label}
                         label={detail.label}
-                        hint={t("variableBreakdown", { usual: money(detail.usualCents), spent: money(detail.spentCents) })}
+                        hint={detail.limitCents == null
+                          ? t("variableBreakdown", { usual: money(detail.usualCents), spent: money(detail.spentCents) })
+                          : t("variableBudgetBreakdown", { limit: money(detail.limitCents), usual: money(detail.usualCents), spent: money(detail.spentCents) })}
                         amount={money(-detail.remainingCents)}
                       />
                     ))}

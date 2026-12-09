@@ -13,7 +13,6 @@ import { resolveNextPayday } from "@/lib/finance/paydayTrough";
 import { monthPeriodBounds, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { getDayOfMonth } from "@/lib/date";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
-import { isVariableSpendCategory } from "@/lib/transactions/categoryNames";
 import { useLocale } from "@/contexts/LocaleContext";
 
 type ExpenseInput = {
@@ -44,10 +43,7 @@ export function ReconciliationSummary({
   onActual: (actual: Record<string, { cents: number; status: string }>) => void;
 }) {
   const { t } = useLocale();
-  const [summary, setSummary] = useState<{ fixed: Totals; variable: Totals }>({
-    fixed: { planned: 0, actual: 0 },
-    variable: { planned: 0, actual: 0 },
-  });
+  const [summary, setSummary] = useState<Totals>({ planned: 0, actual: 0 });
 
   useEffect(() => {
     const load = async () => {
@@ -80,7 +76,7 @@ export function ReconciliationSummary({
         ? monthPeriodBounds(funded, monthStart).end
         : shiftDate(resolveNextPayday(paydays.values(), periodStart, funded), -1);
       const periodRows = rows.filter((row) => row.date >= periodStart && row.date <= periodEnd);
-      const plannedExpenses: PlannedExpense[] = expenses.filter((expense) => expense.active !== false).map((expense) => ({
+      const plannedExpenses: PlannedExpense[] = expenses.filter((expense) => expense.active !== false && expense.expense_type !== "variable").map((expense) => ({
           id: expense.id,
           type: expense.expense_type ?? "fixed_recurring",
           amountCents: Math.round(Number(expense.amount) * 100),
@@ -93,7 +89,7 @@ export function ReconciliationSummary({
           dateToleranceDays: expense.date_tolerance_days ?? 2,
           currency: expense.currency || "EUR",
           onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
-        variable: expense.expense_type === "variable" || isVariableSpendCategory({ name: expense.categories?.name ?? "", nameEn: expense.categories?.name_en }),
+          variable: false,
       }));
       const result = planSummary(plannedExpenses, periodRows, { start: periodStart, end: periodEnd });
       const actual: Record<string, { cents: number; status: string }> = {};
@@ -102,7 +98,7 @@ export function ReconciliationSummary({
         actual[expense.id] = {
           cents,
           status: expenseStatus({
-            type: expense.variable ? "variable" : expense.type,
+            type: expense.type,
             plannedCents: expense.amountCents,
             actualCents: cents,
             expectedDate: `${funded}-${String(expense.day).padStart(2, "0")}`,
@@ -111,7 +107,7 @@ export function ReconciliationSummary({
           }),
         };
       }
-      setSummary({ fixed: result.fixed, variable: result.variable });
+      setSummary(result.fixed);
       onActual(actual);
     };
     load().catch(() => undefined);
@@ -141,9 +137,8 @@ export function ReconciliationSummary({
   };
 
   return (
-    <div className="mb-4 space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
-      {row(t("fixedExpenses"), summary.fixed)}
-      {row(t("variableExpenses"), summary.variable)}
+    <div className="mb-4">
+      {row(t("scheduledExpenses"), summary)}
     </div>
   );
 }

@@ -430,16 +430,18 @@ export function guestSaveBudget(input: {
   effectiveMonth: string;
   active?: boolean;
   forecast?: "variable" | "fixed";
+  keepExisting?: boolean;
 }) {
   const state = load();
   const existing = state.budgets.find((budget) => budget.category_id === input.categoryId && budget.effective_month === input.effectiveMonth && budget.currency === input.currency);
   if (existing) {
+    if (input.keepExisting) return;
     existing.amount_cents = input.amountCents;
     existing.active = input.active ?? true;
     existing.forecast = input.forecast ?? "variable";
   } else {
     state.budgets.push({
-      id: `guest-budget-${Date.now()}`,
+      id: `guest-budget-${input.currency}-${input.effectiveMonth}-${input.categoryId}`,
       user_id: GUEST_USER_ID,
       category_id: input.categoryId,
       amount_cents: input.amountCents,

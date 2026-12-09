@@ -26,14 +26,14 @@ function isAuthorized(request: Request): boolean {
   return header === `Bearer ${secret}`;
 }
 
-// Day of month for "tomorrow" in Europe/Paris (cron runs in UTC).
-function tomorrowDayParis(): number {
+// Civil date for "tomorrow" in Europe/Paris (cron runs in UTC).
+function tomorrowParis(): Date {
   const now = new Date();
   const paris = new Date(
     now.toLocaleString("en-US", { timeZone: "Europe/Paris" })
   );
   paris.setDate(paris.getDate() + 1);
-  return paris.getDate();
+  return paris;
 }
 
 export async function GET(request: Request) {
@@ -60,12 +60,14 @@ export async function GET(request: Request) {
     auth: { persistSession: false },
   });
 
-  const targetDay = tomorrowDayParis();
+  const tomorrow = tomorrowParis();
+  const targetDay = tomorrow.getDate();
+  const targetDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(targetDay).padStart(2, "0")}`;
 
   // Active expenses due (by day of month) tomorrow, across all users.
   const { data: expenses, error: expensesError } = await admin
     .from("expenses")
-    .select("user_id, amount, currency, expense_date, active");
+    .select("user_id, amount, currency, expense_date, active, expense_type");
 
   if (expensesError) {
     console.error("Cron: error loading expenses", expensesError);
@@ -80,8 +82,10 @@ export async function GET(request: Request) {
   for (const e of (expenses ?? []) as (ExpenseRow & {
     expense_date: string;
     active: boolean | null;
+    expense_type: string | null;
   })[]) {
-    if (e.active === false) continue;
+    if (e.active === false || e.expense_type === "variable") continue;
+    if (e.expense_type === "fixed_once" && e.expense_date.slice(0, 10) !== targetDate) continue;
     if (getDayOfMonth(e.expense_date) !== targetDay) continue;
     const entry = dueByUser.get(e.user_id) ?? {
       total: 0,
