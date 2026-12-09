@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale } from "@/contexts/LocaleContext";
 
 const storageKey = "availo.welcome-tour.v1";
+const openTourEvent = "availo:open-welcome-tour";
 const slides = [
   { image: "/welcome/balance.webp", title: "welcomeBalanceTitle", description: "welcomeBalanceDescription" },
   { image: "/welcome/budgets.webp", title: "welcomeBudgetsTitle", description: "welcomeBudgetsDescription" },
@@ -32,12 +33,24 @@ function shouldShowTour() {
 
 const serverSnapshot = () => false;
 
+export function openWelcomeTour() {
+  window.dispatchEvent(new Event(openTourEvent));
+}
+
 export function WelcomeTour() {
   const pathname = usePathname();
   const firstVisit = useSyncExternalStore(subscribeToStorage, shouldShowTour, serverSnapshot);
   const [dismissed, setDismissed] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
 
-  if (!firstVisit || dismissed || (pathname !== "/" && pathname !== "/auth")) return null;
+  useEffect(() => {
+    const show = () => setReplayOpen(true);
+    window.addEventListener(openTourEvent, show);
+    return () => window.removeEventListener(openTourEvent, show);
+  }, []);
+
+  const showOnFirstVisit = firstVisit && !dismissed && (pathname === "/" || pathname === "/auth");
+  if (!replayOpen && !showOnFirstVisit) return null;
 
   return <TourDialog onDismiss={() => {
     try {
@@ -46,6 +59,7 @@ export function WelcomeTour() {
       // Dismiss for the current visit when browser storage is unavailable.
     }
     setDismissed(true);
+    setReplayOpen(false);
   }} />;
 }
 

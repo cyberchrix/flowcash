@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { DevicePinSettings } from "@/components/DevicePinSettings";
+import { openWelcomeTour } from "@/components/WelcomeTour";
 import { isGuestUser } from "@/lib/guest/session";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
@@ -852,6 +853,16 @@ export default function ParametersPage() {
 
           </div>
         </SettingsSection>
+
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={openWelcomeTour}
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left text-sm font-medium text-gray-900 hover:bg-gray-50 dark:border-white/10 dark:bg-white/5 dark:text-gray-100 dark:hover:bg-white/10"
+        >
+          {t("welcomeReplay")}
+          <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+        </button>
 
         {!isGuestUser(user.id) && (
           <SettingsSection title={t("devicePinTitle")}>
