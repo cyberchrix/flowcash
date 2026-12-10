@@ -909,15 +909,18 @@ export function TransactionsView() {
         )}
         {!setupImport && <>
         {!evidenceKey && accounts.length > 1 && (
-          <AccountSelect
-            accounts={accounts}
-            selectedId={settled.selectedId}
-            defaultId={settled.defaultId}
-            onSelect={selectAccount}
-            chooseLabel={t("selectAccount")}
-            defaultLabel={t("defaultAccount")}
-            fallbackName={t("accountName")}
-          />
+          <div className="pt-4">
+            <AccountSelect
+              accounts={accounts}
+              selectedId={settled.selectedId}
+              defaultId={settled.defaultId}
+              onSelect={selectAccount}
+              chooseLabel={t("selectAccount")}
+              defaultLabel={t("defaultAccount")}
+              fallbackName={t("accountName")}
+              showAccountDetails
+            />
+          </div>
         )}
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
           {evidenceKey ? (
