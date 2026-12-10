@@ -54,13 +54,13 @@ export function periodOutlook(input: {
   paydayRule?: PaydayRule | null;
   today: string;
   period: string;
-  applyOpening: boolean;
+  applySharedSettings: boolean;
 }) {
   const salaryIds = incomeCategoryIds(input.categories.map(({ id, name, parentId }) => ({ id, name, parentId: parentId ?? null })));
   const paydays = paydayByFundedMonth(input.transactions, salaryIds, input.paydayRule);
   const monthOf = (date: string) => transactionMonth(date, paydays, input.monthStart, input.paydayRule);
   const flows = monthFlowsFromTransactions(input.transactions, salaryIds, "EUR", input.monthStart, input.paydayRule);
-  const openingMap = new Map(Object.entries(input.applyOpening ? input.openings : {}));
+  const openingMap = new Map(Object.entries(input.applySharedSettings ? input.openings : {}));
   const periodRows = input.transactions.filter((row) => monthOf(row.date) === input.period);
   const totals = totalsFor(periodRows, "EUR");
   const range = rangeFor("month", `${input.period}-01`, 1);
@@ -69,7 +69,7 @@ export function periodOutlook(input: {
   const periodEnd = input.monthStart === "calendar"
     ? range.end
     : fundedPeriodEnd(paydays, payday, input.period, input.paydayRule);
-  const upcoming = upcomingFixedCharges(input.charges, { start: periodStart, end: periodEnd }, input.today, periodRows.filter((row) => row.currency === "EUR"));
+  const upcoming = upcomingFixedCharges(input.applySharedSettings ? input.charges : [], { start: periodStart, end: periodEnd }, input.today, periodRows.filter((row) => row.currency === "EUR"));
   const upcomingCents = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
   const balance = accountBalance({
     openingCents: openingBalanceCents(input.period, flows, openingMap),
@@ -80,7 +80,7 @@ export function periodOutlook(input: {
   const current = monthOf(input.today) === input.period;
   const variableCents = current ? forecastVariableSpending({
     transactions: input.transactions, categories: input.categories, upcoming,
-    budgets: input.budgets ?? [], range: { start: periodStart, end: periodEnd },
+    budgets: input.applySharedSettings ? input.budgets ?? [] : [], range: { start: periodStart, end: periodEnd },
     today: input.today, currentKey: input.period, monthOf, currency: "EUR",
   }).remainingCents : 0;
   return {

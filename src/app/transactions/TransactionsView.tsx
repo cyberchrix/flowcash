@@ -17,7 +17,7 @@ import { useDiscreet } from "@/hooks/useDiscreet";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
-import { accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
+import { accountKey, accountName, collectAccounts, openingApplies, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
 import { useToast } from "@/contexts/ToastContext";
 import { getCategories } from "@/lib/supabase/categories";
 import {
@@ -1107,7 +1107,14 @@ export function TransactionsView() {
             );
           })}
         </div>
-        {ledgerTab === "upcoming" && user ? <UpcomingPeriod userId={user.id} month={period.to || period.from} accountId={settled.selectedId} /> : visibleTransactions.length === 0 ? (
+        {ledgerTab === "upcoming" && user ? (
+          <UpcomingPeriod
+            userId={user.id}
+            month={period.to || period.from}
+            accountId={settled.selectedId}
+            includeSharedCharges={openingApplies(accounts.map(({ id }) => id), settled.selectedId, settled.defaultId)}
+          />
+        ) : visibleTransactions.length === 0 ? (
           <div className="px-2 py-6 text-center">
             <p className="text-sm text-gray-500">
               {manualQuery.trim()

@@ -43,7 +43,7 @@ describe("period outlook", () => {
       today: "2026-12-06",
       period: "2026-12",
       monthStart: "calendar",
-      applyOpening: true,
+      applySharedSettings: true,
       openings: { "2026-12": -70000 },
       categories: [{ id: "groceries", name: "Alimentation", nameEn: "Groceries" }],
       charges: [{
@@ -68,27 +68,27 @@ describe("period outlook", () => {
     expect(outlook.forecastCents).toBe(10000);
   });
 
-  it("does not apply another account's opening balance", () => {
+  it("keeps a transfer-only secondary account free of the main account's opening, bills and budgets", () => {
     const outlook = periodOutlook({
       today: "2026-12-06",
       period: "2026-12",
       monthStart: "calendar",
-      applyOpening: false,
+      applySharedSettings: false,
       openings: { "2026-12": -70000 },
-      categories: [],
-      charges: [],
+      categories: [{ id: "groceries", name: "Courses" }],
+      charges: [{ categoryId: "rent", amountCents: 90_000, type: "fixed_recurring", active: true, day: 23, onceMonth: null }],
+      budgets: [{ categoryId: "groceries", month: "2026-12-01", amountCents: 12_000, active: true, forecast: "variable" }],
       transactions: [
-        { id: "1", date: "2026-12-02", amountCents: 10000, kind: "income", categoryId: null, merchant: "Transfer", currency: "EUR" },
+        { id: "1", date: "2026-09-03", amountCents: -5_000, kind: "transfer", categoryId: null, merchant: "Transfer", currency: "EUR" },
+        { id: "2", date: "2026-09-03", amountCents: 5_000, kind: "transfer", categoryId: null, merchant: "Transfer", currency: "EUR" },
       ],
     });
-    expect(outlook.openingCents).toBe(0);
-    expect(outlook.currentCents).toBe(10000);
-    expect(outlook.forecastCents).toBe(10000);
+    expect(outlook).toMatchObject({ openingCents: 0, currentCents: 0, upcomingCents: 0, variableCents: 0, forecastCents: 0 });
   });
 
   it("combines a category limit with a fixed charge without counting the charge twice", () => {
     const outlook = periodOutlook({
-      today: "2026-12-06", period: "2026-12", monthStart: "calendar", applyOpening: true,
+      today: "2026-12-06", period: "2026-12", monthStart: "calendar", applySharedSettings: true,
       openings: { "2026-12": 30_000 }, categories: [{ id: "groceries", name: "Alimentation" }],
       charges: [
         { categoryId: "groceries", active: true, amountCents: 99_000, day: 1, onceMonth: null, type: "variable" },

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { budgetStatus, fixedChargeStatus, fixedPlannedCents, proratedAllowance, upcomingFixedCharges } from "./budget";
 import { percentChange } from "./insights";
 import { projectedSalaryLeftCents, spendingPace } from "./pace";
-import { daysInMonth, isLeapYear, weekRange } from "./period";
+import { daysInMonth, isLeapYear, shiftCalendarMonths, weekRange } from "./period";
 import { allocationFits, expenseStatus, planSummary, suggestLinks } from "./reconcile";
 import { expectedPayday, fundedMonth, monthPeriodBounds, paydayByFundedMonth, salaryFetchStart, salaryPeriodMonth, transactionInPeriod } from "./salaryPeriod";
 import { budgetHistoricalAverage, categoryAverageDelta, categoryAverageMonths, savingsByMonth, spendingCents, subscriptionCandidates, totalsFor } from "./spending";
@@ -149,6 +149,12 @@ describe("recurring charges", () => {
 });
 
 describe("periods and money", () => {
+  it("counts back in calendar months and clamps dates to the last day of the target month", () => {
+    expect(shiftCalendarMonths("2026-12-10", -3)).toBe("2026-09-10");
+    expect(shiftCalendarMonths("2026-08-31", -6)).toBe("2026-02-28");
+    expect(shiftCalendarMonths("2024-05-31", -3)).toBe("2024-02-29");
+  });
+
   it("starts weeks on Monday and spans months", () => {
     expect(weekRange("2026-03-01", 1)).toEqual({ start: "2026-02-23", end: "2026-03-01" });
   });

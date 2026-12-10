@@ -189,7 +189,7 @@ function cleanGuestOutlook(value: unknown): OutlookContext | null {
       || active !== true || (forecast !== "variable" && forecast !== "fixed")) return [];
     return [{ categoryId: categoryId.slice(0, 80), month, amountCents, active, forecast } satisfies ForecastBudget];
   }) : [];
-  return { transactions, charges, openings, categories, budgets, applyOpening: true };
+  return { transactions, charges, openings, categories, budgets, applySharedSettings: true };
 }
 
 function readSource(result: unknown): HistorySource | null {
@@ -268,7 +268,7 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
       openings,
       categories: named,
       budgets: forecastBudgetsFromRows((budgetRows ?? []).filter((row) => row.currency === "EUR")),
-      applyOpening: true,
+      applySharedSettings: true,
     } satisfies OutlookContext,
     accountIds,
     accountLabel: new Set(scoped.map((row) => accountKey(row.account_number, row.account_label))).size === 1
@@ -331,7 +331,7 @@ export async function POST(request: Request) {
   if (loaded.outlook) {
     ledger.outlook = {
       ...loaded.outlook,
-      applyOpening: body?.source === "guest" ? true : openingApplies(loaded.accountIds, accountId, defaultAccountId),
+      applySharedSettings: body?.source === "guest" ? true : openingApplies(loaded.accountIds, accountId, defaultAccountId),
     };
   }
   if (ledger.operations.length === 0) {

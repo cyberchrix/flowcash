@@ -19,12 +19,13 @@ import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
 
-export function UpcomingPeriod({ userId, month, accountId }: { userId: string; month: string; accountId: string }) {
+export function UpcomingPeriod({ userId, month, accountId, includeSharedCharges }: { userId: string; month: string; accountId: string; includeSharedCharges: boolean }) {
   const { locale, t } = useLocale();
   const [rows, setRows] = useState<{ label: string; due: string; amountCents: number }[]>([]);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    if (!includeSharedCharges) return;
     let cancelled = false;
     const load = async () => {
       const rule = accountPaydayRule(userId, accountId);
@@ -37,7 +38,7 @@ export function UpcomingPeriod({ userId, month, accountId }: { userId: string; m
       ]);
       if (cancelled) return;
       const salaryIds = incomeCategoryIds(categories.map((category) => ({ id: category.id, name: category.name, parentId: category.parent_id })));
-      const history = transactions.filter((row) => !rule || !accountId || accountKey(row.account_number, row.account_label) === accountId).map((row) => ({
+      const history = transactions.filter((row) => !accountId || accountKey(row.account_number, row.account_label) === accountId).map((row) => ({
         date: row.transaction_date,
         amountCents: Number(row.amount_cents),
         kind: row.kind,
@@ -74,10 +75,10 @@ export function UpcomingPeriod({ userId, month, accountId }: { userId: string; m
     return () => {
       cancelled = true;
     };
-  }, [userId, month, locale, accountId]);
+  }, [userId, month, locale, accountId, includeSharedCharges]);
 
-  if (!ready) return null;
-  if (rows.length === 0) return <p className="px-2 py-6 text-center text-sm text-gray-500">{t("noUpcomingPeriod")}</p>;
+  if (includeSharedCharges && !ready) return null;
+  if (!includeSharedCharges || rows.length === 0) return <p className="px-2 py-6 text-center text-sm text-gray-500">{t("noUpcomingPeriod")}</p>;
   return (
     <div className="overflow-hidden rounded-[24px] border border-gray-200 bg-white dark:border-white/10 dark:bg-[#17191F]">
       {rows.map((row, index) => (

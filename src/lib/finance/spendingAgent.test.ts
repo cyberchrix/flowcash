@@ -155,7 +155,7 @@ describe("spending agent", () => {
   it("quotes the same forecast as the home balance", () => {
     const books = buildLedger([], "calendar", "2026-12-06");
     books.outlook = {
-      applyOpening: true,
+      applySharedSettings: true,
       openings: { "2026-12": -70000 },
       categories: [],
       charges: [],

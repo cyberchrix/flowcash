@@ -12,12 +12,12 @@ import { Odometer } from "@/components/finance/Odometer";
 import { ForecastPopup } from "@/components/finance/ForecastPopup";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
 import { AccountSelect } from "@/components/finance/AccountSelect";
-import { accountChoiceKey, accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
+import { accountChoiceKey, accountKey, accountName, collectAccounts, openingApplies, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { PeriodAlertCard } from "@/components/finance/PeriodAlertCard";
 import { BudgetRiskCard } from "@/components/finance/BudgetRiskCard";
 import { CategoryDonutCard } from "@/components/finance/CategoryDonutCard";
-import { OperationsCard } from "@/components/finance/OperationsCard";
+import { OperationsCard, type OperationSearchPeriod } from "@/components/finance/OperationsCard";
 import { MonthLedgerCard } from "@/components/finance/MonthLedgerCard";
 import { ColumnBar, CategoryRing, ShareBar } from "@/components/finance/ShareBar";
 import { SavingsChart } from "@/components/finance/SavingsChart";
@@ -48,12 +48,13 @@ import { monthLedger } from "@/lib/finance/monthLedger";
 import { forecastBudgetsFromRows, forecastVariableSpending, variableSpendingTrend } from "@/lib/finance/variableForecast";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingBalanceCents, parseOpeningInput, salaryLeftCents } from "@/lib/finance/openingBalance";
-import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
+import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftCalendarMonths, shiftDate } from "@/lib/finance/period";
 import { accountPaydayRule } from "@/lib/finance/accountPayday";
 import { configuredPeriodPayday, monthStartForRule, MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { budgetHistoricalAverage, categoryAverageMonths, operationCountByCategory, savingsByMonth, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
 import { categoryRoot, incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { budgetWatchCategoryIds, categoryDisplayName, isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
+import { normalizeSearchText } from "@/lib/transactions/normalize";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
@@ -114,7 +115,7 @@ export default function AnalyticsPage() {
   const [savingTransactionCategory, setSavingTransactionCategory] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [budgets, setBudgets] = useState<Awaited<ReturnType<typeof getCategoryBudgets>>>([]);
-  const [charges, setCharges] = useState<PlannedCharge[]>([]);
+  const [sharedCharges, setSharedCharges] = useState<PlannedCharge[]>([]);
   const [openings, setOpenings] = useState<Record<string, number>>({});
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [balanceDraft, setBalanceDraft] = useState("");
@@ -132,6 +133,7 @@ export default function AnalyticsPage() {
   const wideWidgets = widgetBoard.wide;
   const [opsTab, setOpsTab] = useState<"posted" | "upcoming">("posted");
   const [operationsPage, setOperationsPage] = useState({ accountId: "", count: 5 });
+  const [operationsSearch, setOperationsSearch] = useState<{ query: string; period: OperationSearchPeriod }>({ query: "", period: "all" });
   const [spendFilter, setSpendFilter] = useState<string | null>(null);
   const [chartRange, setChartRange] = useState<{ start: string; end: string } | null>(null);
   const [chartYear, setChartYear] = useState<number | null>(null);
@@ -219,7 +221,7 @@ export default function AnalyticsPage() {
       if (!active) return;
       setCategories(categoryRows.map((category) => ({ id: category.id, name: category.name, nameEn: category.name_en ?? null, nameFr: category.name_fr ?? null, color: category.color, parentId: category.parent_id ?? null })));
       setBudgets(budgetRows);
-      setCharges(chargesFromExpenses(expenseRows ?? []));
+      setSharedCharges(chargesFromExpenses(expenseRows ?? []));
       setOpenings(Object.fromEntries(openingRows.map((row) => [row.month, row.amountCents])));
       const mapped = rows.map(toHistoryRow);
       setHistory(mapped);
@@ -257,6 +259,9 @@ export default function AnalyticsPage() {
   const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
   const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(history)), [history, user?.id]);
   const settled = useMemo(() => settleAccounts(accounts, selectedId, defaultId), [accounts, selectedId, defaultId]);
+  // Openings, scheduled bills and budgets are stored without an account ID.
+  const useSharedSettings = openingApplies(accounts.map(({ id }) => id), settled.selectedId, settled.defaultId);
+  const charges = useSharedSettings ? sharedCharges : [];
   useEffect(() => {
     ensureChoice(accounts);
   }, [accounts, ensureChoice]);
@@ -284,7 +289,7 @@ export default function AnalyticsPage() {
     () => monthFlowsFromTransactions(accountHistory, salaryCategoryIds, currency, monthStart, paydayRule),
     [accountHistory, salaryCategoryIds, monthStart, paydayRule],
   );
-  const forecastBudgets = useMemo(() => forecastBudgetsFromRows(budgets), [budgets]);
+  const forecastBudgets = useMemo(() => useSharedSettings ? forecastBudgetsFromRows(budgets) : [], [budgets, useSharedSettings]);
   const budgetParents = useMemo(() => new Map(categories.map((category) => [category.id, category.parentId])), [categories]);
   const allowanceCents = categoryAllowanceCents(forecastBudgets, range, budgetParents);
   const payday = paydays.get(monthKey) ?? configuredPeriodPayday(paydays, monthKey, paydayRule) ?? range.start;
@@ -295,8 +300,8 @@ export default function AnalyticsPage() {
   const planned = fixedPlannedCents(charges, { start: periodStart, end: periodEnd });
   const plannedTotal = allowanceCents + planned.cents;
   const openingMap = useMemo(
-    () => new Map(Object.entries(accounts.length > 1 && settled.selectedId !== settled.defaultId ? {} : openings)),
-    [accounts.length, openings, settled.defaultId, settled.selectedId],
+    () => new Map(Object.entries(useSharedSettings ? openings : {})),
+    [openings, useSharedSettings],
   );
   const beforePayday = openingBalanceCents(monthKey, flows, openingMap);
   const periodDebits = transactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` }));
@@ -349,8 +354,7 @@ export default function AnalyticsPage() {
         categories,
         transactions: onCharts ? scopedDebits.map((row) => ({ ...row, merchant: `${row.merchant} ${row.name}` })) : periodDebits,
         charges,
-        // Planned charges have no account identifier.
-        includeUpcoming: accounts.length <= 1 || settled.selectedId === settled.defaultId,
+        includeUpcoming: useSharedSettings,
         budgets: forecastBudgets,
         watchedIds: budgetWatchCategoryIds(categories),
       }),
@@ -903,7 +907,14 @@ export default function AnalyticsPage() {
           const cardUpcoming = (view?.upcoming ?? upcoming).filter(({ label }) => !isVariableExpenseLabel(label));
           const cardKey = view?.key ?? monthKey;
           const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount, count: slice.count })));
+          const needle = onCharts ? "" : normalizeSearchText(operationsSearch.query);
+          const searchPeriod = operationsSearch.period;
+          const searchStart = onCharts || searchPeriod === "all" ? null
+            : searchPeriod === "30d" ? shiftDate(today, -29)
+            : shiftCalendarMonths(today, searchPeriod === "3m" ? -3 : -6);
           const posted = cardTransactions.filter((transaction) => {
+            if (searchStart && transaction.date < searchStart) return false;
+            if (needle && !normalizeSearchText(`${transaction.name} ${transaction.merchant}`).includes(needle)) return false;
             if (!spendFilter) return true;
             if (transaction.kind !== "expense") return false;
             if (!onCharts && transaction.currency !== currency) return false;
@@ -917,8 +928,8 @@ export default function AnalyticsPage() {
                 title={t("operationsTitle")}
                 seeAll={t(opsTab === "posted" ? "seeAllOperations" : "seeAllScheduledExpenses")}
                 postedLabel={t("postedTab")}
-                upcomingLabel={t("scheduledExpenses")}
-                emptyPosted={t("noTransactions")}
+                upcomingLabel={t("upcomingTab")}
+                emptyPosted={t(needle || searchStart ? "noSearchResults" : "noTransactions")}
                 emptyUpcoming={t("scheduledExpensesEmpty")}
                 clearFilterLabel={t("clearFilter")}
                 filterLabel={spendFilter == null ? null : spendFilter === "others" ? t("otherCategories") : (locale === "fr" ? cardSlices.find((slice) => slice.category.id === spendFilter)?.category.name : categoryDisplayName(cardSlices.find((slice) => slice.category.id === spendFilter)?.category ?? { name: "" })) || t("uncategorized")}
@@ -943,6 +954,13 @@ export default function AnalyticsPage() {
                 onMorePosted={!onCharts && posted.length > count
                   ? () => setOperationsPage({ accountId: settled.selectedId, count: count + 10 })
                   : undefined}
+                search={onCharts ? undefined : {
+                  ...operationsSearch,
+                  onSubmit: (query, period) => {
+                    setOperationsSearch({ query, period });
+                    setOperationsPage({ accountId: settled.selectedId, count: 5 });
+                  },
+                }}
                 upcoming={cardUpcoming.slice(0, 10).map((charge) => ({
                   ...charge,
                   due: formatDayMonth(charge.due, locale),
@@ -1429,7 +1447,7 @@ export default function AnalyticsPage() {
             const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
             main.scrollTo({ top: 0, behavior: reducedMotion ? "instant" : "smooth" });
           }}
-          className="absolute bottom-[calc(6.25rem+env(safe-area-inset-bottom))] left-4 z-30 grid size-11 place-items-center rounded-full border border-gray-200 bg-white text-gray-800 shadow-md hover:text-flow-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flow-primary dark:border-white/10 dark:bg-[#262A35] dark:text-white dark:hover:text-[#C4B5FD] lg:bottom-6"
+          className="absolute bottom-[calc(6.75rem+env(safe-area-inset-bottom))] left-6 z-30 grid size-11 place-items-center rounded-full border border-gray-200 bg-white text-gray-800 shadow-md hover:text-flow-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flow-primary motion-safe:animate-[scroll-top-in_180ms_ease-out_both] dark:border-white/10 dark:bg-[#262A35] dark:text-white dark:hover:text-[#C4B5FD] lg:bottom-8"
         >
           <ArrowUpIcon aria-hidden="true" className="size-5" />
         </button>

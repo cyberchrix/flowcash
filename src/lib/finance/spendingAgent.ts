@@ -28,7 +28,7 @@ export type OutlookContext = {
   openings: Record<string, number>;
   categories: OutlookCategory[];
   budgets?: ForecastBudget[];
-  applyOpening: boolean;
+  applySharedSettings: boolean;
 };
 
 type Prepared = AgentOperation & { period: string };

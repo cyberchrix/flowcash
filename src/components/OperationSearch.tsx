@@ -12,12 +12,9 @@ import { getTransactions, TransactionListItem } from "@/lib/supabase/transaction
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { accountKey } from "@/lib/finance/accounts";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
+import { normalizeSearchText } from "@/lib/transactions/normalize";
 
 const cache = new Map<string, TransactionListItem[]>();
-
-function fold(value: string) {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-}
 
 export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { user } = useAuth();
@@ -64,13 +61,13 @@ export function OperationSearch({ open, onOpenChange }: { open: boolean; onOpenC
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onOpenChange]);
 
-  const needle = fold(query.trim());
+  const needle = normalizeSearchText(query.trim());
   const matches = useMemo(() => {
     if (!needle || !rows) return [];
     return rows.filter((transaction) => {
       if (selectedId && accountKey(transaction.account_number, transaction.account_label) !== selectedId) return false;
       const amount = (Math.abs(Number(transaction.amount_cents)) / 100).toFixed(2);
-      const haystack = fold([
+      const haystack = normalizeSearchText([
         transaction.full_label,
         transaction.operation_label ?? "",
         transaction.normalized_merchant,

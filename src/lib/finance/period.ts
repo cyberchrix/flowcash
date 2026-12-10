@@ -44,6 +44,13 @@ export function shiftDate(iso: string, days: number): string {
   return formatISODate(date);
 }
 
+export function shiftCalendarMonths(iso: string, months: number): string {
+  const date = parseISODate(iso);
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
+  target.setUTCDate(Math.min(date.getUTCDate(), daysInMonth(target.getUTCFullYear(), target.getUTCMonth() + 1)));
+  return formatISODate(target);
+}
+
 export function weekRange(anchor: string, weekStartsOn = 1): DateRange {
   const date = parseISODate(anchor);
   const day = date.getUTCDay();
