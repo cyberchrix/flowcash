@@ -28,7 +28,7 @@ export function BottomNav() {
   if (pathname === "/transactions" && searchParams.get("setup") === "import" && needsBankSetup(user)) return null;
 
   return (
-    <nav aria-label={t("bottomNavigation")} className="fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:hidden">
+    <nav aria-label={t("bottomNavigation")} className="fixed inset-x-0 bottom-2 z-50 flex justify-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:hidden">
       <div className="flex w-full max-w-[26.5rem] gap-1 rounded-[1.75rem] border border-gray-200/80 bg-white/90 p-1.5 shadow-flowNav backdrop-blur-md dark:border-white/10 dark:bg-[#17191F]/90">
         {tabs.map(({ href, label, Icon }) => {
           const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
