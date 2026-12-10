@@ -978,12 +978,15 @@ export default function AnalyticsPage() {
                     setOperationsPage({ accountId: settled.selectedId, count: 5 });
                   },
                 }}
-                upcoming={cardUpcoming.map((charge) => ({
-                  ...charge,
-                  due: formatDayMonth(charge.due, locale),
-                  iconName: charge.label,
-                  color: "#6D4AFF",
-                }))}
+                upcoming={cardUpcoming.map((charge) => {
+                  const category = categories.find((item) => item.id === charge.categoryId);
+                  return {
+                    ...charge,
+                    due: formatDayMonth(charge.due, locale),
+                    iconName: category ? `${category.name} ${categoryDisplayName(category)}` : charge.label,
+                    color: category?.color ?? "#6D4AFF",
+                  };
+                })}
                 postedHref={onCharts
                   ? `/transactions?month=${cardKey}${spendFilter && spendFilter !== "others" ? `&category=${spendFilter}` : ""}${spendFilter === "others" ? `&categories=${donut.otherIds.join(",")}` : ""}`
                   : undefined}

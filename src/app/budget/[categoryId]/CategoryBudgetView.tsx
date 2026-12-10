@@ -246,6 +246,8 @@ export function CategoryBudgetView() {
                       || right.transaction_date.localeCompare(left.transaction_date);
                   }).map((row, index, ordered) => {
                     const subcategory = categoryNameById(row.category_id);
+                    const rowCategory = categories.find((item) => item.id === row.category_id);
+                    const iconColor = rowCategory?.color ?? category.color;
                     const previous = index === 0 ? "" : categoryNameById(ordered[index - 1].category_id);
                     const spent = spendingCents({
                       id: row.id,
@@ -266,8 +268,8 @@ export function CategoryBudgetView() {
                           }}
                           className="flex w-full items-center gap-3 rounded-2xl bg-gray-50 px-3 py-3 text-left dark:bg-white/5"
                         >
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl" style={{ backgroundColor: `${category.color}22`, color: category.color }}>
-                          <CategoryIcon name={category.name} className="h-4 w-4" />
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: `${iconColor}22`, color: iconColor }}>
+                          <CategoryIcon name={rowCategory ? `${subcategory} ${rowCategory.name} ${categoryDisplayName(rowCategory)}` : category.name} className="h-4 w-4" />
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium text-gray-900 dark:text-white">{displayMerchant(row.full_label || row.normalized_merchant)}</p>

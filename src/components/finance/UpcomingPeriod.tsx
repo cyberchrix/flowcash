@@ -17,11 +17,11 @@ import { loadMonthStart } from "@/lib/supabase/settings";
 import { getTransactions } from "@/lib/supabase/transactions";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
-import { isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
+import { categoryDisplayName, isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
 
 export function UpcomingPeriod({ userId, month, accountId, includeSharedCharges }: { userId: string; month: string; accountId: string; includeSharedCharges: boolean }) {
   const { locale, t } = useLocale();
-  const [rows, setRows] = useState<{ label: string; due: string; amountCents: number }[]>([]);
+  const [rows, setRows] = useState<{ label: string; due: string; amountCents: number; iconName: string; color: string }[]>([]);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -56,11 +56,16 @@ export function UpcomingPeriod({ userId, month, accountId, includeSharedCharges 
       const charges = chargesFromExpenses(expenses);
       setRows(upcomingFixedCharges(charges, period, today, posted)
         .filter(({ label }) => !isVariableExpenseLabel(label))
-        .map((charge) => ({
-          label: charge.label,
-          due: formatDayMonth(charge.due, locale),
-          amountCents: charge.amountCents,
-        })));
+        .map((charge) => {
+          const category = categories.find((item) => item.id === charge.categoryId);
+          return {
+            label: charge.label,
+            due: formatDayMonth(charge.due, locale),
+            amountCents: charge.amountCents,
+            iconName: category ? `${category.name} ${categoryDisplayName(category)}` : charge.label,
+            color: category?.color ?? "#6D4AFF",
+          };
+        }));
       setReady(true);
     };
     load().catch(() => {
@@ -77,8 +82,8 @@ export function UpcomingPeriod({ userId, month, accountId, includeSharedCharges 
     <div className="overflow-hidden rounded-[24px] border border-gray-200 bg-white dark:border-white/10 dark:bg-[#17191F]">
       {rows.map((row, index) => (
         <div key={`${row.due}-${row.label}`} className={`flex items-center gap-3 px-3 py-3 ${index > 0 ? "border-t border-gray-200 dark:border-white/10" : ""}`}>
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#6D4AFF] text-white">
-            <CategoryIcon name={row.label} className="h-5 w-5" />
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: row.color }}>
+            <CategoryIcon name={row.iconName} className="h-5 w-5" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-gray-900 dark:text-white">{row.label}</span>

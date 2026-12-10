@@ -12,6 +12,7 @@ import {
   ShieldCheckIcon,
   EllipsisHorizontalIcon,
   HomeIcon,
+  ShoppingBagIcon,
   ShoppingCartIcon,
   TagIcon,
   TruckIcon,
@@ -50,7 +51,7 @@ function RestaurantIcon({ className }: { className?: string }) {
   );
 }
 
-function AutoInsuranceIcon({ className }: { className?: string }) {
+function CarIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
       <path d="m4 10 2-4a2 2 0 0 1 1.8-1h8.4A2 2 0 0 1 18 6l2 4" />
@@ -83,10 +84,13 @@ const ICONS: [string, ComponentType<{ className?: string }>][] = [
   ["ASSURANCE", ShieldCheckIcon],
   ["GIFT", GiftIcon],
   ["LEISURE", TicketIcon],
+  ["LOISIRS", TicketIcon],
   ["TRAVEL", GlobeAltIcon],
   ["VOYAGE", GlobeAltIcon],
   ["VETERIN", PawIcon],
   ["BANK FEE", ReceiptPercentIcon],
+  ["SERVICES FINANCIERS", BuildingLibraryIcon],
+  ["FINANCIAL SERVICES", BuildingLibraryIcon],
   ["WITHDRAWAL", BuildingLibraryIcon],
   ["RETRAIT", BuildingLibraryIcon],
   ["HOUSING", HomeIcon],
@@ -99,6 +103,8 @@ const ICONS: [string, ComponentType<{ className?: string }>][] = [
   ["SUBSCRIPTION", TvIcon],
   ["ABONNEMENT", TvIcon],
   ["TRANSPORT", TruckIcon],
+  ["VIE QUOTIDIENNE", ShoppingBagIcon],
+  ["EVERYDAY LIFE", ShoppingBagIcon],
   ["GROCER", ShoppingCartIcon],
   ["COURSE", ShoppingCartIcon],
   ["ALIMENT", ShoppingCartIcon],
@@ -111,6 +117,8 @@ const ICONS: [string, ComponentType<{ className?: string }>][] = [
   ["CREDIT CONSO", ConsumerCreditIcon],
   ["CONSUMER CREDIT", ConsumerCreditIcon],
   ["CONSUMER LOAN", ConsumerCreditIcon],
+  ["EMPRUNT", ConsumerCreditIcon],
+  ["LOANS", ConsumerCreditIcon],
   ["CREDIT", CreditCardIcon],
   ["TRANSFER", ArrowsRightLeftIcon],
   ["VIREMENT", ArrowsRightLeftIcon],
@@ -124,9 +132,11 @@ const ICONS: [string, ComponentType<{ className?: string }>][] = [
 function iconFor(name: string) {
   const normalized = name.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase();
   if (/\b(?:ASSURANCES?\W+(?:AUTO|MOTO)|(?:CAR|AUTO|MOTORCYCLE)\s+INSURANCE)\b/.test(normalized)) {
-    return AutoInsuranceIcon;
+    return CarIcon;
   }
-  return ICONS.find(([needle]) => normalized.includes(needle))?.[1] ?? TagIcon;
+  const icon = ICONS.find(([needle]) => normalized.includes(needle))?.[1];
+  if (icon) return icon;
+  return normalized === "CAR" || /\bAUTO ET MOTO\b/.test(normalized) ? CarIcon : TagIcon;
 }
 
 export function CategoryIcon({ name, className = "h-6 w-6" }: { name: string; className?: string }) {
