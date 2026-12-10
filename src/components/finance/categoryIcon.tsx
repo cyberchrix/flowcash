@@ -2,10 +2,8 @@ import type { ComponentType } from "react";
 import {
   ArrowsRightLeftIcon,
   BanknotesIcon,
-  BoltIcon,
   BuildingLibraryIcon,
   BuildingStorefrontIcon,
-  CakeIcon,
   CreditCardIcon,
   GiftIcon,
   GlobeAltIcon,
@@ -43,6 +41,43 @@ function CigaretteIcon({ className }: { className?: string }) {
   );
 }
 
+function RestaurantIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M3 4v5a3 3 0 0 0 6 0V4M6 4v16" />
+      <path d="M12 5h10l-5 7-5-7Zm5 7v8m-3 0h6" />
+    </svg>
+  );
+}
+
+function AutoInsuranceIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="m4 10 2-4a2 2 0 0 1 1.8-1h8.4A2 2 0 0 1 18 6l2 4" />
+      <rect x="3" y="10" width="18" height="8" rx="2" />
+      <path d="M5 18v2m14-2v2M6.5 14h2m7 0h2" />
+    </svg>
+  );
+}
+
+function ConsumerCreditIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M20.5 12a8.5 8.5 0 1 1-2.5-6l2 2m0-4v4h-4" />
+      <path d="M15 8.5a3.5 3.5 0 0 0-5.5 3v1a3.5 3.5 0 0 0 5.5 3M8 11h5m-5 2h4" />
+    </svg>
+  );
+}
+
+function FuelPumpIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M4 20V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M2.5 20h13" />
+      <path d="M7 7h4v4H7zM14 13h2a1 1 0 0 1 1 1v2a2 2 0 0 0 4 0v-6l-3-3m3 3h-2a1 1 0 0 1-1-1V7" />
+    </svg>
+  );
+}
+
 const ICONS: [string, ComponentType<{ className?: string }>][] = [
   ["INSURANCE", ShieldCheckIcon],
   ["ASSURANCE", ShieldCheckIcon],
@@ -67,12 +102,15 @@ const ICONS: [string, ComponentType<{ className?: string }>][] = [
   ["GROCER", ShoppingCartIcon],
   ["COURSE", ShoppingCartIcon],
   ["ALIMENT", ShoppingCartIcon],
-  ["RESTAURANT", CakeIcon],
-  ["FUEL", BoltIcon],
-  ["CARBURANT", BoltIcon],
-  ["ESSENCE", BoltIcon],
+  ["RESTAURANT", RestaurantIcon],
+  ["FUEL", FuelPumpIcon],
+  ["CARBURANT", FuelPumpIcon],
+  ["ESSENCE", FuelPumpIcon],
   ["TOBACCO", CigaretteIcon],
   ["TABAC", CigaretteIcon],
+  ["CREDIT CONSO", ConsumerCreditIcon],
+  ["CONSUMER CREDIT", ConsumerCreditIcon],
+  ["CONSUMER LOAN", ConsumerCreditIcon],
   ["CREDIT", CreditCardIcon],
   ["TRANSFER", ArrowsRightLeftIcon],
   ["VIREMENT", ArrowsRightLeftIcon],
@@ -85,6 +123,9 @@ const ICONS: [string, ComponentType<{ className?: string }>][] = [
 
 function iconFor(name: string) {
   const normalized = name.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase();
+  if (/\b(?:ASSURANCES?\W+(?:AUTO|MOTO)|(?:CAR|AUTO|MOTORCYCLE)\s+INSURANCE)\b/.test(normalized)) {
+    return AutoInsuranceIcon;
+  }
   return ICONS.find(([needle]) => normalized.includes(needle))?.[1] ?? TagIcon;
 }
 
