@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { AddExpenseModal } from "@/components/AddExpenseModal";
@@ -19,11 +19,8 @@ import { useModal } from "@/contexts/ModalContext";
 import { Database } from "@/types/database";
 import { dayToDateString, getDayOfMonth, ordinal } from "@/lib/date";
 import { useToast } from "@/contexts/ToastContext";
-import { ReconciliationSummary } from "@/components/expenses/ReconciliationSummary";
-import { ExpenseOverview } from "@/components/expenses/ExpenseOverview";
-import { formatCents } from "@/components/finance/PeriodControls";
 import { expenseCategoryChoices } from "@/lib/transactions/bankCategories";
-import { categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { localizedCategoryName } from "@/lib/transactions/categoryNames";
 import { isIncomeCategory } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
@@ -36,17 +33,17 @@ export const dynamic = 'force-dynamic';
 const daysOfMonth = Array.from({ length: 31 }, (_, i) => i + 1);
 
 type Expense = Database["public"]["Tables"]["expenses"]["Row"] & {
-  categories: { name: string; name_en?: string | null; color: string } | null;
+  categories: { name: string; name_en?: string | null; name_fr?: string | null; color: string } | null;
 };
 
 export default function ExpensesPage() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const view = searchParams.get("view") === "summary" ? "summary" : "detail";
   const { showSuccess, showError } = useToast();
   const { openAddExpenseModal } = useModal();
   const { locale, t } = useLocale();
+  const categoryLabel = (category: { name: string; nameEn?: string | null; nameFr?: string | null } | null) =>
+    !category || category.name === "Other" ? t("otherCategories") : localizedCategoryName(category, locale);
   useDiscreet();
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -71,7 +68,6 @@ export default function ExpensesPage() {
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set());
   const [categoryFiltersOpen, setCategoryFiltersOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [actuals, setActuals] = useState<Record<string, { cents: number; status: string }>>({});
 
   const loadExpenses = async () => {
     if (!user) {
@@ -99,7 +95,7 @@ export default function ExpensesPage() {
       setError(null);
     } catch (err) {
       console.error("Error loading data:", err);
-      setError("Error loading data");
+      setError(t("scheduledExpenseLoadError"));
     } finally {
       setLoading(false);
     }
@@ -271,9 +267,7 @@ export default function ExpensesPage() {
       }
     } catch (err) {
       console.error("Error updating expense:", err);
-      const errorMessage = err instanceof Error
-        ? err.message
-        : "Error updating expense";
+      const errorMessage = t("scheduledExpenseUpdateError");
       setError(errorMessage);
       showError(errorMessage);
     }
@@ -281,7 +275,7 @@ export default function ExpensesPage() {
 
   const handleToggleActive = async (expenseId: string, currentActive: boolean) => {
     const expense = expenses.find((e) => e.id === expenseId);
-    const expenseLabel = expense?.label || "expense";
+    const expenseLabel = expense?.label || t("scheduledExpenseLabel");
     
     setError(null);
     try {
@@ -290,25 +284,23 @@ export default function ExpensesPage() {
       });
       await loadExpenses();
       showSuccess(
-        `Expense "${expenseLabel}" ${!currentActive ? "enabled" : "disabled"} successfully`
+        t(currentActive ? "scheduledExpenseDisabled" : "scheduledExpenseEnabled", { label: expenseLabel })
       );
     } catch (err) {
       console.error("Error toggling expense:", err);
-      const errorMessage = err instanceof Error
-        ? err.message
-        : "Error toggling expense";
+      const errorMessage = t("scheduledExpenseUpdateError");
       setError(errorMessage);
       showError(errorMessage);
     }
   };
 
   const handleDelete = async (expenseId: string) => {
-    if (!confirm("Are you sure you want to delete this expense?")) {
+    if (!confirm(t("scheduledExpenseDeleteConfirm"))) {
       return;
     }
 
     const expense = expenses.find((e) => e.id === expenseId);
-    const expenseLabel = expense?.label || "expense";
+    const expenseLabel = expense?.label || t("scheduledExpenseLabel");
 
     setDeletingId(expenseId);
     setError(null);
@@ -317,12 +309,10 @@ export default function ExpensesPage() {
       await deleteExpense(expenseId);
       // Recharger la liste
       await loadExpenses();
-      showSuccess(`Expense "${expenseLabel}" deleted successfully`);
+      showSuccess(t("scheduledExpenseDeleted", { label: expenseLabel }));
     } catch (err) {
       console.error("Error deleting expense:", err);
-      const errorMessage = err instanceof Error
-        ? err.message
-        : "Error deleting expense";
+      const errorMessage = t("scheduledExpenseDeleteError");
       setError(errorMessage);
       showError(errorMessage);
     } finally {
@@ -373,11 +363,7 @@ export default function ExpensesPage() {
     }).format(amount);
   };
 
-  const selectView = (next: "summary" | "detail") => {
-    router.replace(next === "summary" ? "/expenses?view=summary" : "/expenses", { scroll: false });
-  };
-
-  if (authLoading || (view === "detail" && loading)) {
+  if (authLoading || loading) {
     return <LoadingScreen />;
   }
 
@@ -394,24 +380,6 @@ export default function ExpensesPage() {
       <Header />
 
       <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4">
-        <div className="grid grid-cols-2 rounded-full bg-white p-1 dark:bg-white/5">
-          {(["detail", "summary"] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={view === key}
-              onClick={() => selectView(key)}
-              className={`rounded-full px-3 py-2 text-sm font-medium ${
-                view === key ? "bg-flow-primary text-white" : "text-gray-500 dark:text-gray-400"
-              }`}
-            >
-              {t(key === "summary" ? "overview" : "expensePlan")}
-            </button>
-          ))}
-        </div>
-        {view === "summary" ? (
-          <ExpenseOverview />
-        ) : (
         <div
           className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
           style={{
@@ -474,13 +442,6 @@ export default function ExpensesPage() {
               )}
             </section>
           )}
-          <details className="group mb-4">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm text-gray-600 dark:text-gray-300 [&::-webkit-details-marker]:hidden">
-              {t("expensePlanComparison")}
-              <ChevronDownIcon aria-hidden="true" className="size-4 group-open:rotate-180" />
-            </summary>
-            <ReconciliationSummary userId={user.id} expenses={expenses} onActual={setActuals} />
-          </details>
           <Link href="/budget#category-budgets" className="mb-3 inline-flex min-h-11 items-center text-sm font-medium text-[#5935D6] hover:underline dark:text-[#C4B5FD]">
             {t("scheduledExpensesBudgetLink")}
           </Link>
@@ -511,7 +472,7 @@ export default function ExpensesPage() {
                   aria-expanded={categoryFiltersOpen}
                   className="mb-2 flex w-full items-center justify-between text-xs font-medium text-gray-700 dark:text-gray-300"
                 >
-                  <span>Filter by category{hiddenCategoryCount > 0 ? ` · ${hiddenCategoryCount} hidden` : ""}</span>
+                  <span>{t("scheduledExpenseFilter")}{hiddenCategoryCount > 0 ? ` · ${t("scheduledExpenseHidden", { count: hiddenCategoryCount })}` : ""}</span>
                   {categoryFiltersOpen ? <ChevronUpIcon className="h-4 w-4" /> : <ChevronDownIcon className="h-4 w-4" />}
                 </button>
                 {categoryFiltersOpen && <div className="flex flex-wrap gap-2">
@@ -535,7 +496,7 @@ export default function ExpensesPage() {
                           className="h-2 w-2 rounded-full"
                           style={{ backgroundColor: isSelected ? "#FFFFFF" : category.color }}
                         />
-                        {categoryDisplayName(category)}
+                        {categoryLabel(category)}
                       </button>
                     );
                   })}
@@ -547,14 +508,14 @@ export default function ExpensesPage() {
                 <button
                   onClick={() => setSortOrder(sortOrder === "desc" ? "asc" : "desc")}
                   className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
-                  title={sortOrder === "desc" ? "Sort ascending" : "Sort descending"}
+                  title={sortOrder === "desc" ? t("scheduledExpenseSortAsc") : t("scheduledExpenseSortDesc")}
                 >
                   {sortOrder === "desc" ? (
                     <ArrowDownIcon className="h-4 w-4" />
                   ) : (
                     <ArrowUpIcon className="h-4 w-4" />
                   )}
-                  {sortOrder === "desc" ? "Desc" : "Asc"}
+                  {sortOrder === "desc" ? t("scheduledExpenseSortDescShort") : t("scheduledExpenseSortAscShort")}
                 </button>
                 <button
                   onClick={() => setGroupByCategory(!groupByCategory)}
@@ -564,7 +525,7 @@ export default function ExpensesPage() {
                       : "text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"
                   }`}
                 >
-                  {groupByCategory ? "By Category" : "All"}
+                  {groupByCategory ? t("scheduledExpenseGrouped") : t("scheduledExpenseUngrouped")}
                 </button>
               </div>
             </>
@@ -587,7 +548,7 @@ export default function ExpensesPage() {
                 const categoryName = expense.categories?.name || "Other";
                 if (!selectedCategories.has(categoryName)) return false;
                 if (!needle) return true;
-                const haystack = [expense.label, categoryName, expense.match_pattern ?? ""]
+                const haystack = [expense.label, categoryName, categoryLabel(expense.categories), expense.match_pattern ?? ""]
                   .join(" ")
                   .normalize("NFD")
                   .replace(/\p{M}/gu, "")
@@ -658,7 +619,7 @@ export default function ExpensesPage() {
                             <div className="flex items-center gap-2">
                               <span className="h-3 w-3 rounded-full" style={{ backgroundColor: categoryColor }} />
                               <span className="text-xs font-semibold text-gray-900 dark:text-white/50 uppercase">
-                                {categoryDisplayName({ name: categoryName })}
+                                {categoryLabel(categoryExpenses[0]?.categories ?? null)}
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
@@ -688,7 +649,6 @@ export default function ExpensesPage() {
             })()
           )}
         </div>
-        )}
       </main>
 
       <BottomNav />
@@ -711,7 +671,6 @@ export default function ExpensesPage() {
   function renderExpenseItem(expense: Expense) {
     const category = expense.categories;
     const categoryColor = category?.color || "#A1A1A1";
-    const categoryName = category?.name || "Other";
     const isActive = expense.active !== false; // Par défaut true si undefined
 
     return (
@@ -737,7 +696,7 @@ export default function ExpensesPage() {
                   style={{ backgroundColor: categoryColor }}
                 />
                 <span className="text-xs font-medium text-gray-700 dark:text-gray-400 truncate">
-                  {categoryDisplayName({ name: categoryName })}
+                  {categoryLabel(category)}
                 </span>
               </div>
             )}
@@ -748,7 +707,7 @@ export default function ExpensesPage() {
                   value={editLabel}
                   onChange={(e) => setEditLabel(e.target.value)}
                   className="w-full text-base font-medium text-gray-900 dark:text-white bg-white dark:bg-gray-700 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded focus:border-flow-primary focus:outline-none focus:ring-1 focus:ring-flow-primary mb-1"
-                  placeholder="Label"
+                  placeholder={t("scheduledExpenseLabel")}
                   style={{ fontSize: '16px' }}
                 />
                 <input
@@ -767,8 +726,8 @@ export default function ExpensesPage() {
                   className="w-full text-base text-gray-900 dark:text-white bg-white dark:bg-gray-700 px-2 py-1 border border-gray-300 dark:border-gray-600 rounded focus:border-flow-primary focus:outline-none focus:ring-1 focus:ring-flow-primary mb-1"
                   style={{ fontSize: '16px' }}
                 >
-                  <option value="">No category</option>
-                  {expenseCategoryChoices(categories.flatMap((cat) => cat.id ? [{ id: cat.id, name: cat.name, nameEn: cat.nameEn ?? null, color: cat.color, parentId: cat.parentId ?? null }] : [])).map((cat) => (
+                  <option value="">{t("uncategorized")}</option>
+                  {expenseCategoryChoices(categories.flatMap((cat) => cat.id ? [{ ...cat, id: cat.id, parentId: cat.parentId ?? null }] : []), locale).map((cat) => (
                     <option key={cat.id} value={cat.id}>
                       {cat.label}
                     </option>
@@ -796,10 +755,10 @@ export default function ExpensesPage() {
                   <option value="fixed_once">{t("scheduledExpenseOnce")}</option>
                 </select>
                 <select value={editMatch} onChange={(event) => setEditMatch(event.target.value as typeof editMatch)} className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700">
-                  <option value="none">No automatic match</option>
-                  <option value="merchant">Match merchant</option>
-                  <option value="category">Match category</option>
-                  <option value="manual">Manual only</option>
+                  <option value="none">{t("budgetMatchNone")}</option>
+                  <option value="merchant">{t("budgetMatchByMerchant")}</option>
+                  <option value="category">{t("budgetMatchByCategory")}</option>
+                  <option value="manual">{t("budgetMatchManual")}</option>
                 </select>
               </>
             ) : (
@@ -812,7 +771,6 @@ export default function ExpensesPage() {
                     : (expense.recurrence_months ?? 1) > 1
                       ? t("scheduledExpenseEveryMonths", { count: expense.recurrence_months ?? 1, day: getDayOfMonth(expense.expense_date) })
                       : t("scheduledExpenseOnDay", { day: locale === "fr" ? getDayOfMonth(expense.expense_date) : ordinal(getDayOfMonth(expense.expense_date)) })}
-                  {actuals[expense.id] ? ` · ${actuals[expense.id].status.replaceAll("_", " ")} · actual ${formatCents(actuals[expense.id].cents, expense.currency)}` : ""}
                 </p>
               </>
             )}
@@ -828,7 +786,7 @@ export default function ExpensesPage() {
                     handleSaveEdit(expense.id, expense.currency);
                   }}
                   className="p-2 text-green-600 dark:text-white hover:bg-green-50 dark:hover:bg-white/10 rounded-lg transition-colors"
-                  title="Save"
+                  title={t("save")}
                 >
                   <CheckIcon className="h-5 w-5" />
                 </button>
@@ -838,7 +796,7 @@ export default function ExpensesPage() {
                     handleCancelEdit();
                   }}
                   className="p-2 text-gray-500 dark:text-white hover:bg-gray-50 dark:hover:bg-white/10 rounded-lg transition-colors"
-                  title="Cancel"
+                  title={t("cancel")}
                 >
                   <XMarkIcon className="h-5 w-5" />
                 </button>
@@ -868,7 +826,7 @@ export default function ExpensesPage() {
                       ? "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/10"
                       : "text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/20"
                   }`}
-                  title={isActive ? "Disable" : "Enable"}
+                  title={t(isActive ? "scheduledExpenseDisable" : "scheduledExpenseEnable")}
                 >
                   {isActive ? (
                     <EyeIcon className="h-5 w-5" />
@@ -883,7 +841,7 @@ export default function ExpensesPage() {
                   }}
                   disabled={deletingId === expense.id || editingId !== null}
                   className="p-2 text-red-500 dark:text-white hover:bg-red-50 dark:hover:bg-white/10 rounded-lg transition-colors disabled:opacity-50"
-                  title="Delete"
+                  title={t("scheduledExpenseDelete")}
                 >
                   <TrashIcon className="h-5 w-5" />
                 </button>

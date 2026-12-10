@@ -10,7 +10,6 @@ import { dayToDateString, getDayOfMonth, ordinal } from "@/lib/date";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/contexts/ToastContext";
 import { expenseCategoryChoices } from "@/lib/transactions/bankCategories";
-import { categoryBankLabel } from "@/lib/transactions/categoryNames";
 import { formatISODate, monthsBetween, shiftAnchor } from "@/lib/finance/period";
 import type { RecurringBillSuggestion } from "@/lib/finance/recurringBillSuggestions";
 
@@ -66,19 +65,16 @@ export function AddExpenseModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const choices = expenseCategoryChoices(categories.flatMap((category) => category.id ? [{ id: category.id, name: category.name, nameEn: category.nameEn ?? null, color: category.color, parentId: category.parentId ?? null }] : []));
-
-  const byId = new Map(categories.map((category) => [category.id, category]));
-  const options = choices.map((choice) => {
-    const category = byId.get(choice.id);
-    const parent = choice.parentId ? byId.get(choice.parentId) : undefined;
-    const frenchLabel = [parent && categoryBankLabel(parent), category && categoryBankLabel(category)].filter(Boolean).join(" · ");
-    return {
-      ...choice,
-      displayLabel: locale === "fr" && frenchLabel ? frenchLabel : choice.label,
-      searchable: foldCategory(`${choice.label} ${frenchLabel} ${choice.name}`),
-    };
-  });
+  const categoryChoices = categories.flatMap((category) => category.id
+    ? [{ ...category, id: category.id, parentId: category.parentId ?? null }]
+    : []);
+  const alternateLabels = new Map(expenseCategoryChoices(categoryChoices, locale === "fr" ? "en" : "fr")
+    .map((choice) => [choice.id, choice.label]));
+  const options = expenseCategoryChoices(categoryChoices, locale).map((choice) => ({
+    ...choice,
+    displayLabel: choice.label,
+    searchable: foldCategory(`${choice.label} ${alternateLabels.get(choice.id) ?? ""} ${choice.name}`),
+  }));
   const selectedOption = options.find((option) => option.id === selectedCategoryId) ?? (suggestion ? undefined : options[0]);
   const search = foldCategory(categoryQuery);
   const visibleOptions = options.filter((option) => option.searchable.includes(search));

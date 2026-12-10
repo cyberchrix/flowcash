@@ -1,4 +1,5 @@
-import { categoryDisplayName } from "./categoryNames";
+import type { Locale } from "@/lib/i18n/messages";
+import { categoryDisplayName, localizedCategoryName } from "./categoryNames";
 import { normalizeMerchant, normalizeSearchText } from "./normalize";
 import { isIncomeCategory } from "./suggestCategory";
 
@@ -57,25 +58,26 @@ export function bankParentIds(categories: { id: string; parentId: string | null 
   return new Set(categories.filter((category) => !category.parentId && (withChildren.has(category.id) || assigned.has(category.id))).map((category) => category.id));
 }
 
-export function expenseCategoryChoices<T extends { id: string; name: string; parentId: string | null; color: string }>(categories: T[]) {
+export function expenseCategoryChoices<T extends { id: string; name: string; parentId: string | null; color: string }>(categories: T[], locale?: Locale) {
+  const displayName = (category: { name: string }) => locale ? localizedCategoryName(category, locale) : categoryDisplayName(category);
   const parents = new Map(categories.filter((category) => !category.parentId).map((category) => [category.id, category]));
   const children = categories.filter((category) => category.parentId);
   const incomeParents = new Set([...parents.values()].filter((category) => isIncomeCategory(category.name)).map((category) => category.id));
   if (children.length === 0) {
     return categories
       .filter((category) => !category.parentId && !isIncomeCategory(category.name))
-      .map((category) => ({ ...category, label: categoryDisplayName(category) }));
+      .map((category) => ({ ...category, label: displayName(category) }));
   }
   const choices = children
     .filter((category) => category.parentId && !incomeParents.has(category.parentId))
     .map((category) => ({
       ...category,
-      label: `${categoryDisplayName(parents.get(category.parentId ?? "") ?? { name: "" })} · ${categoryDisplayName(category)}`,
+      label: `${displayName(parents.get(category.parentId ?? "") ?? { name: "" })} · ${displayName(category)}`,
     }));
   for (const parent of parents.values()) {
     if (incomeParents.has(parent.id) || children.some((category) => category.parentId === parent.id)) continue;
     if (LEGACY.has(normalizeMerchant(parent.name))) continue;
-    choices.push({ ...parent, label: categoryDisplayName(parent) });
+    choices.push({ ...parent, label: displayName(parent) });
   }
-  return choices.sort((left, right) => left.label.localeCompare(right.label, "fr"));
+  return choices.sort((left, right) => left.label.localeCompare(right.label, locale ?? "fr"));
 }

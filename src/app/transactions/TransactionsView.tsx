@@ -10,6 +10,8 @@ import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { AccountSelect } from "@/components/finance/AccountSelect";
+import { LoadMoreOperations } from "@/components/finance/LoadMoreOperations";
+import { ScrollTopButton, SCROLL_TOP_THRESHOLD } from "@/components/finance/ScrollTopButton";
 import { useLocale } from "@/contexts/LocaleContext";
 import { formatMoney, formatMonthLabel, formatTransactionDate, Locale } from "@/lib/i18n/messages";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
@@ -50,9 +52,11 @@ import { MonthStart, monthPeriodBounds, monthStartForRule, paydayByFundedMonth, 
 import { accountPaydayRule, accountPaydayRules } from "@/lib/finance/accountPayday";
 import { readAssistantEvidence } from "@/lib/finance/assistantSource";
 import { loadMonthStart } from "@/lib/supabase/settings";
-import { categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { localizedCategoryName, categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { CategoryPicker, PickerCategory } from "@/components/transactions/CategoryPicker";
 import { UpcomingPeriod } from "@/components/finance/UpcomingPeriod";
+import { normalizeSearchText } from "@/lib/transactions/normalize";
+import { operationMatchesSearch, readOperationSearch, searchAmountCents, searchCategoryIds } from "@/lib/transactions/operationSearch";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { fingerprint, markDuplicates, markSameOperations, operationMatchKey } from "@/lib/transactions/duplicates";
 import { decodeCsvBytes, parseCsv } from "@/lib/transactions/parseCsv";
@@ -66,6 +70,7 @@ type PreviewRow = SavedTransactionInput & {
 };
 
 const UNCATEGORIZED = "uncategorized";
+const OPERATIONS_PAGE_SIZE = 20;
 
 type TransactionsCache = {
   userId: string;
@@ -141,9 +146,10 @@ function inFundedPeriod(
   });
 }
 
-function signedMoney(cents: number, locale: Locale) {
+function signedMoney(cents: number, locale: Locale, currency = "EUR") {
   if (discreetAmounts()) return HIDDEN_AMOUNT;
-  const text = formatMoney(Math.abs(cents), locale);
+  const text = currency === "EUR" ? formatMoney(Math.abs(cents), locale)
+    : new Intl.NumberFormat(locale, { style: "currency", currency }).format(Math.abs(cents) / 100);
   if (cents > 0) return `+${text}`;
   if (cents < 0) return `−${text}`;
   return text;
@@ -164,6 +170,9 @@ export function TransactionsView() {
   const searchParams = useSearchParams();
   const setupImport = searchParams.get("setup") === "import" && Boolean(user && needsBankSetup(user));
   const evidenceKey = searchParams.get("assistant") ?? "";
+  const searchRequested = !evidenceKey && !setupImport && searchParams.get("search") === "1";
+  const userId = user?.id;
+  const advancedSearch = useMemo(() => searchRequested && userId ? readOperationSearch(userId) : null, [searchRequested, userId]);
   const evidence = useMemo(() => user && evidenceKey ? readAssistantEvidence(user.id, evidenceKey) : null, [user, evidenceKey]);
   const evidenceIds = useMemo(() => new Set(evidence?.ids), [evidence]);
   const queryParam = searchParams.get("q") ?? "";
@@ -223,10 +232,12 @@ export function TransactionsView() {
   const bankAnnouncement = useRef<string | null>(null);
   const [importHint, setImportHint] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
   const loadId = useRef(0);
 
   useLayoutEffect(() => {
-    if (!user || evidenceKey) return;
+    if (!user || evidenceKey || advancedSearch) return;
     const cached = cachedTransactions(user.id, periodFrom, periodTo, synthesisScope);
     if (!cached) return;
     setCategories(cached.categories);
@@ -234,7 +245,7 @@ export function TransactionsView() {
     setUncategorizedCount(cached.uncategorizedCount);
     setRules(cached.rules);
     setLoading(false);
-  }, [user, periodFrom, periodTo, synthesisScope, evidenceKey]);
+  }, [user, periodFrom, periodTo, synthesisScope, evidenceKey, advancedSearch]);
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/auth");
@@ -253,7 +264,7 @@ export function TransactionsView() {
   const load = async (options?: { silent?: boolean }) => {
     if (!user) return;
     const id = ++loadId.current;
-    const cached = evidenceKey ? null : cachedTransactions(user.id, periodFrom, periodTo, synthesisScope);
+    const cached = evidenceKey || advancedSearch ? null : cachedTransactions(user.id, periodFrom, periodTo, synthesisScope);
     if (!options?.silent && !cached && transactions.length === 0) setLoading(true);
     try {
       const monthStart = await loadMonthStart(user.id);
@@ -269,7 +280,9 @@ export function TransactionsView() {
             end: period.to ? monthPeriodBounds(period.to, fetchMonthStart, customSalary).end : undefined,
           }
         : null;
-      const transactionFilters = evidence ? { start: evidence.start, end: evidence.end } : bounds ? { start: bounds.start, end: bounds.end } : {};
+      const transactionFilters = advancedSearch
+        ? { start: advancedSearch.start || undefined, end: advancedSearch.end || undefined }
+        : evidence ? { start: evidence.start, end: evidence.end } : bounds ? { start: bounds.start, end: bounds.end } : {};
       const [categoryRows, transactionRows, ruleRows, missingCategory] = await Promise.all([
         getCategories(user.id),
         evidenceKey && !evidence ? Promise.resolve([]) : getTransactions(user.id, transactionFilters),
@@ -285,7 +298,7 @@ export function TransactionsView() {
         color: category.color,
         parentId: category.parent_id ?? null,
       }));
-      const transactionsNext = !evidenceKey && (period.from || period.to) ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart, synthesisScope, paydayRules) : transactionRows;
+      const transactionsNext = !evidenceKey && !advancedSearch && (period.from || period.to) ? inFundedPeriod(transactionRows, categoryRows, period.from, period.to, monthStart, synthesisScope, paydayRules) : transactionRows;
       const rulesNext = ruleRows.map((rule) => ({
         pattern: rule.pattern,
         categoryName: rule.categoryName,
@@ -295,7 +308,7 @@ export function TransactionsView() {
       setTransactions(transactionsNext);
       setUncategorizedCount(missingCategory);
       setRules(rulesNext);
-      if (!evidenceKey) transactionsCache = {
+      if (!evidenceKey && !advancedSearch) transactionsCache = {
         userId: user.id,
         synthesisScope,
         from: period.from,
@@ -319,10 +332,10 @@ export function TransactionsView() {
           countUncategorizedTransactions(user.id),
         ]);
         if (id !== loadId.current) return;
-        const freshTransactions = period.from || period.to ? inFundedPeriod(freshRows, categoryRows, period.from, period.to, monthStart, synthesisScope, paydayRules) : freshRows;
+        const freshTransactions = !advancedSearch && (period.from || period.to) ? inFundedPeriod(freshRows, categoryRows, period.from, period.to, monthStart, synthesisScope, paydayRules) : freshRows;
         setTransactions(freshTransactions);
         setUncategorizedCount(freshMissing);
-        if (transactionsCache && transactionsCache.userId === user.id && transactionsCache.from === period.from && transactionsCache.to === period.to && transactionsCache.synthesisScope === synthesisScope) {
+        if (!advancedSearch && transactionsCache && transactionsCache.userId === user.id && transactionsCache.from === period.from && transactionsCache.to === period.to && transactionsCache.synthesisScope === synthesisScope) {
           transactionsCache = { ...transactionsCache, transactions: freshTransactions, uncategorizedCount: freshMissing };
         }
       }
@@ -405,7 +418,7 @@ export function TransactionsView() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, periodFrom, periodTo, synthesisScope, evidenceKey, evidence]);
+  }, [user, periodFrom, periodTo, synthesisScope, evidenceKey, evidence, advancedSearch]);
 
   useEffect(() => {
     if (queryParam === appliedQuery.current) return;
@@ -427,7 +440,7 @@ export function TransactionsView() {
     const ids = [...new Set([...(categoryParam ? [categoryParam] : []), ...categoriesParam.split(",").filter(Boolean)])];
     if (ids.length > 0 || evidenceKey) setCategoryIds(ids);
   }, [categoriesParam, categoryParam, evidenceKey, filterKey, fromParam, monthParam, queryParam, toParam]);
-  const ledgerTab = !evidenceKey && searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
+  const ledgerTab = !evidenceKey && !advancedSearch && searchParams.get("tab") === "upcoming" ? "upcoming" : "posted";
   const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
   const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(transactions.map((transaction) => ({
     accountId: accountKey(transaction.account_number, transaction.account_label),
@@ -436,9 +449,38 @@ export function TransactionsView() {
   })))), [transactions, user?.id]);
   const settled = useMemo(() => settleAccounts(accounts, selectedId, defaultId), [accounts, selectedId, defaultId]);
   useEffect(() => {
-    if (!evidenceKey) ensureChoice(accounts);
-  }, [accounts, ensureChoice, evidenceKey]);
+    if (!evidenceKey && !advancedSearch) ensureChoice(accounts);
+  }, [accounts, ensureChoice, evidenceKey, advancedSearch]);
   const visibleTransactions = useMemo(() => {
+    if (advancedSearch) {
+      const byId = new Map(categories.map((category) => [category.id, category]));
+      const { amount } = advancedSearch;
+      const exact = searchAmountCents(amount.exact);
+      const filters = {
+        ...advancedSearch,
+        query: normalizeSearchText(advancedSearch.query),
+        categories: searchCategoryIds(advancedSearch.categoryId, categories),
+        direction: amount.direction,
+        min: exact ?? searchAmountCents(amount.min),
+        max: exact ?? searchAmountCents(amount.max),
+      };
+      return transactions.filter((row) => {
+        const cents = Number(row.amount_cents);
+        const value = (Math.abs(cents) / 100).toFixed(2);
+        const category = row.category_id ? byId.get(row.category_id) : undefined;
+        return operationMatchesSearch({
+          date: row.transaction_date,
+          amountCents: cents,
+          accountId: accountKey(row.account_number, row.account_label),
+          categoryId: row.category_id,
+          text: normalizeSearchText([
+            row.full_label, row.operation_label, row.normalized_merchant, row.bank_category, row.categories?.name,
+            category && localizedCategoryName(category, "fr"), category && localizedCategoryName(category, "en"),
+            value, value.replace(".", ","),
+          ].join(" ")),
+        }, filters);
+      });
+    }
     const scoped = accounts.length > 1 && settled.selectedId
       ? transactions.filter((transaction) => accountKey(transaction.account_number, transaction.account_label) === settled.selectedId)
       : transactions;
@@ -465,7 +507,7 @@ export function TransactionsView() {
       ].join(" "));
       return haystack.includes(needle);
     });
-  }, [accounts.length, categories, categoryIds, evidenceIds, evidenceKey, manualQuery, settled.selectedId, synthesisScope, transactions]);
+  }, [accounts.length, advancedSearch, categories, categoryIds, evidenceIds, evidenceKey, manualQuery, settled.selectedId, synthesisScope, transactions]);
 
   const displayedTotals = useMemo(() => {
     let incoming = 0;
@@ -478,19 +520,26 @@ export function TransactionsView() {
     return { incoming, outgoing, net: incoming + outgoing };
   }, [visibleTransactions]);
 
-  const groupedTransactions = useMemo(() => {
-    const sorted = [...visibleTransactions].sort((a, b) => {
+  const paginationScope = JSON.stringify([userId, historyRevision, periodFrom, periodTo, categoryIds, evidenceKey, manualQuery, settled.selectedId, synthesisScope, advancedSearch]);
+  const [pagination, setPagination] = useState({ scope: paginationScope, limit: OPERATIONS_PAGE_SIZE });
+  const pageLimit = pagination.scope === paginationScope ? pagination.limit : OPERATIONS_PAGE_SIZE;
+  if (pagination.scope !== paginationScope) setPagination({ scope: paginationScope, limit: OPERATIONS_PAGE_SIZE });
+
+  const sortedTransactions = useMemo(() => (
+    [...visibleTransactions].sort((a, b) => {
       if (a.transaction_date !== b.transaction_date) return a.transaction_date < b.transaction_date ? 1 : -1;
-      return a.created_at < b.created_at ? 1 : -1;
-    });
+      return b.created_at.localeCompare(a.created_at);
+    })
+  ), [visibleTransactions]);
+  const groupedTransactions = useMemo(() => {
     const groups: { date: string; rows: TransactionListItem[] }[] = [];
-    for (const transaction of sorted) {
+    for (const transaction of sortedTransactions.slice(0, pageLimit)) {
       const last = groups[groups.length - 1];
       if (!last || last.date !== transaction.transaction_date) groups.push({ date: transaction.transaction_date, rows: [transaction] });
       else last.rows.push(transaction);
     }
     return groups;
-  }, [visibleTransactions]);
+  }, [sortedTransactions, pageLimit]);
 
   const categoryNames = [...new Set(categories.map((category) => category.name))];
 
@@ -745,6 +794,17 @@ export function TransactionsView() {
     if (!category) return "";
     return locale === "fr" ? category.name : categoryDisplayName(category);
   };
+  const searchAccount = advancedSearch?.accountId ? accounts.find(({ id }) => id === advancedSearch.accountId) : undefined;
+  const searchAccountNumber = searchAccount?.id.split("\u0000")[0] ?? "";
+  const searchCategory = advancedSearch?.categoryId ? categories.find(({ id }) => id === advancedSearch.categoryId) : undefined;
+  const searchSummary = advancedSearch ? [
+    searchAccount && (searchAccount.name !== searchAccountNumber ? searchAccount.name : t("accountName")),
+    searchCategory && localizedCategoryName(searchCategory, locale),
+    [...new Set([advancedSearch.start, advancedSearch.end].filter(Boolean))].map((date) => formatTransactionDate(date, locale)).join(" – "),
+    advancedSearch.amount.direction !== "all" && t(advancedSearch.amount.direction === "expense" ? "expenses" : "income"),
+    (advancedSearch.amount.exact || advancedSearch.amount.min || advancedSearch.amount.max)
+      && (discreetAmounts() ? HIDDEN_AMOUNT : advancedSearch.amount.exact || [advancedSearch.amount.min, advancedSearch.amount.max].filter(Boolean).join(" – ")),
+  ].filter(Boolean).join(" · ") : "";
   const searchOutsideAssistant = (from: string, to: string, ids: string[]) => {
     const params = new URLSearchParams(searchParams.toString());
     for (const key of ["assistant", "month", "from", "to", "category", "categories", "q"]) params.delete(key);
@@ -901,14 +961,19 @@ export function TransactionsView() {
           </>
         )}
       />
-      <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4 ${importHint ? "pt-[calc(var(--availo-header)+4rem)]" : "pt-[var(--availo-header)]"}`}>
+      <main
+        ref={mainRef}
+        tabIndex={-1}
+        onScroll={(event) => setShowScrollTop(event.currentTarget.scrollTop > SCROLL_TOP_THRESHOLD)}
+        className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4 ${importHint ? "pt-[calc(var(--availo-header)+4rem)]" : "pt-[var(--availo-header)]"}`}
+      >
         {setupImport && (
           <Link href={BANK_SETUP_PATH} className="inline-flex min-h-11 items-center text-sm font-medium text-flow-primary">
             {t("bankSetupBack")}
           </Link>
         )}
         {!setupImport && <>
-        {!evidenceKey && accounts.length > 1 && (
+        {!advancedSearch && !evidenceKey && accounts.length > 1 && (
           <div className="pt-4">
             <AccountSelect
               accounts={accounts}
@@ -922,6 +987,20 @@ export function TransactionsView() {
             />
           </div>
         )}
+        {advancedSearch ? (
+          <section className="space-y-3 rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="break-words font-semibold">{advancedSearch.query || t("operationSearchResults")}</h2>
+                <p className="text-sm text-gray-500 dark:text-gray-400">{t("operationSearchResultCount", { count: visibleTransactions.length })}</p>
+              </div>
+              <Link id="operation-history-search" href="/search?from=%2Ftransactions&resume=1" className="shrink-0 text-sm font-medium text-flow-primary">{t("filters")}</Link>
+            </div>
+            {searchSummary && <p className="break-words text-sm text-gray-600 dark:text-gray-400">{searchSummary}</p>}
+            <Link href="/transactions" replace onNavigate={() => setLoading(true)} className="inline-flex min-h-9 items-center text-sm font-medium text-flow-primary">{t("showAll")}</Link>
+          </section>
+        ) : (
+        <>
         <section className="rounded-[28px] border border-gray-200 bg-white px-5 py-4 dark:border-white/10 dark:bg-[#17191F]">
           {evidenceKey ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -961,6 +1040,7 @@ export function TransactionsView() {
           <div className="relative min-w-0 flex-1">
             <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
+              id="operation-history-search"
               type="search"
               value={searchValue}
               onChange={(event) => updateQuery(event.target.value)}
@@ -998,6 +1078,9 @@ export function TransactionsView() {
               </span>
             ))}
           </div>
+        )}
+
+        </>
         )}
 
         {keywordFormOpen && (
@@ -1187,7 +1270,7 @@ export function TransactionsView() {
         )}
 
         {!setupImport && <>
-        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full bg-gray-100 p-1 dark:bg-[#12141A]">
+        {!advancedSearch && <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full bg-gray-100 p-1 dark:bg-[#12141A]">
           {([
             ["posted", t("postedTab")],
             ["upcoming", t("upcoming")],
@@ -1212,7 +1295,7 @@ export function TransactionsView() {
               </button>
             );
           })}
-        </div>
+        </div>}
         {ledgerTab === "upcoming" && user ? (
           <UpcomingPeriod
             key={historyRevision}
@@ -1224,7 +1307,7 @@ export function TransactionsView() {
         ) : visibleTransactions.length === 0 ? (
           <div className="px-2 py-6 text-center">
             <p className="text-sm text-gray-500">
-              {manualQuery.trim()
+              {advancedSearch || manualQuery.trim()
                 ? t("noSearchResults")
                 : categoryIds.length === 1 && categoryIds[0] === UNCATEGORIZED
                   ? t("everyCategorized")
@@ -1263,7 +1346,7 @@ export function TransactionsView() {
                         <span className="block truncate text-xs text-gray-500">{name}</span>
                       </span>
                       <span className={`shrink-0 text-sm font-semibold tabular-nums ${cents > 0 ? "text-[#34D399]" : "text-gray-900 dark:text-white"}`}>
-                        {signedMoney(cents, locale)}
+                        {signedMoney(cents, locale, transaction.currency || "EUR")}
                       </span>
                     </button>
                   );
@@ -1272,8 +1355,12 @@ export function TransactionsView() {
             </section>
           ))
         )}
+        {ledgerTab === "posted" && sortedTransactions.length > pageLimit && (
+          <LoadMoreOperations onLoad={() => setPagination({ scope: paginationScope, limit: pageLimit + OPERATIONS_PAGE_SIZE })} />
+        )}
         </>}
       </main>
+      {!setupImport && showScrollTop && <ScrollTopButton targetRef={mainRef} />}
       {!setupImport && <BottomNav />}
       {filtersOpen && createPortal(
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40" onClick={() => setFiltersOpen(false)}>
@@ -1286,7 +1373,18 @@ export function TransactionsView() {
               setFiltersOpen(false);
             }}
           >
-            <h2 className="mb-4 text-base font-semibold text-gray-900 dark:text-white">{t("filters")}</h2>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-gray-900 dark:text-white">{t("filters")}</h2>
+              {!evidenceKey && (
+                <Link
+                  href="/search?from=%2Ftransactions"
+                  onNavigate={() => setFiltersOpen(false)}
+                  className="inline-flex min-h-9 items-center text-sm font-medium text-flow-primary"
+                >
+                  {t("operationSearchAdvanced")}
+                </Link>
+              )}
+            </div>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
               <div>
                 <p className="text-sm text-gray-500">{t("period")}</p>
@@ -1420,7 +1518,7 @@ export function TransactionsView() {
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !clearing && setConfirmClear(false)}>
           <div className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] dark:bg-[#18191E] sm:rounded-3xl" onClick={(event) => event.stopPropagation()}>
             <p className="text-sm text-gray-700 dark:text-gray-200">
-              {periodActive || categoryIds.length > 0 || manualQuery.trim() ? t("clearDespiteFilters") : t("clearAll")}
+              {advancedSearch || periodActive || categoryIds.length > 0 || manualQuery.trim() ? t("clearDespiteFilters") : t("clearAll")}
             </p>
             <div className="mt-4 flex gap-2">
               <button type="button" onClick={() => setConfirmClear(false)} disabled={clearing} className="h-11 flex-1 rounded-xl bg-gray-100 text-sm font-medium text-gray-900 dark:bg-white/10 dark:text-white">{t("cancel")}</button>

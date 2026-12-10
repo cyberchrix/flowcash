@@ -38,6 +38,15 @@ describe("incomeCategoryIds", () => {
 });
 
 describe("expenseCategoryChoices", () => {
+  it("uses the requested language for both levels of a category", () => {
+    const categories = [
+      { id: "car", name: "Auto et Moto", parentId: null, color: "#0EA5E9" },
+      { id: "insurance", name: "Car insurance", nameFr: "Assurance auto", parentId: "car", color: "#0EA5E9" },
+    ];
+    expect(expenseCategoryChoices(categories, "fr").map(({ label }) => label)).toEqual(["Auto et Moto · Assurance auto"]);
+    expect(expenseCategoryChoices(categories, "en").map(({ label }) => label)).toEqual(["Car · Car insurance"]);
+  });
+
   it("offers subcategories once the bank hierarchy exists", () => {
     const choices = expenseCategoryChoices([
       { id: "daily", name: "Vie quotidienne", parentId: null, color: "#111" },

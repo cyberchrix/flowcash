@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { DevicePinSettings } from "@/components/DevicePinSettings";
@@ -20,7 +21,7 @@ import { formatISODate, shiftAnchor } from "@/lib/finance/period";
 import { getTransactions, invalidateTransactionSync } from "@/lib/supabase/transactions";
 import { getCategories, createCategory, deleteCategory, resetCategoryCatalog, updateCategory } from "@/lib/supabase/categories";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
-import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon, Bars3Icon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon, Bars3Icon, MagnifyingGlassIcon, CalendarDaysIcon } from "@heroicons/react/24/outline";
 import { ColorPicker } from "@/components/ColorPicker";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useToast } from "@/contexts/ToastContext";
@@ -903,6 +904,14 @@ export default function ParametersPage() {
         )}
 
         <SettingsSection title={t("settingsFinances")}>
+          <Link
+            href="/expenses"
+            className="mb-4 flex min-h-12 items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-900 hover:bg-gray-50 dark:border-white/10 dark:bg-white/5 dark:text-gray-100 dark:hover:bg-white/10"
+          >
+            <CalendarDaysIcon aria-hidden="true" className="size-5 shrink-0 text-flow-primary" />
+            <span className="flex-1">{t("scheduledExpenses")}</span>
+            <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-gray-500 dark:text-gray-400" />
+          </Link>
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Salaire net */}
             <div>

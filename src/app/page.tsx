@@ -1,16 +1,17 @@
 "use client";
 
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowUpIcon, ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
+import { ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
 import { ForecastPopup } from "@/components/finance/ForecastPopup";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
+import { ScrollTopButton, SCROLL_TOP_THRESHOLD } from "@/components/finance/ScrollTopButton";
 import { AccountSelect } from "@/components/finance/AccountSelect";
 import { accountChoiceKey, accountKey, accountName, collectAccounts, openingApplies, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
@@ -18,7 +19,7 @@ import { BANK_SETUP_PATH, needsBankSetup } from "@/lib/bankSetup";
 import { PeriodAlertCard } from "@/components/finance/PeriodAlertCard";
 import { BudgetRiskCard } from "@/components/finance/BudgetRiskCard";
 import { CategoryDonutCard } from "@/components/finance/CategoryDonutCard";
-import { OperationsCard, type OperationSearchPeriod } from "@/components/finance/OperationsCard";
+import { OperationsCard } from "@/components/finance/OperationsCard";
 import { MonthLedgerCard } from "@/components/finance/MonthLedgerCard";
 import { ColumnBar, CategoryRing, ShareBar } from "@/components/finance/ShareBar";
 import { SavingsChart } from "@/components/finance/SavingsChart";
@@ -49,13 +50,12 @@ import { monthLedger } from "@/lib/finance/monthLedger";
 import { forecastBudgetsFromRows, forecastVariableSpending, variableSpendingTrend } from "@/lib/finance/variableForecast";
 import { categoryDonut } from "@/lib/finance/categoryDonut";
 import { monthFlowsFromTransactions, openingAccountKey, openingBalanceCents, openingFromBankBalance, openingRecordsForAccount, parseOpeningInput, salaryLeftCents, type MonthFlow, type MonthOpening } from "@/lib/finance/openingBalance";
-import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftCalendarMonths, shiftDate } from "@/lib/finance/period";
+import { formatISODate, inclusiveDays, PeriodUnit, rangeFor, shiftAnchor, shiftDate } from "@/lib/finance/period";
 import { accountPaydayRule } from "@/lib/finance/accountPayday";
 import { monthStartForRule, MonthStart, paydayByFundedMonth, salaryFetchStart, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { budgetHistoricalAverage, categoryAverageMonths, operationCountByCategory, savingsByMonth, spendByCategory, SpendingTransaction, totalsFor } from "@/lib/finance/spending";
 import { categoryRoot, incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { budgetWatchCategoryIds, categoryDisplayName, isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
-import { normalizeSearchText } from "@/lib/transactions/normalize";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDiscreet } from "@/hooks/useDiscreet";
@@ -140,7 +140,6 @@ export default function AnalyticsPage() {
   const wideWidgets = widgetBoard.wide;
   const [opsTab, setOpsTab] = useState<"posted" | "upcoming">("posted");
   const [operationsPage, setOperationsPage] = useState({ accountId: "", count: 5 });
-  const [operationsSearch, setOperationsSearch] = useState<{ query: string; period: OperationSearchPeriod }>({ query: "", period: "all" });
   const [spendFilter, setSpendFilter] = useState<string | null>(null);
   const [chartRange, setChartRange] = useState<{ start: string; end: string } | null>(null);
   const [chartYear, setChartYear] = useState<number | null>(null);
@@ -279,10 +278,6 @@ export default function AnalyticsPage() {
   const operationsHistory = useMemo(
     () => accountHistory.filter(({ date }) => date <= today).sort(newestOperationsFirst),
     [accountHistory, today],
-  );
-  const operationSearchText = useMemo(
-    () => new Map(operationsHistory.map(({ id, name, merchant }) => [id, normalizeSearchText(`${name} ${merchant}`)])),
-    [operationsHistory],
   );
   const paydayRule = useMemo(() => accountPaydayRule(user?.id ?? "", settled.selectedId), [user?.id, settled.selectedId]);
   const monthStart = monthStartForRule(defaultMonthStart, paydayRule);
@@ -732,7 +727,7 @@ export default function AnalyticsPage() {
         onScroll={(event) => {
           if (onCharts) return;
           const y = event.currentTarget.scrollTop;
-          setShowScrollTop(y > 240);
+          setShowScrollTop(y > SCROLL_TOP_THRESHOLD);
           if (balancingScroll.current) return;
           if (y > 0) keepCollapsed.current = false;
           if (keepCollapsed.current) return;
@@ -919,14 +914,7 @@ export default function AnalyticsPage() {
           const cardUpcoming = (view?.upcoming ?? upcoming).filter(({ label }) => !isVariableExpenseLabel(label));
           const cardKey = view?.key ?? monthKey;
           const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount, count: slice.count })));
-          const needle = onCharts ? "" : normalizeSearchText(operationsSearch.query);
-          const searchPeriod = operationsSearch.period;
-          const searchStart = onCharts || searchPeriod === "all" ? null
-            : searchPeriod === "30d" ? shiftDate(today, -29)
-            : shiftCalendarMonths(today, searchPeriod === "3m" ? -3 : -6);
           const posted = cardTransactions.filter((transaction) => {
-            if (searchStart && transaction.date < searchStart) return false;
-            if (needle && !operationSearchText.get(transaction.id)?.includes(needle)) return false;
             if (!spendFilter) return true;
             if (transaction.kind !== "expense") return false;
             if (!onCharts && transaction.currency !== currency) return false;
@@ -942,7 +930,7 @@ export default function AnalyticsPage() {
                 seeAll={t(opsTab === "posted" ? "seeAllOperations" : "seeAllScheduledExpenses")}
                 postedLabel={t("postedTab")}
                 upcomingLabel={t("upcomingTab")}
-                emptyPosted={t(needle || searchStart ? "noSearchResults" : "noTransactions")}
+                emptyPosted={t("noTransactions")}
                 emptyUpcoming={t("scheduledExpensesEmpty")}
                 clearFilterLabel={t("clearFilter")}
                 filterLabel={spendFilter == null ? null : spendFilter === "others" ? t("otherCategories") : (locale === "fr" ? cardSlices.find((slice) => slice.category.id === spendFilter)?.category.name : categoryDisplayName(cardSlices.find((slice) => slice.category.id === spendFilter)?.category ?? { name: "" })) || t("uncategorized")}
@@ -967,17 +955,6 @@ export default function AnalyticsPage() {
                 onMorePosted={!onCharts && posted.length > count
                   ? () => setOperationsPage({ accountId: settled.selectedId, count: count + 10 })
                   : undefined}
-                search={onCharts ? undefined : {
-                  ...operationsSearch,
-                  onQueryChange: (query) => startTransition(() => {
-                    setOperationsSearch((current) => ({ ...current, query }));
-                    setOperationsPage({ accountId: settled.selectedId, count: 5 });
-                  }),
-                  onSubmit: (query, period) => {
-                    setOperationsSearch({ query, period });
-                    setOperationsPage({ accountId: settled.selectedId, count: 5 });
-                  },
-                }}
                 upcoming={cardUpcoming.map((charge) => {
                   const category = categories.find((item) => item.id === charge.categoryId);
                   return {
@@ -1455,22 +1432,7 @@ export default function AnalyticsPage() {
         )}
       </main>
       {!onCharts && showScrollTop && (
-        <button
-          type="button"
-          aria-label={t("scrollToTop")}
-          title={t("scrollToTop")}
-          onClick={() => {
-            const main = mainRef.current;
-            if (!main) return;
-            keepCollapsed.current = false;
-            main.focus({ preventScroll: true });
-            const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            main.scrollTo({ top: 0, behavior: reducedMotion ? "instant" : "smooth" });
-          }}
-          className="absolute bottom-[calc(6.75rem+env(safe-area-inset-bottom))] left-6 z-30 grid size-11 place-items-center rounded-full border border-gray-200 bg-white text-gray-800 shadow-md hover:text-flow-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flow-primary motion-safe:animate-[scroll-top-in_180ms_ease-out_both] dark:border-white/10 dark:bg-[#262A35] dark:text-white dark:hover:text-[#C4B5FD] lg:bottom-8"
-        >
-          <ArrowUpIcon aria-hidden="true" className="size-5" />
-        </button>
+        <ScrollTopButton targetRef={mainRef} beforeScroll={() => { keepCollapsed.current = false; }} />
       )}
       <BottomNav />
       {editingTransaction && (

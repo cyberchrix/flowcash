@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { Cog6ToothIcon } from "@heroicons/react/24/outline";
 import { UserIcon } from "@heroicons/react/24/solid";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
@@ -39,7 +40,6 @@ export function Header({ title, center, trailing, month, isCurrentMonth, onCurre
   const [syncedAt, setSyncedAt] = useState<string | null>(() => (user && !isGuestUser(user.id) ? rememberedLatestImportAt(user.id) : null));
   const { discreet, toggleDiscreet } = useDiscreet();
   const [accountMenu, setAccountMenu] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const mobileAccountRef = useRef<HTMLDivElement>(null);
   const desktopAccountRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
@@ -58,7 +58,6 @@ export function Header({ title, center, trailing, month, isCurrentMonth, onCurre
 
   useEffect(() => {
     setAccountMenu(false);
-    setSearchOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -179,7 +178,6 @@ export function Header({ title, center, trailing, month, isCurrentMonth, onCurre
       aria-haspopup="menu"
       aria-label={t("myAccount")}
       onClick={() => {
-        setSearchOpen(false);
         setAccountMenu((open) => !open);
       }}
       className={home ? "flex h-10 w-10 items-center justify-center rounded-full bg-[linear-gradient(145deg,#6C8CFF_0%,#8B6CFF_58%,#A78BFA_100%)] text-[15px] font-semibold text-white transition-opacity duration-200 hover:opacity-90" : "flex h-9 w-9 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"}
@@ -253,10 +251,16 @@ export function Header({ title, center, trailing, month, isCurrentMonth, onCurre
           )}
         </div>
         <div className="min-w-0 flex-1">
-          {home ? null : center ?? (pageTitle ? <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing ? "text-left" : "text-center"}`}>{pageTitle}</h1> : null)}
+          {!home && (center ?? (pageTitle && (
+            <h1 className={`truncate text-[17px] font-semibold tracking-tight text-gray-900 dark:text-white ${trailing
+              ? "text-left"
+              : "pointer-events-none absolute inset-x-27 top-1/2 -translate-y-1/2 text-center lg:inset-x-16"}`}>
+              {pageTitle}
+            </h1>
+          )))}
         </div>
         {home && (month || syncLabel) && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1 px-14">
+          <div className="pointer-events-none absolute inset-x-27 top-1/2 flex -translate-y-1/2 flex-col items-center gap-1 lg:inset-x-16">
             {month && (
               <div className="flex max-w-full items-center justify-center gap-2">
                 <p
@@ -296,7 +300,18 @@ export function Header({ title, center, trailing, month, isCurrentMonth, onCurre
           </div>
         )}
         {trailing}
-        <OperationSearch open={searchOpen} onOpenChange={(next) => { setSearchOpen(next); if (next) setAccountMenu(false); }} />
+        {user && <OperationSearch inHistory={pathname === "/transactions"} />}
+        {user && (
+          <Link
+            href="/parameters"
+            aria-label={t("parameters")}
+            aria-current={pathname === "/parameters" ? "page" : undefined}
+            className="flex size-10 shrink-0 items-center justify-center rounded-full text-gray-500 hover:text-gray-900 aria-[current=page]:text-flow-primary dark:text-[#A6ADBE] dark:hover:text-white lg:hidden"
+            onClick={() => setAccountMenu(false)}
+          >
+            <Cog6ToothIcon aria-hidden="true" className="size-5" />
+          </Link>
+        )}
         <div className="relative hidden shrink-0 lg:block" ref={desktopAccountRef}>
           {renderAvatar()}
           {accountMenu && user && (
@@ -367,10 +382,10 @@ function SyncPill({ label, shown, onClick }: { label: string; shown: boolean; on
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex max-w-full items-center gap-2 truncate text-[13px] font-medium leading-none text-[#6B7280] transition duration-200 ease-out motion-reduce:transition-none dark:text-[#A6ADBE] ${shown ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-3 opacity-0"}`}
+      className={`inline-flex max-w-full items-center gap-2 text-center text-[13px] font-medium leading-tight text-[#6B7280] transition duration-200 ease-out motion-reduce:transition-none dark:text-[#A6ADBE] ${shown ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none -translate-y-3 opacity-0"}`}
     >
       <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#34D399]" />
-      <span className="truncate">{label}</span>
+      <span className="line-clamp-2 min-w-0">{label}</span>
     </button>
   );
 }
