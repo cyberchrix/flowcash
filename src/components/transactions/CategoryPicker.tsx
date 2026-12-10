@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import { useLocale } from "@/contexts/LocaleContext";
+import type { Locale } from "@/lib/i18n/messages";
 import { categoryBankLabel, categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { labelKeywords } from "@/lib/transactions/suggestCategory";
 
@@ -21,6 +22,10 @@ function fold(value: string) {
 
 function categoryText(category: PickerCategory) {
   return fold([category.name, categoryDisplayName(category), categoryBankLabel(category)].filter(Boolean).join(" "));
+}
+
+function localizedCategoryName(category: PickerCategory, locale: Locale) {
+  return locale === "fr" ? categoryBankLabel(category) || category.name : categoryDisplayName(category);
 }
 
 function titleWord(word: string) {
@@ -49,7 +54,7 @@ export function CategoryPicker({
   const currentParent = categories.find((category) => category.id === currentCategory?.parentId);
   const currentCategoryPath = [currentParent, currentCategory]
     .filter((category) => category !== undefined)
-    .map((category) => locale === "fr" ? categoryBankLabel(category) || category.name : categoryDisplayName(category))
+    .map((category) => localizedCategoryName(category, locale))
     .join(" › ");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState(currentCategoryId ?? "");
@@ -82,24 +87,24 @@ export function CategoryPicker({
       grouped.set(parentId, list);
     }
     for (const list of grouped.values()) {
-      list.sort((left, right) => categoryDisplayName(left).localeCompare(categoryDisplayName(right), "en"));
+      list.sort((left, right) => localizedCategoryName(left, locale).localeCompare(localizedCategoryName(right, locale), locale));
     }
     return grouped;
-  }, [categories, visibleIds]);
+  }, [categories, visibleIds, locale]);
 
   const renderBranch = (parentId: string | null, depth: number) => (
     (byParent.get(parentId) ?? []).map((category) => {
       const children = byParent.get(category.id) ?? [];
       const expanded = needle.length > 0 || openParents.has(category.id);
-      const french = categoryBankLabel(category);
-      const english = categoryDisplayName(category);
+      const name = localizedCategoryName(category, locale);
       return (
         <div key={category.id}>
           <div className="flex items-center gap-1" style={{ paddingLeft: depth * 16 }}>
             {children.length > 0 ? (
               <button
                 type="button"
-                aria-label={expanded ? `Collapse ${english}` : `Expand ${english}`}
+                aria-label={t(expanded ? "transactionCollapseCategory" : "transactionExpandCategory", { name })}
+                aria-expanded={expanded}
                 onClick={() => setOpenParents((current) => {
                   const next = new Set(current);
                   if (next.has(category.id)) next.delete(category.id);
@@ -120,10 +125,7 @@ export function CategoryPicker({
               className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1.5 text-left ${selectedId === category.id ? "bg-flow-primary/10" : ""}`}
             >
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />
-              <span className="min-w-0">
-                <span className="block truncate text-sm text-gray-900 dark:text-white">{english}</span>
-                {french && french !== english && <span className="block truncate text-[11px] text-gray-500">{french}</span>}
-              </span>
+              <span className="min-w-0 truncate text-sm text-gray-900 dark:text-white">{name}</span>
               {selectedId === category.id && <CheckIcon aria-hidden="true" className="ml-auto h-4 w-4 shrink-0 text-flow-primary" />}
             </button>
           </div>
@@ -137,7 +139,7 @@ export function CategoryPicker({
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 px-4 pb-4 sm:items-center" onClick={onClose}>
       <div
         role="dialog"
-        aria-label="Choose a category"
+        aria-label={t("transactionChooseCategory")}
         className="flex max-h-[85dvh] w-full max-w-md flex-col rounded-3xl bg-white p-4 dark:bg-[#18191E]"
         onClick={(event) => event.stopPropagation()}
       >
@@ -154,17 +156,17 @@ export function CategoryPicker({
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter in English or French"
-          aria-label="Filter categories"
+          placeholder={t("transactionFilterCategories")}
+          aria-label={t("transactionFilterCategories")}
           className="mt-3 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
         />
         <div className="mt-3 min-h-0 flex-1 overflow-y-auto">
           {renderBranch(null, 0)}
-          {(byParent.get(null) ?? []).length === 0 && <p className="px-2 text-sm text-gray-500">No categories match.</p>}
+          {(byParent.get(null) ?? []).length === 0 && <p className="px-2 text-sm text-gray-500">{t("transactionNoMatchingCategories")}</p>}
         </div>
         {words.length > 0 && (
           <div className="mt-3">
-            <p className="text-[11px] uppercase text-gray-500">Remember a word from the name</p>
+            <p className="text-[11px] uppercase text-gray-500">{t("transactionRememberCategoryWord")}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {words.map((word) => (
                 <button
@@ -181,7 +183,7 @@ export function CategoryPicker({
         )}
         <div className="mt-4 flex gap-2">
           <button type="button" onClick={onClose} className="flex-1 rounded-xl border border-gray-300 px-4 py-3 text-sm text-gray-700 dark:border-white/15 dark:text-gray-200">
-            Cancel
+            {t("cancel")}
           </button>
           <button
             type="button"
@@ -189,7 +191,7 @@ export function CategoryPicker({
             onClick={() => onSave(selectedId, selectedWord)}
             className="flex-1 rounded-xl bg-flow-primary px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
           >
-            {saving ? "Saving..." : "Save"}
+            {t(saving ? "settingsSaving" : "save")}
           </button>
         </div>
       </div>
