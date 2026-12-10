@@ -7,6 +7,7 @@ import { UserIcon } from "@heroicons/react/24/solid";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
+import { profileAvatar } from "@/lib/profileAvatar";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { Locale, MessageKey } from "@/lib/i18n/messages";
 import { loadLatestImportAt, rememberedLatestImportAt } from "@/lib/supabase/transactions";
@@ -146,6 +147,7 @@ export function Header({ title, center, trailing, month, isCurrentMonth, onCurre
 
   const provider = getProvider();
   const avatarUrl = getAvatarUrl();
+  const customAvatar = profileAvatar(user?.user_metadata.availo_avatar);
   const initialsColor = getInitialsColor();
 
   // Déterminer le style de bordure selon le provider
@@ -181,10 +183,12 @@ export function Header({ title, center, trailing, month, isCurrentMonth, onCurre
         setAccountMenu((open) => !open);
       }}
       className={home ? "flex h-10 w-10 items-center justify-center rounded-full bg-[linear-gradient(145deg,#6C8CFF_0%,#8B6CFF_58%,#A78BFA_100%)] text-[15px] font-semibold text-white transition-opacity duration-200 hover:opacity-90" : "flex h-9 w-9 items-center justify-center rounded-full shadow-flowSoft hover:opacity-90 transition-opacity"}
-      style={home || isGuestUser(user.id) ? undefined : getBorderStyle()}
+      style={home || customAvatar || isGuestUser(user.id) ? undefined : getBorderStyle()}
       title={t("myAccount")}
     >
-      {home ? <span>{getInitials()}</span> : (
+      {customAvatar ? (
+        <span aria-hidden="true" className="grid size-full place-items-center rounded-full bg-violet-100 text-xl dark:bg-violet-500/25">{customAvatar.icon}</span>
+      ) : home ? <span>{getInitials()}</span> : (
         <div className={isGuestUser(user.id) ? "h-full w-full" : getInnerClassName()}>
           {isGuestUser(user.id) ? (
             <div className="flex h-full w-full items-center justify-center rounded-full bg-[#6D4AFF] ring-2 ring-white dark:ring-[#C4B5FD]">

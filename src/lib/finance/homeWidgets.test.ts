@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { CHART_WIDGETS, DEFAULT_WIDE_WIDGETS, HOME_WIDGETS, NEW_HOME_WIDGETS, homeLayout, homeLayoutJson, savedLayoutVersion, visibleHomeWidgets } from "./homeWidgets";
+import { CHART_WIDGETS, DEFAULT_WIDE_WIDGETS, HOME_WIDGETS, homeLayout, homeLayoutJson, savedLayoutVersion, visibleHomeWidgets } from "./homeWidgets";
 
-const freshIds = new Set<string>(NEW_HOME_WIDGETS);
-const legacy = HOME_WIDGETS.filter((id) => !freshIds.has(id));
+const synthesis = ["balance", "operations"];
 
 describe("home widgets", () => {
   it("shows the default tiles when nothing is saved", () => {
-    expect(visibleHomeWidgets(homeLayout(null))).toEqual(["balance", "budgetRisk", "shortfall", "categoryDonut", "operations"]);
-    expect(visibleHomeWidgets(homeLayout("not json"))).toEqual(["balance", "budgetRisk", "shortfall", "categoryDonut", "operations"]);
-    expect(homeLayout(null).hidden).toEqual(legacy.filter((id) => id !== "shortfall" && id !== "budgetRisk"));
+    expect(visibleHomeWidgets(homeLayout(null))).toEqual(synthesis);
+    expect(visibleHomeWidgets(homeLayout("not json"))).toEqual(synthesis);
+    expect(homeLayout(null).hidden).toEqual(HOME_WIDGETS.filter((id) => !synthesis.includes(id)));
     expect(homeLayout(null).wide).toEqual(DEFAULT_WIDE_WIDGETS);
   });
 
@@ -17,7 +16,7 @@ describe("home widgets", () => {
       order: ["transactions", "forecast", "spending"],
       hidden: ["chart"],
     }));
-    expect(visibleHomeWidgets(layout)).toEqual(["balance", "budgetRisk", "shortfall", "categoryDonut", "operations"]);
+    expect(visibleHomeWidgets(layout)).toEqual(synthesis);
     expect(layout.order.slice(0, 6)).toEqual(["balance", "budgetRisk", "shortfall", "categoryDonut", "operations", "months"]);
     expect(layout.order[6]).toBe("transactions");
     expect(layout.order[7]).toBe("forecast");
@@ -34,7 +33,7 @@ describe("home widgets", () => {
       charts: { order: ["chart"], hidden: ["balance"], wide: [] },
     }));
     expect(layout.order.slice(0, 4)).toEqual(["transactions", "balance", "budgetRisk", "forecast"]);
-    expect(layout.hidden).toEqual(["balance", "forecast", "months", "categories", "transactions", "upcoming"]);
+    expect(visibleHomeWidgets(layout)).toEqual(synthesis);
     expect(layout.wide).toEqual(["transactions"]);
     expect(layout.charts.order[0]).toBe("chart");
     expect(layout.charts.order).toContain("budgetRisk");
@@ -49,7 +48,7 @@ describe("home widgets", () => {
       hidden: ["balance", "categories"],
       charts: { ...homeLayout(null).charts, hidden: ["months", "balance", "budgetRisk"] },
     }));
-    expect(visibleHomeWidgets(layout)).toContain("forecast");
+    expect(visibleHomeWidgets(layout)).toEqual(synthesis);
     expect(visibleHomeWidgets(layout)).not.toContain("transactions");
     expect(visibleHomeWidgets(layout)).not.toContain("upcoming");
     expect(visibleHomeWidgets(layout)).not.toContain("months");
@@ -57,6 +56,13 @@ describe("home widgets", () => {
     expect(visibleHomeWidgets(layout.charts)).not.toContain("balance");
     const customized = homeLayout(homeLayoutJson({ ...layout, hidden: layout.hidden.filter((id) => id !== "transactions") }));
     expect(visibleHomeWidgets(customized)).toContain("transactions");
+  });
+
+  it("simplifies a version 4 synthesis and preserves an existing charts layout", () => {
+    const charts = homeLayout(null).charts;
+    const layout = homeLayout(JSON.stringify({ version: 4, order: HOME_WIDGETS, hidden: ["balance"], charts }));
+    expect(visibleHomeWidgets(layout)).toEqual(synthesis);
+    expect(layout.charts).toEqual(charts);
   });
 
   it("keeps placement of the beta widget independent on both pages", () => {

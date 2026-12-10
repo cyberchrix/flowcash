@@ -19,7 +19,7 @@ export const HOME_WIDGETS = [
   "figures",
 ] as const;
 
-export const HOME_LAYOUT_VERSION = 4;
+export const HOME_LAYOUT_VERSION = 5;
 
 export type HomeWidget = (typeof HOME_WIDGETS)[number];
 
@@ -41,7 +41,7 @@ export const WIDGET_CATALOG: Record<HomeWidget, { label: MessageKey; beta?: bool
   figures: { label: "moreFigures" },
 };
 
-export const DEFAULT_WIDE_WIDGETS: HomeWidget[] = ["balance", "shortfall", "months", "forecast", "savings"];
+export const DEFAULT_WIDE_WIDGETS: HomeWidget[] = ["balance", "operations", "shortfall", "months", "forecast", "savings"];
 
 export const CHART_WIDGETS: HomeWidget[] = ["categoryDonut", "months", "chart", "savings"];
 
@@ -58,6 +58,7 @@ export type HomeLayout = WidgetBoard & {
 
 const WIDGET_IDS = new Set<string>(HOME_WIDGETS);
 const NEW_WIDGET_IDS = new Set<string>(NEW_HOME_WIDGETS);
+const HIDDEN_SYNTHESIS_WIDGETS = HOME_WIDGETS.filter((id) => id !== "balance" && id !== "operations");
 
 function isWidget(id: unknown): id is HomeWidget {
   return typeof id === "string" && WIDGET_IDS.has(id);
@@ -81,7 +82,7 @@ function freshLayout(): HomeLayout {
   return {
     version: HOME_LAYOUT_VERSION,
     order: [...HOME_WIDGETS],
-    hidden: HOME_WIDGETS.filter((id) => !NEW_WIDGET_IDS.has(id) && id !== "shortfall" && id !== "budgetRisk"),
+    hidden: [...HIDDEN_SYNTHESIS_WIDGETS],
     wide: [...DEFAULT_WIDE_WIDGETS],
     charts: freshCharts(),
   };
@@ -144,24 +145,16 @@ export function homeLayout(raw: string | null | undefined): HomeLayout {
       order.splice(order.indexOf("balance") + 1, 0, "budgetRisk");
     }
 
-    const hidden = new Set(saved.hidden);
-    if (!hidden.has("months")) {
-      hidden.add("months");
+    if (saved.version < 4 && !saved.hidden.includes("months")) {
       charts = { ...charts, hidden: charts.hidden.filter((id) => id !== "months") };
     }
-    if (!hidden.has("balance")) hidden.add("forecast");
-    if (!hidden.has("categoryDonut")) hidden.add("categories");
-    if (!hidden.has("operations")) {
-      hidden.add("transactions");
-      hidden.add("upcoming");
-    }
-    return { version: HOME_LAYOUT_VERSION, order, hidden: [...hidden], wide, charts };
+    return { version: HOME_LAYOUT_VERSION, order, hidden: [...HIDDEN_SYNTHESIS_WIDGETS], wide, charts };
   }
   const legacy = withEveryWidget(saved.order).filter((id) => !NEW_WIDGET_IDS.has(id) && id !== "shortfall" && id !== "months" && id !== "budgetRisk");
   return {
     version: HOME_LAYOUT_VERSION,
     order: ["balance", "budgetRisk", "shortfall", ...NEW_HOME_WIDGETS.filter((id) => id !== "balance"), "months", ...legacy],
-    hidden: ["months", ...legacy],
+    hidden: [...HIDDEN_SYNTHESIS_WIDGETS],
     wide,
     charts,
   };

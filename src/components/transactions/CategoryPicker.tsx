@@ -3,8 +3,7 @@
 import { useMemo, useState } from "react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import { useLocale } from "@/contexts/LocaleContext";
-import type { Locale } from "@/lib/i18n/messages";
-import { categoryBankLabel, categoryDisplayName } from "@/lib/transactions/categoryNames";
+import { isBankOperationCode, legacyCategoryDuplicates, localizedCategoryName } from "@/lib/transactions/categoryNames";
 import { labelKeywords } from "@/lib/transactions/suggestCategory";
 
 export type PickerCategory = {
@@ -21,11 +20,7 @@ function fold(value: string) {
 }
 
 function categoryText(category: PickerCategory) {
-  return fold([category.name, categoryDisplayName(category), categoryBankLabel(category)].filter(Boolean).join(" "));
-}
-
-function localizedCategoryName(category: PickerCategory, locale: Locale) {
-  return locale === "fr" ? categoryBankLabel(category) || category.name : categoryDisplayName(category);
+  return fold([category.name, localizedCategoryName(category, "en"), localizedCategoryName(category, "fr"), category.nameEn, category.nameFr].filter(Boolean).join(" "));
 }
 
 function titleWord(word: string) {
@@ -50,8 +45,14 @@ export function CategoryPicker({
   onSave: (categoryId: string, keyword: string | null) => void;
 }) {
   const { locale, t } = useLocale();
+  const duplicates = useMemo(() => legacyCategoryDuplicates(categories), [categories]);
+  const selectableCategories = useMemo(() => {
+    const parents = new Set(categories.map(({ parentId }) => parentId));
+    return categories.filter(({ id, name }) => parents.has(id) || !isBankOperationCode(name));
+  }, [categories]);
   const currentCategory = categories.find((category) => category.id === currentCategoryId);
   const currentParent = categories.find((category) => category.id === currentCategory?.parentId);
+  const visibleCurrentCategory = currentCategoryId ? categories.find(({ id }) => id === duplicates.get(currentCategoryId)) ?? currentCategory : undefined;
   const currentCategoryPath = [currentParent, currentCategory]
     .filter((category) => category !== undefined)
     .map((category) => localizedCategoryName(category, locale))
@@ -60,26 +61,28 @@ export function CategoryPicker({
   const [selectedId, setSelectedId] = useState(currentCategoryId ?? "");
   const [selectedWord, setSelectedWord] = useState<string | null>(null);
   const [openParents, setOpenParents] = useState<Set<string>>(
-    () => new Set(currentCategory?.parentId ? [currentCategory.parentId] : []),
+    () => new Set(visibleCurrentCategory?.parentId ? [visibleCurrentCategory.parentId] : []),
   );
+  const visibleSelectedId = duplicates.get(selectedId) ?? selectedId;
   const words = useMemo(() => labelKeywords(label), [label]);
   const needle = fold(query);
 
   const visibleIds = useMemo(() => {
     if (!needle) return null;
-    const matches = new Set(categories.filter((category) => categoryText(category).includes(needle)).map((category) => category.id));
+    const matches = new Set(selectableCategories.filter((category) => categoryText(category).includes(needle)).map(({ id }) => duplicates.get(id) ?? id));
     const ids = new Set(matches);
-    for (const category of categories) {
+    for (const category of selectableCategories) {
       if (category.parentId && matches.has(category.parentId)) ids.add(category.id);
       if (category.parentId && matches.has(category.id)) ids.add(category.parentId);
     }
     return ids;
-  }, [categories, needle]);
+  }, [selectableCategories, duplicates, needle]);
 
   const byParent = useMemo(() => {
-    const ids = new Set(categories.map((category) => category.id));
+    const ids = new Set(selectableCategories.map((category) => category.id));
     const grouped = new Map<string | null, PickerCategory[]>();
-    for (const category of categories) {
+    for (const category of selectableCategories) {
+      if (duplicates.has(category.id)) continue;
       if (visibleIds && !visibleIds.has(category.id)) continue;
       const parentId = category.parentId && ids.has(category.parentId) ? category.parentId : null;
       const list = grouped.get(parentId) ?? [];
@@ -90,7 +93,7 @@ export function CategoryPicker({
       list.sort((left, right) => localizedCategoryName(left, locale).localeCompare(localizedCategoryName(right, locale), locale));
     }
     return grouped;
-  }, [categories, visibleIds, locale]);
+  }, [selectableCategories, duplicates, visibleIds, locale]);
 
   const renderBranch = (parentId: string | null, depth: number) => (
     (byParent.get(parentId) ?? []).map((category) => {
@@ -120,13 +123,13 @@ export function CategoryPicker({
             )}
             <button
               type="button"
-              aria-pressed={selectedId === category.id}
+              aria-pressed={visibleSelectedId === category.id}
               onClick={() => setSelectedId(category.id)}
-              className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1.5 text-left ${selectedId === category.id ? "bg-flow-primary/10" : ""}`}
+              className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1.5 text-left ${visibleSelectedId === category.id ? "bg-flow-primary/10" : ""}`}
             >
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />
               <span className="min-w-0 truncate text-sm text-gray-900 dark:text-white">{name}</span>
-              {selectedId === category.id && <CheckIcon aria-hidden="true" className="ml-auto h-4 w-4 shrink-0 text-flow-primary" />}
+              {visibleSelectedId === category.id && <CheckIcon aria-hidden="true" className="ml-auto h-4 w-4 shrink-0 text-flow-primary" />}
             </button>
           </div>
           {expanded && renderBranch(category.id, depth + 1)}

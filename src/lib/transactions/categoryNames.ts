@@ -1,3 +1,5 @@
+import type { Locale } from "@/lib/i18n/messages";
+
 export type NamedCategory = {
   name: string;
   nameEn?: string | null;
@@ -75,6 +77,64 @@ function fold(value: string) {
 }
 
 const ENGLISH_BY_FRENCH = new Map(TRANSLATIONS.map(([french, english]) => [fold(french), english]));
+const FRENCH_BY_ENGLISH = new Map(TRANSLATIONS.map(([french, english]) => [fold(english), french]));
+
+const LEGACY_DISPLAY_NAMES: Record<string, Record<Locale, string>> = {
+  "bank fees": { fr: "Frais bancaires", en: "Bank fees" },
+  "car insurance": { fr: "Assurance auto", en: "Car insurance" },
+  "cash withdrawals": { fr: "Retraits d’espèces", en: "Cash withdrawals" },
+  "child support": { fr: "Pension alimentaire", en: "Child support" },
+  "convenience store": { fr: "Commerce de proximité", en: "Convenience store" },
+  other: { fr: "Autres dépenses", en: "Other expenses" },
+  shopping: { fr: "Achats", en: "Shopping" },
+  transfers: { fr: "Virements", en: "Transfers" },
+  veterinary: { fr: "Frais vétérinaires", en: "Veterinary expenses" },
+  card: { fr: "Paiement par carte", en: "Card payment" },
+  deferred_debit_card: { fr: "Carte à débit différé", en: "Deferred debit card" },
+  direct_debit: { fr: "Prélèvement", en: "Direct debit" },
+  transfer: { fr: "Virement", en: "Transfer" },
+  withdrawal: { fr: "Retrait d’espèces", en: "Cash withdrawal" },
+  unknown: { fr: "Inconnu", en: "Unknown" },
+};
+
+const BANK_OPERATION_CODES = new Set(["card", "deferred_debit_card", "direct_debit", "transfer", "withdrawal"]);
+
+export function isBankOperationCode(name: string) {
+  return BANK_OPERATION_CODES.has(fold(name));
+}
+
+export function localizedCategoryName(category: NamedCategory, locale: Locale) {
+  const name = locale === "fr" ? categoryBankLabel(category) || category.name : categoryDisplayName(category);
+  const key = fold(name);
+  return LEGACY_DISPLAY_NAMES[key]?.[locale] ?? (locale === "fr" ? FRENCH_BY_ENGLISH.get(key) : undefined) ?? name;
+}
+
+export function legacyCategoryDuplicates(categories: (NamedCategory & { id: string; parentId: string | null })[]) {
+  const parents = new Set(categories.map(({ parentId }) => parentId));
+  const groups = new Map<string, typeof categories>();
+  for (const category of categories) {
+    const name = fold(category.name);
+    const translated = categoryEnglishName(category.name);
+    if (!translated && !FRENCH_BY_ENGLISH.has(name) && !Object.hasOwn(LEGACY_DISPLAY_NAMES, name)) continue;
+    const key = name === "child support" ? "support payments" : fold(translated ?? name);
+    const group = groups.get(key) ?? [];
+    group.push(category);
+    groups.set(key, group);
+  }
+
+  const duplicates = new Map<string, string>();
+  for (const group of groups.values()) {
+    const inTree = group.filter(({ id, parentId }) => parentId !== null || parents.has(id));
+    if (inTree.length > 1) continue;
+    const canonical = inTree[0] ?? group.find(({ name }) => categoryEnglishName(name)) ?? group[0];
+    for (const category of group) {
+      if (category.id !== canonical.id && !categoryEnglishName(category.name)) {
+        duplicates.set(category.id, canonical.id);
+      }
+    }
+  }
+  return duplicates;
+}
 
 export function categoryEnglishName(frenchName: string) {
   return ENGLISH_BY_FRENCH.get(fold(frenchName)) ?? null;

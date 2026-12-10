@@ -9,8 +9,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/lib/supabase";
 import { GUEST_USER_ID, leaveGuest } from "@/lib/guest/session";
 import { useLocale } from "@/contexts/LocaleContext";
-import { ArrowRightOnRectangleIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArrowRightOnRectangleIcon, TrashIcon, UserIcon } from "@heroicons/react/24/outline";
 import { DemoLink } from "@/components/DemoLink";
+import { profileAvatar, profileAvatars } from "@/lib/profileAvatar";
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic';
@@ -24,6 +25,8 @@ export default function AccountPage() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
 
   useEffect(() => {
     setLoading(false);
@@ -99,6 +102,19 @@ export default function AccountPage() {
   }
 
   const confirmWord = t("deleteConfirmWord");
+  const currentAvatar = profileAvatar(user.user_metadata.availo_avatar);
+  const saveAvatar = async (id: string | null) => {
+    setSavingAvatar(true);
+    setAvatarError(false);
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { availo_avatar: id } });
+      if (error) setAvatarError(true);
+    } catch {
+      setAvatarError(true);
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
 
   return (
     <>
@@ -108,6 +124,32 @@ export default function AccountPage() {
 
       <main className="min-h-0 flex-1 space-y-6 overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4">
         {/* Section Informations du compte */}
+        {user.id !== GUEST_USER_ID && (
+          <fieldset disabled={savingAvatar} aria-busy={savingAvatar} className="rounded-[28px] border border-gray-200 bg-white px-6 py-5 dark:border-transparent dark:bg-white/2">
+            <legend className="sr-only">{t("profileAvatar")}</legend>
+            <h2 className="mb-3 text-sm font-semibold text-gray-900 dark:text-white">{t("profileAvatar")}</h2>
+            <div className="flex flex-wrap gap-2">
+              {[{ id: null, icon: null, label: "avatarDefault" as const }, ...profileAvatars].map(({ id, icon, label }) => {
+                const selected = (currentAvatar?.id ?? null) === id;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-label={t(label)}
+                    aria-pressed={selected}
+                    title={t(label)}
+                    onClick={() => { if (!selected) void saveAvatar(id); }}
+                    className={`grid size-12 place-items-center rounded-full text-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flow-primary disabled:opacity-60 ${selected ? "bg-violet-100 ring-2 ring-flow-primary dark:bg-violet-500/30" : "bg-gray-100 hover:bg-violet-100 dark:bg-white/10 dark:hover:bg-violet-500/20"}`}
+                  >
+                    {icon ? <span aria-hidden="true">{icon}</span> : <UserIcon aria-hidden="true" className="size-5 text-gray-600 dark:text-gray-300" />}
+                  </button>
+                );
+              })}
+            </div>
+            {avatarError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{t("profileAvatarSaveError")}</p>}
+          </fieldset>
+        )}
+
         <div
           className="rounded-[28px] bg-white dark:bg-white/2 border border-gray-200 dark:border-transparent px-6 py-5"
           style={{

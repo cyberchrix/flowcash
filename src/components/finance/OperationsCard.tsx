@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { UpcomingCharge } from "@/lib/finance/budget";
 
@@ -31,6 +32,7 @@ export function OperationsCard({
   money,
   onClearFilter,
   onEditPosted,
+  onMorePosted,
 }: {
   title: string;
   seeAll: string;
@@ -44,12 +46,27 @@ export function OperationsCard({
   onTab: (tab: "posted" | "upcoming") => void;
   posted: PostedRow[];
   upcoming: (UpcomingCharge & { iconName: string; color: string })[];
-  postedHref: string;
+  postedHref?: string;
   upcomingHref: string;
   money: (cents: number) => string;
   onClearFilter: () => void;
   onEditPosted?: (id: string) => void;
+  onMorePosted?: () => void;
 }) {
+  const loadMoreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (tab !== "posted" || !sentinel || !onMorePosted) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      observer.disconnect();
+      onMorePosted();
+    });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [tab, onMorePosted, posted.length]);
+
+  const seeAllHref = tab === "posted" ? postedHref : upcomingHref;
   const PostedRowElement = onEditPosted ? "button" : "div";
   const signed = (cents: number) => {
     const text = money(Math.abs(cents));
@@ -120,12 +137,15 @@ export function OperationsCard({
         ))}
         {tab === "upcoming" && upcoming.length === 0 && <p className="py-3 text-sm text-gray-500">{emptyUpcoming}</p>}
       </div>
-      <Link
-        href={tab === "posted" ? postedHref : upcomingHref}
-        className="inline-flex min-h-11 items-center text-sm font-medium text-flow-primary hover:underline"
-      >
-        {seeAll}
-      </Link>
+      {tab === "posted" && onMorePosted && <div ref={loadMoreRef} className="h-px" aria-hidden="true" />}
+      {seeAllHref && (
+        <Link
+          href={seeAllHref}
+          className="inline-flex min-h-11 items-center text-sm font-medium text-flow-primary hover:underline"
+        >
+          {seeAll}
+        </Link>
+      )}
     </section>
   );
 }

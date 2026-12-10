@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
+import { ArrowUpIcon, ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { BottomNav } from "@/components/BottomNav";
@@ -131,25 +131,23 @@ export default function AnalyticsPage() {
   const widgetOrder = useMemo(() => visibleHomeWidgets(widgetBoard), [widgetBoard]);
   const wideWidgets = widgetBoard.wide;
   const [opsTab, setOpsTab] = useState<"posted" | "upcoming">("posted");
+  const [operationsPage, setOperationsPage] = useState({ accountId: "", count: 5 });
   const [spendFilter, setSpendFilter] = useState<string | null>(null);
   const [chartRange, setChartRange] = useState<{ start: string; end: string } | null>(null);
   const [chartYear, setChartYear] = useState<number | null>(null);
   const [balanceMonth, setBalanceMonth] = useState("");
   const [balanceBaseline, setBalanceBaseline] = useState(0);
-  const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
   const balanceFolded = useRef(false);
   const [balanceCollapsed, setBalanceCollapsed] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const balanceStickyRef = useRef<HTMLDivElement>(null);
   const balancingScroll = useRef(false);
   const keepCollapsed = useRef(false);
-  const wheelX = useRef(0);
-  const swipeLock = useRef(0);
   const unit: PeriodUnit = "month";
   const [anchor, setAnchor] = useState(() => formatISODate(new Date()));
   const [forecastOpen, setForecastOpen] = useState(false);
   const [assistantForecastMonth, setAssistantForecastMonth] = useState<string | null>(null);
-  const [anchorReady, setAnchorReady] = useState(false);
   const initialPaydayAnchor = useRef(true);
   const [loading, setLoading] = useState(true);
   const currency = "EUR";
@@ -164,21 +162,7 @@ export default function AnalyticsPage() {
   }, [user]);
 
   useEffect(() => {
-    const stored = sessionStorage.getItem("availo.analytics-month");
-    if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) {
-      initialPaydayAnchor.current = false;
-      setAnchor(stored);
-    }
-    setAnchorReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (!anchorReady) return;
-    sessionStorage.setItem("availo.analytics-month", anchor);
-  }, [anchor, anchorReady]);
-
-  useEffect(() => {
-    if (onCharts || !user || !anchorReady) return;
+    if (onCharts || !user) return;
     const openAssistantForecast = () => {
       const raw = sessionStorage.getItem(ASSISTANT_FORECAST_KEY);
       if (!raw) return;
@@ -196,15 +180,15 @@ export default function AnalyticsPage() {
     openAssistantForecast();
     window.addEventListener(ASSISTANT_FORECAST_KEY, openAssistantForecast);
     return () => window.removeEventListener(ASSISTANT_FORECAST_KEY, openAssistantForecast);
-  }, [anchorReady, onCharts, user]);
+  }, [onCharts, user]);
 
+  const today = formatISODate(new Date());
   const range = rangeFor(unit, anchor, 1);
   const previousAnchor = shiftAnchor(unit, anchor, -1, 1);
   const previousRange = rangeFor(unit, previousAnchor, 1);
   const storedPaydayRule = accountPaydayRule(user?.id ?? "");
-  const fetchEnd = onCharts ? "2099-12-31" : storedPaydayRule && storedPaydayRule.kind !== "calendar"
-    ? shiftAnchor("month", range.end, 2)
-    : range.end;
+  const rangeEnd = storedPaydayRule && storedPaydayRule.kind !== "calendar" ? shiftAnchor("month", range.end, 2) : range.end;
+  const fetchEnd = onCharts ? "2099-12-31" : rangeEnd < today ? today : rangeEnd;
 
   useEffect(() => {
     if (!user) return;
@@ -221,7 +205,8 @@ export default function AnalyticsPage() {
     let active = true;
     const load = async () => {
       if (!user) return;
-      setMonthStart(await loadMonthStart(user.id));
+      const savedMonthStart = await loadMonthStart(user.id);
+      setMonthStart(savedMonthStart);
       setCategoryView(await loadCategoryView(user.id));
       const historyStart = ["2000-01-01", salaryFetchStart(range, unit), salaryFetchStart(previousRange, unit)].sort()[0];
       const [categoryRows, rows, budgetRows, expenseRows, openingRows] = await Promise.all([
@@ -240,14 +225,19 @@ export default function AnalyticsPage() {
       setHistory(mapped);
       if (!onCharts && initialPaydayAnchor.current) {
         initialPaydayAnchor.current = false;
-        const selected = localStorage.getItem(accountChoiceKey(user.id, "selected"));
+        const { selectedId: selected } = settleAccounts(
+          collectAccounts(mapped),
+          localStorage.getItem(accountChoiceKey(user.id, "selected")),
+          localStorage.getItem(accountChoiceKey(user.id, "default")),
+        );
         const rule = accountPaydayRule(user.id, selected);
-        if (selected && rule && rule.kind !== "calendar") {
-          const accountRows = mapped.filter((row) => row.accountId === selected);
+        const start = monthStartForRule(savedMonthStart, rule);
+        if (start === "salary") {
+          const accountRows = selected ? mapped.filter((row) => row.accountId === selected) : mapped;
           const salaryIds = incomeCategoryIds(categoryRows.map((row) => ({ id: row.id, name: row.name, parentId: row.parent_id })));
           const dates = paydayByFundedMonth(accountRows, salaryIds, rule);
-          const current = transactionMonth(formatISODate(new Date()), dates, "salary", rule);
-          setAnchor(`${current}-01`);
+          const current = transactionMonth(today, dates, start, rule);
+          if (current !== anchor.slice(0, 7)) setAnchor(`${current}-01`);
         }
       }
       setLoading(false);
@@ -262,7 +252,7 @@ export default function AnalyticsPage() {
     };
     load();
     return () => { active = false; };
-  }, [user, onCharts, range.start, fetchEnd, previousRange.start, previousRange.end, historyRevision]);
+  }, [user, onCharts, range.start, fetchEnd, previousRange.start, previousRange.end, historyRevision, today]);
 
   const { selectedId, defaultId, selectAccount, ensureChoice } = useAccountChoice();
   const accounts = useMemo(() => rememberAccounts(user?.id ?? "", collectAccounts(history)), [history, user?.id]);
@@ -309,7 +299,6 @@ export default function AnalyticsPage() {
     [accounts.length, openings, settled.defaultId, settled.selectedId],
   );
   const beforePayday = openingBalanceCents(monthKey, flows, openingMap);
-  const today = formatISODate(new Date());
   const periodDebits = transactions.map((transaction) => ({ ...transaction, merchant: `${transaction.merchant} ${transaction.name}` }));
   const { upcoming, paid } = fixedChargeStatus(
     charges,
@@ -706,24 +695,8 @@ export default function AnalyticsPage() {
   };
 
   return (
-    <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
-      <Header
-        month={onCharts ? undefined : `${formatMonthName(monthKey, locale)} ${monthKey.slice(0, 4)}`}
-        isCurrentMonth={periodKind === "current"}
-        onCurrentMonth={async () => {
-          let currentMonth = monthOf(today);
-          if (monthStart === "salary" && fetchEnd < today) {
-            try {
-              const rows = await getTransactions(user.id, { start: today.slice(0, 7) + "-01", end: today });
-              const currentRows = rows.map(toHistoryRow).filter((row) => !settled.selectedId || row.accountId === settled.selectedId);
-              currentMonth = transactionMonth(today, paydayByFundedMonth(currentRows, salaryCategoryIds, paydayRule), monthStart, paydayRule);
-            } catch {
-              // The loaded history still provides a navigation target if the read fails.
-            }
-          }
-          setAnchor((current) => current === anchor ? `${currentMonth}-01` : current);
-        }}
-      />
+    <div className="relative mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F5F7FA] px-4 dark:bg-[#0B0C10] lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none">
+      <Header />
       {!onCharts && forecastPath && (
         <ForecastPopup
           open={forecastOpen}
@@ -744,9 +717,12 @@ export default function AnalyticsPage() {
       )}
       <main
         ref={mainRef}
+        tabIndex={-1}
         onScroll={(event) => {
-          if (onCharts || balancingScroll.current) return;
+          if (onCharts) return;
           const y = event.currentTarget.scrollTop;
+          setShowScrollTop(y > 240);
+          if (balancingScroll.current) return;
           if (y > 0) keepCollapsed.current = false;
           if (keepCollapsed.current) return;
           const next = balanceFolded.current ? y > 0 : y > 96;
@@ -755,53 +731,12 @@ export default function AnalyticsPage() {
           setBalanceCollapsed(next);
         }}
         className="flex min-h-0 flex-1 touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto pt-[var(--availo-header)] pb-[calc(6.25rem+env(safe-area-inset-bottom))] [overflow-anchor:none] lg:grid lg:grid-cols-2 lg:pb-[max(1rem,env(safe-area-inset-bottom))] lg:content-start"
-        onPointerDown={(event) => {
-          if (onCharts || balanceOpen || averageCategoryId || event.pointerType !== "touch") return;
-          swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
-        }}
-        onPointerMove={(event) => {
-          const start = swipe.current;
-          if (!start || event.pointerId !== start.id) return;
-          const dx = event.clientX - start.x;
-          const dy = event.clientY - start.y;
-          if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) swipe.current = null;
-        }}
-        onPointerUp={(event) => {
-          const start = swipe.current;
-          swipe.current = null;
-          if (onCharts || !start || event.pointerId !== start.id || balanceOpen || averageCategoryId) return;
-          const dx = event.clientX - start.x;
-          const dy = event.clientY - start.y;
-          if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) || Date.now() < swipeLock.current) return;
-          swipeLock.current = Date.now() + 450;
-          setAnchor((current) => shiftAnchor(unit, current, dx < 0 ? 1 : -1, 1));
-        }}
-        onPointerCancel={() => {
-          swipe.current = null;
-        }}
         onWheel={(event) => {
           if (!onCharts && balanceFolded.current && event.currentTarget.scrollTop <= 0 && event.deltaY < 0) {
             keepCollapsed.current = false;
             balanceFolded.current = false;
             setBalanceCollapsed(false);
           }
-          if (onCharts || balanceOpen || averageCategoryId || Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-            wheelX.current = 0;
-            return;
-          }
-          // A trackpad swipe keeps sending events after the first step. Hold the
-          // lock until that gesture goes quiet so it moves only one month.
-          if (Date.now() < swipeLock.current) {
-            wheelX.current = 0;
-            swipeLock.current = Date.now() + 500;
-            return;
-          }
-          wheelX.current += event.deltaX;
-          if (Math.abs(wheelX.current) < 70) return;
-          const direction = wheelX.current > 0 ? 1 : -1;
-          wheelX.current = 0;
-          swipeLock.current = Date.now() + 500;
-          setAnchor((current) => shiftAnchor(unit, current, direction, 1));
         }}
       >
         {widgetOrder.includes("balance") && !onCharts && (
@@ -962,11 +897,20 @@ export default function AnalyticsPage() {
         })()}
         {widgetOrder.includes("operations") && (() => {
           const view = onCharts ? chartView : null;
-          const cardTransactions = view?.transactions ?? transactions;
+          const cardTransactions = onCharts ? view?.transactions ?? transactions
+            : spendFilter ? transactions : accountHistory.filter((row) => row.date <= today);
           const cardSlices = view?.slices ?? slices;
           const cardUpcoming = (view?.upcoming ?? upcoming).filter(({ label }) => !isVariableExpenseLabel(label));
           const cardKey = view?.key ?? monthKey;
           const donut = categoryDonut(cardSlices.map((slice) => ({ id: slice.category.id, amountCents: slice.amount, count: slice.count })));
+          const posted = cardTransactions.filter((transaction) => {
+            if (!spendFilter) return true;
+            if (transaction.kind !== "expense") return false;
+            if (!onCharts && transaction.currency !== currency) return false;
+            const id = transaction.categoryId ?? "none";
+            return spendFilter === "others" ? donut.otherIds.includes(id) : id === spendFilter;
+          }).sort((left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id));
+          const count = !onCharts && operationsPage.accountId === settled.selectedId ? operationsPage.count : 5;
           return (
             <div className={wideWidgets.includes("operations") ? "lg:col-span-2" : ""} style={{ order: widgetOrder.indexOf("operations") }}>
               <OperationsCard
@@ -983,17 +927,8 @@ export default function AnalyticsPage() {
                   setOpsTab(next);
                   if (next === "upcoming") setSpendFilter(null);
                 }}
-                posted={cardTransactions
-                  .filter((transaction) => {
-                    if (!spendFilter) return true;
-                    if (transaction.kind !== "expense") return false;
-                    if (!onCharts && transaction.currency !== currency) return false;
-                    const id = transaction.categoryId ?? "none";
-                    if (spendFilter === "others") return donut.otherIds.includes(id);
-                    return id === spendFilter;
-                  })
-                  .sort((left, right) => right.date.localeCompare(left.date) || right.id.localeCompare(left.id))
-                  .slice(0, 5)
+                posted={posted
+                  .slice(0, count)
                   .map((transaction) => {
                     const category = categories.find((item) => item.id === transaction.categoryId);
                     return {
@@ -1005,13 +940,18 @@ export default function AnalyticsPage() {
                       color: category?.color ?? "#6B7280",
                     };
                   })}
+                onMorePosted={!onCharts && posted.length > count
+                  ? () => setOperationsPage({ accountId: settled.selectedId, count: count + 10 })
+                  : undefined}
                 upcoming={cardUpcoming.slice(0, 10).map((charge) => ({
                   ...charge,
                   due: formatDayMonth(charge.due, locale),
                   iconName: charge.label,
                   color: "#6D4AFF",
                 }))}
-                postedHref={!onCharts && spendFilter ? synthesisCategoryHref(cardKey, spendFilter, donut.otherIds) : `/transactions?month=${cardKey}${spendFilter && spendFilter !== "others" ? `&category=${spendFilter}` : ""}${spendFilter === "others" ? `&categories=${donut.otherIds.join(",")}` : ""}`}
+                postedHref={onCharts
+                  ? `/transactions?month=${cardKey}${spendFilter && spendFilter !== "others" ? `&category=${spendFilter}` : ""}${spendFilter === "others" ? `&categories=${donut.otherIds.join(",")}` : ""}`
+                  : undefined}
                 upcomingHref={`/transactions?month=${cardKey}&tab=upcoming`}
                 money={money}
                 onClearFilter={() => setSpendFilter(null)}
@@ -1476,6 +1416,24 @@ export default function AnalyticsPage() {
           </div>
         )}
       </main>
+      {!onCharts && showScrollTop && (
+        <button
+          type="button"
+          aria-label={t("scrollToTop")}
+          title={t("scrollToTop")}
+          onClick={() => {
+            const main = mainRef.current;
+            if (!main) return;
+            keepCollapsed.current = false;
+            main.focus({ preventScroll: true });
+            const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            main.scrollTo({ top: 0, behavior: reducedMotion ? "instant" : "smooth" });
+          }}
+          className="absolute bottom-[calc(6.25rem+env(safe-area-inset-bottom))] left-4 z-30 grid size-11 place-items-center rounded-full border border-gray-200 bg-white text-gray-800 shadow-md hover:text-flow-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flow-primary dark:border-white/10 dark:bg-[#262A35] dark:text-white dark:hover:text-[#C4B5FD] lg:bottom-6"
+        >
+          <ArrowUpIcon aria-hidden="true" className="size-5" />
+        </button>
+      )}
       <BottomNav />
       {editingTransaction && (
         <CategoryPicker
