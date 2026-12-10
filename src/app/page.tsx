@@ -978,7 +978,7 @@ export default function AnalyticsPage() {
                     setOperationsPage({ accountId: settled.selectedId, count: 5 });
                   },
                 }}
-                upcoming={cardUpcoming.slice(0, 10).map((charge) => ({
+                upcoming={cardUpcoming.map((charge) => ({
                   ...charge,
                   due: formatDayMonth(charge.due, locale),
                   iconName: charge.label,
