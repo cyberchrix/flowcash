@@ -1,7 +1,6 @@
 "use client";
 
 import { Header } from "@/components/Header";
-import { BottomNav } from "@/components/BottomNav";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useModal } from "@/contexts/ModalContext";
 
@@ -28,7 +27,6 @@ export default function AddExpensePage() {
         </div>
       </main>
 
-      <BottomNav />
     </div>
     </>
   );

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
-import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/lib/supabase";
 import { GUEST_USER_ID, leaveGuest } from "@/lib/guest/session";
@@ -293,7 +292,6 @@ export default function AccountPage() {
         )}
       </main>
 
-      <BottomNav />
     </div>
     </>
   );

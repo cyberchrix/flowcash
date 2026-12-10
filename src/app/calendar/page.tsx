@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
-import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { getFixedExpenses } from "@/lib/supabase/expenses";
 import { getDayOfMonth, ordinal } from "@/lib/date";
@@ -232,7 +231,6 @@ export default function CalendarPage() {
           )}
         </main>
 
-        <BottomNav />
       </div>
     </>
   );

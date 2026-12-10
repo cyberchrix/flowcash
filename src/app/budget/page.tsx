@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
-import { BottomNav } from "@/components/BottomNav";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { BudgetThresholdManager } from "@/components/finance/BudgetThresholdManager";
 import { BudgetAverageLabel } from "@/components/finance/BudgetAverageLabel";
@@ -443,7 +442,6 @@ export default function BudgetPage() {
           ))}
         </section>
       </main>
-      <BottomNav />
 
       {managing && (
         <BudgetThresholdManager

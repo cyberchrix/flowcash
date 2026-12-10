@@ -1,108 +1,62 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, useEffect } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ChartPieIcon, PresentationChartLineIcon, WalletIcon } from "@heroicons/react/24/outline";
 import { useLocale } from "@/contexts/LocaleContext";
+import { useAuth } from "@/hooks/useAuth";
+import { needsBankSetup } from "@/lib/bankSetup";
 
-interface NavItemProps {
-  href: string;
-  icon: React.ReactNode;
-  label: string;
-  active: boolean;
-}
+const tabs = [
+  { href: "/", label: "analytics", Icon: ChartPieIcon },
+  { href: "/charts", label: "charts", Icon: PresentationChartLineIcon },
+  { href: "/budget", label: "budget", Icon: WalletIcon },
+] as const;
 
-function NavItem({ href, icon, label, active }: NavItemProps) {
-  return (
-    <Link href={href} className="flex w-full flex-col items-center gap-1 text-center text-[11px] leading-none">
-      <span className={active ? "text-flow-primary" : "text-gray-400 dark:text-gray-500"}>
-        {icon}
-      </span>
-      <span
-        className={
-          active
-            ? "font-semibold text-flow-primary"
-            : "font-medium text-gray-400 dark:text-gray-500"
-        }
-      >
-        {label}
-      </span>
-    </Link>
-  );
-}
+const routesWithBottomNav = new Set([
+  "/", "/charts", "/budget", "/transactions", "/expenses", "/account",
+  "/calendar", "/add-expense", "/parameters", "/history",
+]);
 
 export function BottomNav() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { user } = useAuth();
   const { t } = useLocale();
-  const isAnalyticsActive = pathname === "/" || pathname === "/analytics";
-  const [isScrolled, setIsScrolled] = useState(false);
-  const [hasOverflow, setHasOverflow] = useState(false);
 
-  useEffect(() => {
-    const checkOverflow = () => {
-      // Vérifier si le contenu dépasse la hauteur de l'écran
-      const body = document.body;
-      const html = document.documentElement;
-      const hasVerticalScrollbar = body.scrollHeight > html.clientHeight;
-      setHasOverflow(hasVerticalScrollbar);
-    };
-
-    const handleScroll = () => {
-      const scrollY = window.scrollY || document.documentElement.scrollTop;
-      setIsScrolled(scrollY > 50);
-    };
-
-    // Vérifier au chargement et au redimensionnement
-    checkOverflow();
-    window.addEventListener("resize", checkOverflow);
-    window.addEventListener("scroll", handleScroll);
-    
-    // Re-vérifier après un court délai pour tenir compte du chargement dynamique
-    const timeout = setTimeout(checkOverflow, 500);
-
-    return () => {
-      window.removeEventListener("resize", checkOverflow);
-      window.removeEventListener("scroll", handleScroll);
-      clearTimeout(timeout);
-    };
-  }, []);
+  if (!user || (!routesWithBottomNav.has(pathname) && !pathname.startsWith("/budget/"))) return null;
+  if (pathname === "/transactions" && searchParams.get("setup") === "import" && needsBankSetup(user)) return null;
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-50 flex justify-center bg-white/80 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-md dark:bg-transparent lg:hidden">
-      <div className="w-full max-w-md mx-auto px-5">
-        <div className={`grid w-full grid-cols-3 items-start rounded-3xl border border-gray-200/80 bg-white/80 px-2 py-4 backdrop-blur-md transition-all duration-300 dark:border-white/10 dark:bg-[#12141A]/70 ${
-          hasOverflow || isScrolled ? "shadow-lg" : "shadow-flowNav"
-        }`}>
-        <div className="flex min-w-0 justify-center">
-          <NavItem
-            href="/"
-            icon={<ChartPieIcon className="h-6 w-6" />}
-            label={t("analytics")}
-            active={isAnalyticsActive}
-          />
-        </div>
-
-        <div className="flex min-w-0 justify-center">
-          <NavItem
-            href="/charts"
-            icon={<PresentationChartLineIcon className="h-6 w-6" />}
-            label={t("charts")}
-            active={pathname === "/charts"}
-          />
-        </div>
-
-        <div className="flex min-w-0 justify-center">
-          <NavItem
-            href="/budget"
-            icon={<WalletIcon className="h-6 w-6" />}
-            label={t("budget")}
-            active={pathname === "/budget" || pathname.startsWith("/budget/")}
-          />
-        </div>
-        </div>
+    <nav aria-label={t("bottomNavigation")} className="fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 lg:hidden">
+      <div className="flex w-full max-w-[26.5rem] gap-1 rounded-[1.75rem] border border-gray-200/80 bg-white/90 p-1.5 shadow-flowNav backdrop-blur-md dark:border-white/10 dark:bg-[#17191F]/90">
+        {tabs.map(({ href, label, Icon }) => {
+          const active = href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+          const title = t(label);
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-label={title}
+              aria-current={active ? "page" : undefined}
+              className={`relative flex min-h-12 min-w-0 basis-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-flow-primary motion-safe:transition-[flex-grow,color] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.2,0.8,0.2,1)] ${active
+                ? "grow-2 text-flow-primary"
+                : "grow text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"}`}
+            >
+              <span aria-hidden="true" className={`absolute inset-0 rounded-full bg-flow-primary/10 motion-safe:transition-opacity motion-safe:duration-300 dark:bg-flow-primary/15 ${active ? "opacity-100" : "opacity-0"}`} />
+              <Icon aria-hidden="true" className="relative size-5 shrink-0" />
+              <span
+                aria-hidden="true"
+                className={`relative grid min-w-0 overflow-hidden whitespace-nowrap text-xs font-semibold motion-safe:transition-[grid-template-columns,opacity,margin-left] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.2,0.8,0.2,1)] ${active
+                  ? "ml-2 grid-cols-[1fr] opacity-100"
+                  : "grid-cols-[0fr] opacity-0"}`}
+              >
+                <span className="min-w-0 truncate">{title}</span>
+              </span>
+            </Link>
+          );
+        })}
       </div>
     </nav>
   );
 }
-

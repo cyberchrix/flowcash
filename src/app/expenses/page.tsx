@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { AddExpenseModal } from "@/components/AddExpenseModal";
-import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { getFixedExpenses, deleteExpense, restoreFixedDebits, updateExpense } from "@/lib/supabase/expenses";
 import { isGuestUser } from "@/lib/guest/session";
@@ -651,7 +650,6 @@ export default function ExpensesPage() {
         </div>
       </main>
 
-      <BottomNav />
       {selectedSuggestion && (
         <AddExpenseModal
           isOpen

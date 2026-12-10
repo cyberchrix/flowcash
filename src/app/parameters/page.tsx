@@ -8,7 +8,6 @@ import { DevicePinSettings } from "@/components/DevicePinSettings";
 import { openWelcomeTour } from "@/components/WelcomeTour";
 import { isGuestUser } from "@/lib/guest/session";
 import { LoadingScreen } from "@/components/LoadingScreen";
-import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
 import { getUserSettings, loadHomeWidgets, loadMonthStart, saveHomeWidgets, saveMonthStart, storedHomeLayout, updateUserSettings } from "@/lib/supabase/settings";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
@@ -1263,7 +1262,6 @@ export default function ParametersPage() {
 
       </main>
 
-      <BottomNav />
     </div>
     </>
   );

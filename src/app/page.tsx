@@ -7,7 +7,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
-import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
 import { ForecastPopup } from "@/components/finance/ForecastPopup";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
@@ -1434,7 +1433,6 @@ export default function AnalyticsPage() {
       {!onCharts && showScrollTop && (
         <ScrollTopButton targetRef={mainRef} beforeScroll={() => { keepCollapsed.current = false; }} />
       )}
-      <BottomNav />
       {editingTransaction && (
         <CategoryPicker
           categories={categories}

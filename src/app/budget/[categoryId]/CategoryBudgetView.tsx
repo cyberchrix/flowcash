@@ -6,7 +6,6 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { CheckCircleIcon, ChevronLeftIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
-import { BottomNav } from "@/components/BottomNav";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { ProgressBar } from "@/components/finance/PeriodControls";
 import { useLocale } from "@/contexts/LocaleContext";
@@ -286,7 +285,6 @@ export function CategoryBudgetView() {
           </section>
         )}
       </main>
-      <BottomNav />
       {editing && category && (
         <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 px-4 pb-6" onClick={() => !saving && setEditing(null)}>
           <div

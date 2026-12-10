@@ -5,7 +5,6 @@ import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdjustmentsHorizontalIcon, ChevronDownIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { BottomNav } from "@/components/BottomNav";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
@@ -1361,7 +1360,6 @@ export function TransactionsView() {
         </>}
       </main>
       {!setupImport && showScrollTop && <ScrollTopButton targetRef={mainRef} />}
-      {!setupImport && <BottomNav />}
       {filtersOpen && createPortal(
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40" onClick={() => setFiltersOpen(false)}>
           <form
