@@ -139,10 +139,9 @@ export function AccountBalanceCard({
   const balanceTone = highlighted ? balanceFill
     : pinned ? (discreet || balance.currentCents >= 0 ? "text-white" : "text-rose-100")
       : balance.currentCents < 0 ? "text-[#FF758F]" : "text-[#111827] dark:text-[#F8F9FC]";
-  const accountSelect = accounts && (
+  const accountSelect = !pinned && accounts && (
     <AccountSelect
       disabled={collapsed}
-      iconOnly={highlighted}
       accounts={accounts.items}
       selectedId={accounts.selectedId}
       defaultId={accounts.defaultId}
@@ -160,14 +159,13 @@ export function AccountBalanceCard({
   ) : null;
   return (
     <>
-    <div ref={barRef} className={pinned ? `sticky top-0 z-20 lg:col-span-2 ${collapsed ? "bg-[#F5F7FA] py-4 -mb-4 dark:bg-[#0B0C10]" : "pt-4"}` : "pt-4"} style={pinned ? { order: -1 } : undefined}>
+    <div ref={barRef} className={pinned ? `sticky top-0 z-20 lg:col-span-2 ${collapsed ? "bg-[#F5F7FA] py-4 -mb-4 dark:bg-[#0B0C10]" : accounts ? "" : "pt-4"}` : "pt-4"} style={pinned ? { order: -1 } : undefined}>
     <section className={`relative overflow-hidden transition-[padding] duration-300 ease-out motion-reduce:transition-none ${shell} ${pinned ? "balance-highlight !border-0" : ""} ${collapsed ? "balance-collapsing !px-4 !py-3" : highlighted ? "!px-6 !py-4" : ""} ${returnedShine ? "balance-shining" : ""}`}>
       <div className={collapsed ? "flex items-center gap-2" : undefined}>
         <div className={collapsed ? "contents" : "flex items-center gap-2"}>
           <motion.p layout="position" transition={glide} className={highlighted ? "mr-auto text-xs font-semibold uppercase tracking-wide text-white" : pinned ? "text-sm leading-tight text-white" : muted}>
             {pinned && !collapsed && periodKind === "current" ? t("availableToday") : title}
           </motion.p>
-          {highlighted && accountSelect}
           <button
             type="button"
             onClick={toggleDiscreet}
@@ -199,7 +197,7 @@ export function AccountBalanceCard({
       </div>
       <div className={`relative grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
       <div className={`min-h-0 min-w-0 overflow-hidden ${highlighted ? "-mx-4 px-4" : ""}`}>
-      {!pinned && accountSelect && <div className="mb-3">{accountSelect}</div>}
+      {accountSelect && <div className="mb-3">{accountSelect}</div>}
       {showForecast && (
         <>
           {!highlighted && <div className={`mt-3 border-t ${line}`} />}

@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BuildingLibraryIcon } from "@heroicons/react/24/outline";
+import { ChevronDownIcon } from "@heroicons/react/24/outline";
 
 function menuPosition(trigger: HTMLButtonElement) {
   const rect = trigger.getBoundingClientRect();
-  const width = Math.min(256, window.innerWidth - 16);
+  const width = Math.min(Math.max(256, rect.width), window.innerWidth - 16);
   const below = window.innerHeight - rect.bottom - 16;
   const above = rect.top - 16;
   const opensAbove = below < 240 && above > below;
@@ -28,7 +28,7 @@ export function AccountSelect({
   defaultLabel,
   fallbackName,
   disabled = false,
-  iconOnly = false,
+  showAccountDetails = false,
 }: {
   accounts: { id: string; name: string }[];
   selectedId: string;
@@ -38,7 +38,7 @@ export function AccountSelect({
   defaultLabel: string;
   fallbackName: string;
   disabled?: boolean;
-  iconOnly?: boolean;
+  showAccountDetails?: boolean;
 }) {
   const [position, setPosition] = useState<ReturnType<typeof menuPosition> | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -79,10 +79,12 @@ export function AccountSelect({
   const labeled = accounts.map((account) => {
     const number = account.id.split("\u0000")[0];
     const shared = (nameCount.get(account.name) ?? 0) > 1 && number;
-    return { ...account, title: shared ? `${account.name || fallbackName} · ${number.slice(-4)}` : (account.name || fallbackName) };
+    const masked = number.length >= 4 && /\d/.test(number) ? `•••• ${number.replace(/\s/g, "").slice(-4)}` : null;
+    const name = account.name && (!showAccountDetails || account.name !== number) ? account.name : fallbackName;
+    const title = shared && (!showAccountDetails || masked) ? `${name} · ${showAccountDetails ? masked : number.slice(-4)}` : name;
+    return { ...account, name, title, masked };
   });
   const current = labeled.find((account) => account.id === selectedId);
-  const triggerLabel = iconOnly && current ? `${chooseLabel} · ${current.title}` : chooseLabel;
   return (
     <div>
       <button
@@ -91,14 +93,21 @@ export function AccountSelect({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={triggerLabel}
-        title={iconOnly ? triggerLabel : undefined}
+        aria-label={showAccountDetails && current ? `${chooseLabel} · ${current.name}${current.masked ? ` · ${current.masked}` : ""}` : chooseLabel}
         onClick={(event) => setPosition(open ? null : menuPosition(event.currentTarget))}
-        className={iconOnly
-          ? "inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+        className={showAccountDetails
+          ? "flex min-h-14 w-full items-center gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-2.5 text-left text-gray-900 hover:border-flow-primary focus-visible:outline-2 focus-visible:outline-flow-primary dark:border-white/10 dark:bg-[#17191F] dark:text-white dark:hover:border-flow-primary"
           : "inline-flex max-w-full items-center gap-1 text-[15px] font-medium text-[#6B7280] dark:text-[#A6ADBE]"}
       >
-        {iconOnly ? <BuildingLibraryIcon aria-hidden="true" className="size-5" /> : (
+        {showAccountDetails ? (
+          <>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">{current?.name || fallbackName}</span>
+              {current?.masked && <span className="block text-xs tabular-nums text-gray-600 dark:text-gray-400">{current.masked}</span>}
+            </span>
+            <ChevronDownIcon aria-hidden="true" className={`size-4 shrink-0 ${open ? "rotate-180" : ""}`} />
+          </>
+        ) : (
           <>
             <span className="truncate">{current?.title || fallbackName}</span>
             <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}>

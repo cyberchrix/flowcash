@@ -11,6 +11,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { Odometer } from "@/components/finance/Odometer";
 import { ForecastPopup } from "@/components/finance/ForecastPopup";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
+import { AccountSelect } from "@/components/finance/AccountSelect";
 import { accountChoiceKey, accountKey, accountName, collectAccounts, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { PeriodAlertCard } from "@/components/finance/PeriodAlertCard";
@@ -805,6 +806,20 @@ export default function AnalyticsPage() {
       >
         {widgetOrder.includes("balance") && !onCharts && (
           <div className="contents">
+            {accounts.length > 1 && (
+              <div className="-order-2 -mb-2 pt-4 lg:col-span-2">
+                <AccountSelect
+                  accounts={accounts}
+                  selectedId={settled.selectedId}
+                  defaultId={settled.defaultId}
+                  onSelect={selectAccount}
+                  chooseLabel={t("selectAccount")}
+                  defaultLabel={t("defaultAccount")}
+                  fallbackName={t("accountName")}
+                  showAccountDetails
+                />
+              </div>
+            )}
             <AccountBalanceCard
               balance={forecastBalance}
               periodKind={periodKind}
