@@ -4,6 +4,7 @@ import { useState } from "react";
 import { getDayOfMonth, ordinal } from "@/lib/date";
 import { Database } from "@/types/database";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
+import { formatISODate, monthMatchesRecurrence } from "@/lib/finance/period";
 
 type Expense = Database["public"]["Tables"]["expenses"]["Row"];
 
@@ -24,8 +25,10 @@ export function ExpensesHistogram({
   const active = hovered ?? selected;
 
   const totals = new Array(DAYS_IN_MONTH).fill(0);
+  const month = formatISODate(new Date()).slice(0, 7);
   expenses
-    .filter((e) => e.active !== false)
+    .filter((e) => e.active !== false
+      && (e.expense_type !== "fixed_recurring" || monthMatchesRecurrence(month, e.recurrence_months, e.recurrence_anchor_month)))
     .forEach((e) => {
       const day = getDayOfMonth(e.expense_date);
       if (day >= 1 && day <= DAYS_IN_MONTH) {

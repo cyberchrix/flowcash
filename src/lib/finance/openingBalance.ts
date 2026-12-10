@@ -2,6 +2,45 @@ import { salaryFetchStart, fundedMonth, isSalaryIncome, paydayByFundedMonth, tra
 import { SpendingTransaction, totalsFor } from "./spending";
 
 export type MonthFlow = { incomeCents: number; netSpendCents: number };
+export type MonthOpening = { month: string; amountCents: number; accountKey?: string; bankBalanceCents?: number | null };
+
+export function openingFromBankBalance(bankBalanceCents: number, booked: MonthFlow) {
+  return bankBalanceCents - booked.incomeCents + booked.netSpendCents;
+}
+
+// Account identifiers contain a NUL delimiter, which PostgreSQL text cannot store.
+export function openingAccountKey(accountId: string) {
+  return accountId ? encodeURIComponent(accountId) : "";
+}
+
+export function openingRecordsForAccount(openings: MonthOpening[], accountKey: string, includeLegacy: boolean) {
+  const balances = new Map<string, MonthOpening>();
+  if (includeLegacy) {
+    for (const row of openings) if (!row.accountKey) balances.set(row.month, row);
+  }
+  if (accountKey) {
+    for (const row of openings) if (row.accountKey === accountKey) balances.set(row.month, row);
+  }
+  return balances;
+}
+
+export function importedBankOpening(
+  bankBalanceCents: number,
+  date: string,
+  transactions: SpendingTransaction[],
+  salaryCategoryIds: ReadonlySet<string>,
+  currency: string,
+  monthStart: MonthStart,
+  rule?: PaydayRule | null,
+): MonthOpening {
+  const paydays = paydayByFundedMonth(transactions, salaryCategoryIds, rule);
+  const month = transactionMonth(date, paydays, monthStart, rule);
+  const { income, netSpend } = totalsFor(
+    transactions.filter((row) => transactionMonth(row.date, paydays, monthStart, rule) === month),
+    currency,
+  );
+  return { month, amountCents: openingFromBankBalance(bankBalanceCents, { incomeCents: income, netSpendCents: netSpend }), bankBalanceCents };
+}
 
 export function parseOpeningInput(value: string): number | null {
   const trimmed = value.trim().replace(/\s/g, "").replace("€", "").replace(",", ".");

@@ -64,7 +64,12 @@ export function OperationsCard({
   onClearFilter: () => void;
   onEditPosted?: (id: string) => void;
   onMorePosted?: () => void;
-  search?: { query: string; period: OperationSearchPeriod; onSubmit: (query: string, period: OperationSearchPeriod) => void };
+  search?: {
+    query: string;
+    period: OperationSearchPeriod;
+    onQueryChange: (query: string) => void;
+    onSubmit: (query: string, period: OperationSearchPeriod) => void;
+  };
 }) {
   const { t } = useLocale();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -141,7 +146,14 @@ export function OperationsCard({
         >
           <label className="col-span-2 flex min-w-0 flex-col gap-1 text-xs font-medium text-gray-700 dark:text-gray-300 @min-[28rem]:col-span-1">
             {t("operationSearchLabel")}
-            <input name="query" type="search" defaultValue={search.query} placeholder={t("operationSearchPlaceholder")} className="min-h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-base text-gray-900 dark:border-white/15 dark:bg-[#12141A] dark:text-white" />
+            <input
+              name="query"
+              type="search"
+              defaultValue={search.query}
+              onChange={(event) => search.onQueryChange(event.currentTarget.value.trim())}
+              placeholder={t("operationSearchPlaceholder")}
+              className="min-h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-base text-gray-900 dark:border-white/15 dark:bg-[#12141A] dark:text-white"
+            />
           </label>
           <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-gray-700 dark:text-gray-300">
             {t("period")}

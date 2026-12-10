@@ -1,6 +1,6 @@
 import { nextBusinessDay, upcomingFixedCharges, type PlannedCharge } from "./budget";
 import { daysInMonth, monthRange, monthsTouched, overlaps, parseISODate, shiftAnchor, shiftDate } from "./period";
-import { configuredPeriodPayday, expectedPayday, type PaydayRule } from "./salaryPeriod";
+import { configuredPeriodPayday, expectedPayday, type MonthStart, type PaydayRule } from "./salaryPeriod";
 
 export type TroughCharge = { label: string; amountCents: number; due: string };
 
@@ -45,6 +45,14 @@ export function fundedPeriodEnd(paydays: ReadonlyMap<string, string>, start: str
   const nextMonth = shiftAnchor("month", `${month}-01`, 1).slice(0, 7);
   const nextPayday = configuredPeriodPayday(paydays, nextMonth, rule) ?? resolveNextPayday(paydays.values(), start, month);
   return shiftDate(nextPayday, -1);
+}
+
+export function fixedChargePeriod(month: string, monthStart: MonthStart, paydays: ReadonlyMap<string, string>, rule?: PaydayRule | null) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const calendar = monthRange(year, monthNumber);
+  if (monthStart === "calendar" || (!rule && paydays.size === 0)) return calendar;
+  const start = paydays.get(month) ?? configuredPeriodPayday(paydays, month, rule) ?? calendar.start;
+  return { start, end: fundedPeriodEnd(paydays, start, month, rule) };
 }
 
 /** Fixed charges from the period start through the day before payday, including one already due that has not been debited. Variable charges stay out. */

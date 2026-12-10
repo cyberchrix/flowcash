@@ -116,3 +116,9 @@ export async function deleteCategory(categoryId: string) {
   }
 }
 
+export async function resetCategoryCatalog(userId: string) {
+  ensureSupabaseConfigured();
+  const { error } = await supabase.rpc("reset_category_catalog", { expected_user_id: userId });
+  if (error) throw new Error("Could not reset the category catalog", { cause: error });
+}
+

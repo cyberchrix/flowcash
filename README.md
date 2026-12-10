@@ -34,3 +34,18 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Linxo Accounts v3 sandbox
+
+Use an Availo test database and an authenticated test user. Set these environment variables on the local or preview server:
+
+```dotenv
+NEXT_PUBLIC_LINXO_SANDBOX=1
+LINXO_SANDBOX_CLIENT_ID=
+LINXO_SANDBOX_CLIENT_SECRET=
+LINXO_SANDBOX_CALLBACK_URL=
+```
+
+Set the callback to the test app origin followed by `/linxo/callback` and register it in Linxo. Open Availo on that same origin. Keep the Linxo client credentials in the server environment.
+
+In **Transactions → More actions**, choose **Connect Linxo (sandbox)**. Complete the Linxo test-bank flow and confirm that the imported rows appear on the **Linxo Sandbox** account. Then choose **Import from Linxo (sandbox)** again and check that it reports no new transactions for the same data. The manual import reads the latest operations already available from Linxo.

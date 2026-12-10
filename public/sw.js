@@ -1,5 +1,5 @@
 // Minimal service worker for Availo (enables PWA install + basic offline).
-const CACHE = "availo-v3";
+const CACHE = "availo-v4";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -67,6 +67,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname === "/auth" || url.pathname.startsWith("/auth/")) return;
+  if (url.pathname === "/linxo/callback" || url.pathname === "/linxo/callback/") return;
 
   // Network-first, falling back to cache when offline.
   event.respondWith(

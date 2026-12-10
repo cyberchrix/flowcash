@@ -43,6 +43,9 @@ export interface Database {
           user_id: string;
           label: string;
           amount: number;
+          imported_debit_key?: string | null;
+          recurrence_months?: number;
+          recurrence_anchor_month?: string | null;
           currency: string;
           category_id: string | null;
           expense_date: string;
@@ -60,6 +63,9 @@ export interface Database {
           user_id: string;
           label: string;
           amount: number;
+          imported_debit_key?: string | null;
+          recurrence_months?: number;
+          recurrence_anchor_month?: string | null;
           currency?: string;
           category_id?: string | null;
           expense_date?: string;
@@ -434,6 +440,8 @@ export interface Database {
           user_id: string;
           month: string;
           amount_cents: number;
+          account_key: string;
+          bank_balance_cents?: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -442,6 +450,8 @@ export interface Database {
           user_id: string;
           month: string;
           amount_cents: number;
+          account_key?: string;
+          bank_balance_cents?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -450,6 +460,8 @@ export interface Database {
           user_id?: string;
           month?: string;
           amount_cents?: number;
+          account_key?: string;
+          bank_balance_cents?: number | null;
           created_at?: string;
           updated_at?: string;
         };

@@ -1,42 +1,22 @@
 import { supabase, ensureSupabaseConfigured } from "../supabase";
 import { Database } from "@/types/database";
 import { isGuestUser } from "@/lib/guest/session";
-import { guestClearTransactions, guestTransactions, guestUpdateTransactionCategory } from "@/lib/guest/data";
+import { guestClearTransactionHistory, guestTransactions, guestUpdateTransactionCategory } from "@/lib/guest/data";
 import { createCategory, findCategoryByName, getCategories } from "./categories";
-import { matchingUserRule } from "@/lib/transactions/categorize";
-import { DEFAULT_KEYWORDS } from "@/lib/transactions/defaultKeywords";
-import { normalizeMerchant } from "@/lib/transactions/normalize";
+import { keywordRulePattern, keywordRuleTerms, matchingUserRule } from "@/lib/transactions/categorize";
+import { normalizeMerchant, normalizeSearchText } from "@/lib/transactions/normalize";
 import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { invalidateCategoryModel } from "@/lib/transactions/categorizeWithModel";
-import { bankColor, usableBankCategory } from "@/lib/transactions/bankCategories";
+import { bankCategoryPath, bankColor } from "@/lib/transactions/bankCategories";
 import { categoryEnglishName } from "@/lib/transactions/categoryNames";
-import { isPaymentToken, merchantKeyword, sameDisplayedMerchantIds } from "@/lib/transactions/suggestCategory";
+import { isPaymentToken } from "@/lib/transactions/suggestCategory";
 import { TransactionKind } from "@/lib/transactions/types";
+import { needsBankSetup } from "@/lib/bankSetup";
 
 type TransactionInsert = Database["public"]["Tables"]["transactions"]["Insert"];
 
 export type TransactionListItem = Database["public"]["Tables"]["transactions"]["Row"] & {
   categories: { name: string; color: string } | null;
-};
-
-const CATEGORY_COLORS: Record<string, string> = {
-  Salary: "#34D399",
-  Groceries: "#10B981",
-  Restaurants: "#F59E0B",
-  Fuel: "#316CFF",
-  Tobacco: "#A1A1A1",
-  "Car insurance": "#0EA5E9",
-  "Cash withdrawals": "#64748B",
-  "Bank fees": "#94A3B8",
-  Veterinary: "#14B8A6",
-  "Child support": "#FB923C",
-  Travel: "#38BDF8",
-  Leisure: "#818CF8",
-  Gifts: "#F9A8D4",
-  "Convenience Store": "#8A2BFF",
-  Transfers: "#6366F1",
-  Health: "#F472B6",
-  Shopping: "#A78BFA",
 };
 
 export type SavedTransactionInput = {
@@ -58,7 +38,6 @@ export type SavedTransactionInput = {
   fingerprint: string;
   occurrence: number;
   duplicate: boolean;
-  suggestedCategoryName: string | null;
 };
 
 async function assertCategoryOwner(userId: string, categoryId: string | null) {
@@ -75,62 +54,20 @@ async function assertCategoryOwner(userId: string, categoryId: string | null) {
   }
 }
 
-export async function ensureCategoryIds(userId: string, names: string[]) {
-  const existing = await getCategories(userId);
-  const byName = new Map(existing.map((category) => [category.name.toLowerCase(), category]));
-
-  for (const name of names) {
-    const trimmed = name.trim();
-    const key = trimmed.toLowerCase();
-    if (!trimmed) continue;
-    const resolved = findCategoryByName(existing, trimmed);
-    if (resolved) {
-      byName.set(key, resolved);
-      continue;
-    }
-    if (byName.has(key)) continue;
-    const created = await createCategory({
-      user_id: userId,
-      name: trimmed,
-      color: CATEGORY_COLORS[trimmed] ?? "#A1A1A1",
-    });
-    existing.push(created);
-    byName.set(key, created);
-    byName.set(created.name.toLowerCase(), created);
-  }
-
-  return byName;
-}
-
 async function rememberKeyword(
   userId: string,
   pattern: string,
   categoryId: string,
-  kind: TransactionKind | null = null,
-  amountCents: number | null = null
 ) {
-  let lookup = supabase
-    .from("categorization_rules")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("pattern", pattern);
-  lookup = amountCents == null ? lookup.is("amount_cents", null) : lookup.eq("amount_cents", amountCents);
-  const { data: found, error: findError } = await lookup.maybeSingle();
-  if (findError) throw new Error(`Error saving keyword: ${findError.message}`);
-  const payload = {
+  const { error } = await supabase.from("categorization_rules").upsert({
+    user_id: userId,
+    pattern,
+    amount_cents: null,
     category_id: categoryId,
-    kind,
+    kind: null,
     needs_review: false,
     priority: 110,
-  };
-  const { error } = found
-    ? await supabase.from("categorization_rules").update(payload).eq("id", found.id)
-    : await supabase.from("categorization_rules").insert({
-        user_id: userId,
-        pattern,
-        amount_cents: amountCents,
-        ...payload,
-      });
+  }, { onConflict: "user_id,pattern,amount_cents" });
   if (error) throw new Error(`Error saving keyword: ${error.message}`);
 }
 
@@ -234,11 +171,11 @@ export async function saveBankImport(
         .filter((name): name is string => Boolean(name))
     ),
   ];
-  const categories = await ensureCategoryIds(userId, names);
+  const categories = await getCategories(userId);
 
   const categoryIdFor = (name: string | null) => {
     if (!name) return null;
-    const match = categories.get(name.toLowerCase());
+    const match = categories.find((category) => category.name === name) ?? findCategoryByName(categories, name);
     if (!match?.id) {
       throw new Error(`Missing category: ${name}`);
     }
@@ -300,19 +237,6 @@ export async function saveBankImport(
       .eq("id", bankImport.id);
   }
 
-  const corrections = imported.filter(
-    (row) =>
-      row.categoryName &&
-      row.categoryName !== row.suggestedCategoryName &&
-      row.normalizedMerchant.length >= 3
-  );
-  for (const row of corrections) {
-    const categoryId = categoryIdFor(row.categoryName);
-    const pattern = merchantKeyword(row.fullLabel) || row.normalizedMerchant;
-    if (!categoryId || pattern.length < 3) continue;
-    await rememberKeyword(userId, pattern, categoryId, row.kind);
-  }
-
   invalidateTransactionSync(userId);
   invalidateBudgetCache();
   return {
@@ -321,10 +245,14 @@ export async function saveBankImport(
   };
 }
 
-export async function clearAllTransactions(userId: string) {
-  if (isGuestUser(userId)) return guestClearTransactions();
+export async function clearTransactionHistory(userId: string) {
+  if (isGuestUser(userId)) {
+    const cleared = guestClearTransactionHistory();
+    invalidateBudgetCache();
+    return cleared;
+  }
   ensureSupabaseConfigured();
-  let removed = 0;
+  let transactions = 0;
 
   for (;;) {
     const { data, error } = await supabase
@@ -334,12 +262,13 @@ export async function clearAllTransactions(userId: string) {
       .limit(500);
     if (error) throw new Error(`Error clearing transactions: ${error.message}`);
     if (!data || data.length === 0) break;
-    const { error: deleteError } = await supabase
+    const { count, error: deleteError } = await supabase
       .from("transactions")
-      .delete()
+      .delete({ count: "exact" })
+      .eq("user_id", userId)
       .in("id", data.map((row) => row.id));
     if (deleteError) throw new Error(`Error clearing transactions: ${deleteError.message}`);
-    removed += data.length;
+    transactions += count ?? 0;
   }
 
   for (;;) {
@@ -353,16 +282,25 @@ export async function clearAllTransactions(userId: string) {
     const { error: deleteError } = await supabase
       .from("bank_imports")
       .delete()
+      .eq("user_id", userId)
       .in("id", data.map((row) => row.id));
     if (deleteError) throw new Error(`Error clearing imports: ${deleteError.message}`);
   }
 
+  const { count, error } = await supabase.from("expenses")
+    .delete({ count: "exact" })
+    .eq("user_id", userId)
+    .or("expense_type.is.null,expense_type.in.(fixed_recurring,fixed_once)");
+  if (error) throw new Error(`Error clearing scheduled bills: ${error.message}`);
   invalidateTransactionSync(userId);
   invalidateBudgetCache();
-  return removed;
+  return { transactions, scheduledBills: count ?? 0 };
 }
 
-export async function applyKeywordRules(userId: string) {
+export async function applyKeywordRules(
+  userId: string,
+  reclassification?: { pattern: string; categoryId: string; kind: TransactionKind },
+) {
   const rules = await getCategorizationRules(userId);
   if (rules.length === 0) return 0;
 
@@ -383,7 +321,9 @@ export async function applyKeywordRules(userId: string) {
     if (error) throw new Error(`Error reading transactions: ${error.message}`);
     rows.push(...(data ?? []).map((row) => ({
       id: row.id,
-      text: normalizeMerchant([row.normalized_merchant, row.full_label, row.bank_category, row.bank_subcategory].filter(Boolean).join(" ")),
+      text: normalizeMerchant((reclassification
+        ? [row.normalized_merchant, row.full_label]
+        : [row.normalized_merchant, row.full_label, row.bank_category, row.bank_subcategory]).filter(Boolean).join(" ")),
       amount_cents: Number(row.amount_cents),
       category_id: row.category_id,
       kind: row.kind,
@@ -391,15 +331,29 @@ export async function applyKeywordRules(userId: string) {
     if (!data || data.length < 1000) break;
   }
 
-  const groups = new Map<string, { categoryId: string; needsReview: boolean; kind: TransactionKind | null; ids: string[] }>();
+  const groups = new Map<string, {
+    categoryId: string;
+    previousCategoryId: string | null;
+    needsReview: boolean;
+    kind: TransactionKind | null;
+    ids: string[];
+  }>();
   for (const row of rows) {
+    if (reclassification ? row.kind !== reclassification.kind : row.category_id !== null) continue;
     const rule = matchingUserRule(row.text, row.amount_cents, rules);
     if (!rule?.categoryId) continue;
-    if (row.category_id && rule.priority < 100) continue;
+    if (reclassification && (rule.pattern !== reclassification.pattern
+      || rule.categoryId !== reclassification.categoryId || rule.amountCents != null)) continue;
     const kind = rule.kind ?? null;
     if (rule.categoryId === row.category_id && (kind == null || kind === row.kind)) continue;
-    const key = `${rule.categoryId}|${kind ?? ""}|${rule.needsReview}`;
-    const group = groups.get(key) ?? { categoryId: rule.categoryId, needsReview: rule.needsReview, kind, ids: [] as string[] };
+    const key = `${rule.categoryId}|${row.category_id ?? ""}|${kind ?? ""}|${rule.needsReview}`;
+    const group = groups.get(key) ?? {
+      categoryId: rule.categoryId,
+      previousCategoryId: row.category_id,
+      needsReview: rule.needsReview,
+      kind,
+      ids: [],
+    };
     group.ids.push(row.id);
     groups.set(key, group);
   }
@@ -408,7 +362,7 @@ export async function applyKeywordRules(userId: string) {
   for (const group of groups.values()) {
     for (let index = 0; index < group.ids.length; index += 80) {
       const ids = group.ids.slice(index, index + 80);
-      const { error: updateError } = await supabase
+      let update = supabase
         .from("transactions")
         .update({
           category_id: group.categoryId,
@@ -417,56 +371,30 @@ export async function applyKeywordRules(userId: string) {
         })
         .eq("user_id", userId)
         .in("id", ids);
+      update = group.previousCategoryId === null
+        ? update.is("category_id", null)
+        : update.eq("category_id", group.previousCategoryId);
+      if (reclassification) update = update.eq("kind", reclassification.kind);
+      const { data: updatedRows, error: updateError } = await update.select("id");
       if (updateError) throw new Error(`Error applying keywords: ${updateError.message}`);
-      updated += ids.length;
+      updated += updatedRows?.length ?? 0;
     }
   }
   return updated;
-}
-
-function keywordIdentity(pattern: string, amountCents: number | null | undefined) {
-  return `${normalizeMerchant(pattern)}|${amountCents ?? ""}`;
-}
-
-export async function ensureDefaultKeywords(userId: string) {
-  ensureSupabaseConfigured();
-  const existing = await getCategorizationRules(userId);
-  const present = new Set(existing.map((rule) => keywordIdentity(rule.pattern, rule.amountCents)));
-  const missing = DEFAULT_KEYWORDS.filter((keyword) => !present.has(keywordIdentity(keyword.pattern, keyword.amountCents ?? null)));
-  if (missing.length === 0) return 0;
-
-  const categories = await ensureCategoryIds(userId, [...new Set(missing.map((keyword) => keyword.categoryName))]);
-  let inserted = 0;
-  for (const keyword of missing) {
-    const category = categories.get(keyword.categoryName.toLowerCase());
-    if (!category?.id) continue;
-    const { error } = await supabase.from("categorization_rules").insert({
-      user_id: userId,
-      pattern: normalizeMerchant(keyword.pattern),
-      category_id: category.id,
-      amount_cents: keyword.amountCents ?? null,
-      kind: keyword.kind ?? null,
-      needs_review: keyword.needsReview ?? false,
-      priority: keyword.priority ?? 40,
-    });
-    if (error && error.code !== "23505") throw new Error(`Error saving keyword: ${error.message}`);
-    if (!error) inserted += 1;
-  }
-  return inserted;
 }
 
 export async function repairKeywordRules(userId: string) {
   ensureSupabaseConfigured();
   const rules = await getCategorizationRules(userId);
   for (const rule of rules) {
-    if (!isPaymentToken(rule.pattern)) continue;
+    if (!keywordRuleTerms(rule.pattern).some(isPaymentToken)) continue;
     const { error } = await supabase.from("categorization_rules").delete().eq("user_id", userId).eq("pattern", rule.pattern);
     if (error) throw new Error(`Error removing keyword: ${error.message}`);
   }
 }
 
 function bankMatchKey(category: { name: string; name_fr?: string | null }) {
-  return (category.name_fr || category.name).toLowerCase();
+  return normalizeSearchText(category.name_fr || category.name);
 }
 
 async function createBankCategory(category: { user_id: string; name: string; color: string; parent_id?: string }) {
@@ -516,10 +444,9 @@ export async function applyBankCategories(userId: string) {
 
   const wanted = new Map<string, { parent: string; child: string | null }>();
   for (const row of rows) {
-    const parent = usableBankCategory(row.bank_category);
-    if (!parent) continue;
-    const child = usableBankCategory(row.bank_subcategory);
-    wanted.set(`${parent}\n${child ?? ""}`, { parent, child });
+    const path = bankCategoryPath(row.bank_category, row.bank_subcategory);
+    if (!path) continue;
+    wanted.set(normalizeSearchText(`${path.parent}\n${path.child ?? ""}`), path);
   }
 
   const existing = await getCategories(userId);
@@ -529,7 +456,7 @@ export async function applyBankCategories(userId: string) {
   );
 
   for (const item of wanted.values()) {
-    let parent = parents.get(item.parent.toLowerCase());
+    let parent = parents.get(normalizeSearchText(item.parent));
     if (!parent) {
       try {
         parent = await createBankCategory({ user_id: userId, name: item.parent, color: bankColor(item.parent) });
@@ -537,12 +464,14 @@ export async function applyBankCategories(userId: string) {
         if (error instanceof Error && /parent_id|column/i.test(error.message)) {
           throw new Error("Run supabase/migrations/bank_category_hierarchy.sql in the Supabase SQL editor, then reload.");
         }
-        throw error;
+        if (!(error instanceof Error) || !/duplicate|unique/i.test(error.message)) throw error;
+        parent = (await getCategories(userId)).find((category) => !category.parent_id && bankMatchKey(category) === normalizeSearchText(item.parent));
+        if (!parent) throw error;
       }
       parents.set(bankMatchKey(parent), parent);
     }
     if (!item.child || !parent?.id) continue;
-    const key = `${parent.id}|${item.child.toLowerCase()}`;
+    const key = `${parent.id}|${normalizeSearchText(item.child)}`;
     if (children.has(key)) continue;
     try {
       const created = await createBankCategory({
@@ -557,6 +486,9 @@ export async function applyBankCategories(userId: string) {
         throw new Error("Run supabase/migrations/bank_category_hierarchy.sql in the Supabase SQL editor, then reload.");
       }
       if (!(error instanceof Error) || !/duplicate|unique/i.test(error.message)) throw error;
+      const created = (await getCategories(userId)).find((category) => category.parent_id === parent.id && `${parent.id}|${bankMatchKey(category)}` === key);
+      if (!created) throw error;
+      children.set(key, created);
     }
   }
 
@@ -565,12 +497,11 @@ export async function applyBankCategories(userId: string) {
     if (row.category_id) continue;
     const keyword = matchingUserRule(row.text, row.amount_cents, rules);
     if (keyword && keyword.priority >= 100) continue;
-    const parentName = usableBankCategory(row.bank_category);
-    if (!parentName) continue;
-    const parent = parents.get(parentName.toLowerCase());
+    const path = bankCategoryPath(row.bank_category, row.bank_subcategory);
+    if (!path) continue;
+    const parent = parents.get(normalizeSearchText(path.parent));
     if (!parent?.id) continue;
-    const childName = usableBankCategory(row.bank_subcategory);
-    const child = childName ? children.get(`${parent.id}|${childName.toLowerCase()}`) : null;
+    const child = path.child ? children.get(`${parent.id}|${normalizeSearchText(path.child)}`) : null;
     const target = child?.id ?? parent.id;
     if (target === row.category_id) continue;
     const ids = groups.get(target) ?? [];
@@ -586,6 +517,7 @@ export async function applyBankCategories(userId: string) {
         .from("transactions")
         .update({ category_id: categoryId, needs_review: false })
         .eq("user_id", userId)
+        .is("category_id", null)
         .in("id", slice);
       if (error) throw new Error(`Error applying bank categories: ${error.message}`);
       updated += slice.length;
@@ -603,18 +535,13 @@ export function invalidateTransactionSync(userId?: string) {
   invalidateCategoryModel();
 }
 
-export async function ensureTransactionSync(userId: string): Promise<number> {
-  if (isGuestUser(userId)) return 0;
+export async function ensureTransactionSync(user: { id: string; user_metadata?: Record<string, unknown> }): Promise<number> {
+  const userId = user.id;
+  if (isGuestUser(userId) || needsBankSetup(user)) return 0;
   const current = transactionSync.get(userId);
   if (current?.pending) return current.pending;
-  if (current && Date.now() - current.at < SYNC_TTL_MS) {
-    await ensureDefaultKeywords(userId);
-    const keywords = await applyKeywordRules(userId);
-    return keywords + await applyBankCategories(userId);
-  }
   const pending = (async () => {
-    await ensureDefaultKeywords(userId);
-    await repairKeywordRules(userId);
+    if (!current || Date.now() - current.at >= SYNC_TTL_MS) await repairKeywordRules(userId);
     const keywords = await applyKeywordRules(userId);
     return keywords + await applyBankCategories(userId);
   })();
@@ -728,7 +655,7 @@ export async function updateTransactionCategory(
   userId: string,
   transactionId: string,
   categoryId: string | null,
-  keyword?: string | null,
+  keywords: readonly string[] = [],
 ) {
   if (isGuestUser(userId)) {
     guestUpdateTransactionCategory(transactionId, categoryId);
@@ -736,91 +663,49 @@ export async function updateTransactionCategory(
   }
   await assertCategoryOwner(userId, categoryId);
   ensureSupabaseConfigured();
-  const { error } = await supabase
+  const pattern = categoryId && keywords.length > 0 ? keywordRulePattern(keywords) : null;
+  if (categoryId && keywords.length > 0 && !pattern) throw new Error("Invalid categorization keywords");
+  const { data: transaction, error } = await supabase
     .from("transactions")
     .update({ category_id: categoryId, needs_review: false })
     .eq("id", transactionId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("kind")
+    .single();
 
-  if (error) {
-    throw new Error(`Error updating transaction: ${error.message}`);
+  if (error || !transaction) {
+    throw new Error(`Error updating transaction: ${error?.message ?? "No matching transaction"}`);
   }
   invalidateBudgetCache();
 
-  const sameIds = sameDisplayedMerchantIds(await transactionLabels(userId), transactionId);
-  let updated = 1;
-  const others = sameIds.filter((id) => id !== transactionId);
-  for (let index = 0; index < others.length; index += 80) {
-    const ids = others.slice(index, index + 80);
-    const { error: sameError } = await supabase
-      .from("transactions")
-      .update({ category_id: categoryId, needs_review: false })
-      .eq("user_id", userId)
-      .in("id", ids);
-    if (sameError) throw new Error(`Error updating transaction: ${sameError.message}`);
-    updated += ids.length;
-  }
-
-  if (!categoryId) return { pattern: null, updated };
-  const { data } = await supabase
-    .from("transactions")
-    .select("full_label, normalized_merchant, amount_cents")
-    .eq("id", transactionId)
-    .eq("user_id", userId)
-    .single();
-  const label = `${data?.normalized_merchant ?? ""} ${data?.full_label ?? ""}`;
-  if (keyword == null) {
-    const match = matchingUserRule(normalizeMerchant(label), Number(data?.amount_cents ?? 0), await getCategorizationRules(userId));
-    if (match?.categoryId && match.priority >= 100 && match.categoryId !== categoryId) {
-      await rememberKeyword(userId, match.pattern, categoryId, match.kind ?? null, match.amountCents ?? null);
-      await applyKeywordRules(userId);
-    }
-    transactionSync.set(userId, { at: Date.now() });
-    return { pattern: null, updated };
-  }
-  const pattern = normalizeMerchant(keyword);
-  if (pattern.length < 3 || (keyword && !normalizeMerchant(label).includes(pattern))) return { pattern: null, updated };
+  if (!categoryId || !pattern) return { pattern: null, updated: 1 };
   await rememberKeyword(userId, pattern, categoryId);
-  await applyKeywordRules(userId);
+  const updated = 1 + await applyKeywordRules(userId, { pattern, categoryId, kind: transaction.kind as TransactionKind });
   transactionSync.set(userId, { at: Date.now() });
   return { pattern, updated };
 }
 
-async function transactionLabels(userId: string) {
-  const rows: { id: string; fullLabel: string }[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase
-      .from("transactions")
-      .select("id, full_label")
-      .eq("user_id", userId)
-      .range(from, from + 999);
-    if (error) throw new Error(`Error reading transactions: ${error.message}`);
-    rows.push(...(data ?? []).map((row) => ({ id: row.id, fullLabel: row.full_label ?? "" })));
-    if (!data || data.length < 1000) break;
-  }
-  return rows;
-}
-
-export async function saveKeywordRule(
+export async function changeKeywordRuleCategory(
   userId: string,
-  keyword: string,
+  pattern: string,
   categoryName: string,
   amountCents: number | null = null
 ) {
-  if (isGuestUser(userId)) return normalizeMerchant(keyword);
-  const pattern = normalizeMerchant(keyword);
-  if (pattern.length < 3) {
-    throw new Error("Use a keyword of at least 3 letters.");
-  }
-  const categories = await ensureCategoryIds(userId, [categoryName]);
-  const category = categories.get(categoryName.trim().toLowerCase());
+  if (isGuestUser(userId)) return;
+  const categories = await getCategories(userId);
+  const category = categories.find((row) => row.name === categoryName);
   if (!category) throw new Error("Could not save this category.");
 
   ensureSupabaseConfigured();
-  await rememberKeyword(userId, pattern, category.id, null, amountCents);
+  let query = supabase.from("categorization_rules")
+    .update({ category_id: category.id })
+    .eq("user_id", userId)
+    .eq("pattern", pattern);
+  query = amountCents == null ? query.is("amount_cents", null) : query.eq("amount_cents", amountCents);
+  const { error } = await query;
+  if (error) throw new Error(`Error updating keyword: ${error.message}`);
   await applyKeywordRules(userId);
   transactionSync.set(userId, { at: Date.now() });
-  return pattern;
 }
 
 export async function deleteKeywordRule(userId: string, pattern: string, amountCents: number | null = null) {

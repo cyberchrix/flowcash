@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { acceptedSuggestions, labelForModel } from "@/lib/transactions/suggestCategory";
+import { needsBankSetup } from "@/lib/bankSetup";
 
 async function askModel(merchants: string[], categoryNames: string[]) {
   const key = process.env.OPENAI_API_KEY;
@@ -70,6 +71,7 @@ export async function POST() {
 
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
+    if (needsBankSetup(user)) return NextResponse.json({ updated: 0, model: false });
 
     const { data: categories, error: categoryError } = await supabase
       .from("categories")
@@ -78,6 +80,7 @@ export async function POST() {
     if (categoryError) return NextResponse.json({ error: categoryError.message }, { status: 500 });
 
     const names = (categories ?? []).map((category) => category.name);
+    if (!names.length) return NextResponse.json({ updated: 0, model: false });
     const categoryIdFor = new Map((categories ?? []).map((category) => [category.name.toLowerCase(), category.id]));
     const { data: rows, error } = await supabase
       .from("transactions")
@@ -102,17 +105,11 @@ export async function POST() {
       const categoryId = categoryIdFor.get(suggestion.categoryName.toLowerCase());
       const ids = unresolved.get(suggestion.merchant) ?? [];
       if (!categoryId || ids.length === 0) continue;
-      await supabase.from("categorization_rules").insert({
-        user_id: user.id,
-        pattern: suggestion.keyword,
-        category_id: categoryId,
-        needs_review: true,
-        priority: 40,
-      });
       const { error: updateError } = await supabase
         .from("transactions")
         .update({ category_id: categoryId, needs_review: true })
         .eq("user_id", user.id)
+        .is("category_id", null)
         .in("id", ids);
       if (!updateError) updated += ids.length;
     }

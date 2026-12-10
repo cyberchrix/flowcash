@@ -4,9 +4,8 @@ import { isVariableExpenseLabel } from "@/lib/transactions/categoryNames";
 import { accountBalance } from "./accountBalance";
 import { upcomingFixedCharges, type PlannedCharge } from "./budget";
 import { openingBalanceCents, monthFlowsFromTransactions } from "./openingBalance";
-import { rangeFor } from "./period";
-import { fundedPeriodEnd } from "./paydayTrough";
-import { configuredPeriodPayday, paydayByFundedMonth, transactionMonth, type MonthStart, type PaydayRule } from "./salaryPeriod";
+import { fixedChargePeriod } from "./paydayTrough";
+import { paydayByFundedMonth, transactionMonth, type MonthStart, type PaydayRule } from "./salaryPeriod";
 import { totalsFor, type SpendingTransaction } from "./spending";
 import { forecastVariableSpending, type ForecastBudget } from "./variableForecast";
 
@@ -21,6 +20,9 @@ export type OutlookExpense = {
   expense_date: string;
   label?: string | null;
   match_pattern?: string | null;
+  match_mode?: string | null;
+  recurrence_months?: number;
+  recurrence_anchor_month?: string | null;
 };
 
 export function chargesFromExpenses(expenses: OutlookExpense[]): PlannedCharge[] {
@@ -40,6 +42,9 @@ export function chargesFromExpenses(expenses: OutlookExpense[]): PlannedCharge[]
         onceMonth: type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
         label,
         matchPattern: expense.match_pattern ?? null,
+        matchMode: expense.match_mode,
+        recurrenceMonths: expense.recurrence_months,
+        recurrenceAnchor: expense.recurrence_anchor_month,
       };
     });
 }
@@ -63,12 +68,7 @@ export function periodOutlook(input: {
   const openingMap = new Map(Object.entries(input.applySharedSettings ? input.openings : {}));
   const periodRows = input.transactions.filter((row) => monthOf(row.date) === input.period);
   const totals = totalsFor(periodRows, "EUR");
-  const range = rangeFor("month", `${input.period}-01`, 1);
-  const payday = paydays.get(input.period) ?? configuredPeriodPayday(paydays, input.period, input.paydayRule) ?? range.start;
-  const periodStart = input.monthStart === "calendar" ? range.start : payday;
-  const periodEnd = input.monthStart === "calendar"
-    ? range.end
-    : fundedPeriodEnd(paydays, payday, input.period, input.paydayRule);
+  const { start: periodStart, end: periodEnd } = fixedChargePeriod(input.period, input.monthStart, paydays, input.paydayRule);
   const upcoming = upcomingFixedCharges(input.applySharedSettings ? input.charges : [], { start: periodStart, end: periodEnd }, input.today, periodRows.filter((row) => row.currency === "EUR"));
   const upcomingCents = upcoming.reduce((sum, charge) => sum + charge.amountCents, 0);
   const balance = accountBalance({

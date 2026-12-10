@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markDuplicates, markSameOperations } from "./duplicates";
+import { markDuplicates, markSameOperations, operationMatchKey } from "./duplicates";
 import { RawBankRow } from "./types";
 
 function row(amountCents: number, fullLabel = "LIDL CITY"): RawBankRow {
@@ -48,8 +48,14 @@ describe("markDuplicates", () => {
         { ...row(-1250, "CARTE LIDL"), duplicate: false },
         { ...row(-900, "OTHER"), duplicate: false },
       ],
-      new Map([["2026-03-15|-1250", 1]])
+      new Map([[operationMatchKey(row(-1250)), 1]])
     );
     expect(marked.map((item) => item.duplicate)).toEqual([true, false]);
+  });
+
+  it("keeps an operation with the same date and amount on another account", () => {
+    const saved = row(-1250);
+    const imported = { ...saved, accountNumber: "different-account", duplicate: false };
+    expect(markSameOperations([imported], new Map([[operationMatchKey(saved), 1]]))[0].duplicate).toBe(false);
   });
 });

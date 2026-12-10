@@ -16,6 +16,12 @@ describe("labelKeywords", () => {
   it("keeps words from the transaction name", () => {
     expect(labelKeywords("CARTE X8230 02/08 Friterie Themis 74,90 EUR BELGIQUE")).toEqual(["FRITERIE", "THEMIS"]);
   });
+
+  it("suggests short merchant names and places alongside them without offering bank references", () => {
+    expect(labelKeywords("CARTE X8230 CCN MOUSCON LUINGNE 11,30 EUR REF CCN4812"))
+      .toEqual(["CCN", "MOUSCON", "LUINGNE"]);
+    expect(labelKeywords("PRLV SEPA EDF RUM ABC-120")).toEqual(["EDF"]);
+  });
 });
 
 describe("sameDisplayedMerchantIds", () => {

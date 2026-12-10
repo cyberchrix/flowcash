@@ -26,9 +26,11 @@ const GENERIC_WORDS = new Set([
   "FACTURE", "PRELEVEMENT", "PRLV", "VIREMENT", "PAIEMENT", "ACHAT", "CARTE",
   "RETRAIT", "RETRAI", "CHEQUE", "FRAIS", "HORS", "ZONE", "EURO", "EUROPE",
   "EUROPEEN", "INSTANT", "INSTANTANE", "RECU", "COTIS", "COTISATION", "VIR",
-  "SUMUP", "PAYPAL", "STRIPE", "ZETTLE", "MOUSCRON", "MOUSCON", "LUINGNE",
+  "SUMUP", "PAYPAL", "STRIPE", "ZETTLE",
   "BELGIQUE", "FRANCE", "COMMERCE", "ELECTRONIQUE",
 ]);
+const AUTOMATIC_LOCATION_WORDS = new Set(["MOUSCRON", "MOUSCON", "LUINGNE"]);
+const BANK_LABEL_WORDS = new Set(["EUR", "USD", "GBP", "CHF", "SEPA", "PRL", "DEBIT", "CREDIT"]);
 
 export function isIncomeCategory(name: string) {
   const normalized = normalizeMerchant(name);
@@ -44,11 +46,16 @@ export function isPaymentToken(word: string): boolean {
 }
 
 function keywordWord(word: string): boolean {
-  return word.length >= 4 && !GENERIC_WORDS.has(word) && !isPaymentToken(word) && !/^\d+$/.test(word);
+  return word.length >= 4 && !GENERIC_WORDS.has(word) && !AUTOMATIC_LOCATION_WORDS.has(word)
+    && !isPaymentToken(word) && !/^\d+$/.test(word);
 }
 
 export function labelKeywords(label: string): string[] {
-  return [...new Set(normalizeMerchant(label).split(" ").filter(keywordWord))];
+  const readable = normalizeMerchant(label.replace(/\b\S+@\S+\.\S+\b/g, " "))
+    .split(/\b(?:IBAN|RUM|ICS|MANDAT|REF|REFERENCE)\b/, 1)[0];
+  const candidates = readable.split(" ").filter((word) => word.length >= 3 && /[A-Z]/.test(word)
+    && !GENERIC_WORDS.has(word) && !BANK_LABEL_WORDS.has(word) && !isPaymentToken(word));
+  return [...new Set(candidates)].slice(0, 8);
 }
 
 const DISPLAY_NOISE = new Set(["CARTE", "CB", "PAIEMENT", "ACHAT", "EUR", "EURO", "BELGIQUE", "FRANCE"]);

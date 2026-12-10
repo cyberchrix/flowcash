@@ -79,6 +79,22 @@ export async function bridgeAccessToken(externalUserId: string) {
   return token.access_token;
 }
 
+export async function deleteBridgeUser(externalUserId: string) {
+  if (!readEnv("BRIDGE_CLIENT_ID") && !readEnv("BRIDGE_CLIENT_SECRET")) return;
+  try {
+    const { user } = await bridgeFetch<{ user?: { uuid: string; external_user_id: string } }>(
+      "/v3/aggregation/authorization/token",
+      { body: { external_user_id: externalUserId } },
+    );
+    if (!user?.uuid || user.external_user_id !== externalUserId) {
+      throw new Error("Bridge did not return the expected user");
+    }
+    await bridgeFetch(`/v3/aggregation/users/${encodeURIComponent(user.uuid)}`, { method: "DELETE" });
+  } catch (error) {
+    if ((error as BridgeError).status !== 404) throw error;
+  }
+}
+
 export async function bridgeConnectUrl(token: string, email: string, callbackUrl: string) {
   const session = await bridgeFetch<{ url: string }>("/v3/aggregation/connect-sessions", {
     token,

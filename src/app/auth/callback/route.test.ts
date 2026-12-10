@@ -16,13 +16,13 @@ describe("authentication callback", () => {
     } as unknown as Awaited<ReturnType<typeof createCookieClient>>);
   });
 
-  it("verifies the email link before redirecting to the app", async () => {
+  it("verifies the email link before redirecting to bank setup", async () => {
     verifyOtp.mockResolvedValue({ data: { session: {} }, error: null });
 
     const response = await GET(new Request(`${origin}/auth/callback?flow=signup&token_hash=example`));
 
     expect(verifyOtp).toHaveBeenCalledWith({ token_hash: "example", type: "email" });
-    expect(response.headers.get("location")).toBe(`${origin}/`);
+    expect(response.headers.get("location")).toBe(`${origin}/onboarding`);
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
@@ -41,6 +41,17 @@ describe("authentication callback", () => {
 
     expect(exchangeCodeForSession).toHaveBeenCalledWith("example");
     expect(response.headers.get("location")).toBe(`${origin}/`);
+  });
+
+  it("resumes bank setup for a confirmed account with an unfinished setup", async () => {
+    exchangeCodeForSession.mockResolvedValue({
+      data: { session: { user: { user_metadata: { availo_bank_setup_pending: true } } } },
+      error: null,
+    });
+
+    const response = await GET(new Request(`${origin}/auth/callback?code=example`));
+
+    expect(response.headers.get("location")).toBe(`${origin}/onboarding`);
   });
 
   it("distinguishes a missing signup browser session from an expired link", async () => {

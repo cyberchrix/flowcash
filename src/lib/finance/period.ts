@@ -2,6 +2,17 @@ export type PeriodUnit = "day" | "week" | "month" | "year";
 
 export type DateRange = { start: string; end: string };
 
+export function monthsBetween(start: string, end: string) {
+  const [startYear, startMonth] = start.split("-").map(Number);
+  const [endYear, endMonth] = end.split("-").map(Number);
+  return (endYear - startYear) * 12 + endMonth - startMonth;
+}
+
+export function monthMatchesRecurrence(month: string, interval?: number, anchor?: string | null) {
+  if (!interval || interval <= 1 || !anchor) return true;
+  return monthsBetween(anchor, month) % interval === 0;
+}
+
 export function parseISODate(iso: string): Date {
   const [year, month, day] = iso.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day));

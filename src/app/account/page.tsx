@@ -24,13 +24,8 @@ export default function AccountPage() {
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [savingAvatar, setSavingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
-
-  useEffect(() => {
-    setLoading(false);
-  }, []);
 
   // Rediriger vers /auth si l'utilisateur n'est pas connecté
   useEffect(() => {
@@ -50,6 +45,7 @@ export default function AccountPage() {
   };
 
   const handleDeleteAccount = async () => {
+    if (!user || deletingAccount) return;
     const confirmWord = t("deleteConfirmWord");
     if (deleteConfirmText !== confirmWord) {
       setError(t("typeDeleteError", { word: confirmWord }));
@@ -60,40 +56,38 @@ export default function AccountPage() {
     setError(null);
 
     try {
-      // Appeler l'API pour supprimer le compte et toutes les données
-      // Inclure les credentials pour que les cookies soient envoyés
       const response = await fetch("/api/user/delete", {
         method: "DELETE",
         credentials: "include",
         headers: {
           "Content-Type": "application/json",
         },
+        body: JSON.stringify({ accountId: user.id, confirmation: deleteConfirmText }),
       });
-
-      const data = await response.json();
-
       if (!response.ok) {
-        throw new Error(data.error || t("deleteAccountFailed"));
+        setError(t(response.status === 401 || response.status === 409 ? "deleteAccountReconnect" : "deleteAccountError"));
+        setDeletingAccount(false);
+        return;
       }
-
-      // Déconnecter l'utilisateur
-      await supabase.auth.signOut();
-      
-      // Rediriger vers la page d'authentification
-      router.push("/auth");
-      router.refresh();
-    } catch (err) {
-      console.error("Error deleting account:", err);
-      setError(
-        err instanceof Error
-          ? err.message
-          : t("deleteAccountError")
-      );
+    } catch {
+      setError(t("deleteAccountError"));
       setDeletingAccount(false);
+      return;
     }
+
+    try {
+      for (const storage of [window.localStorage, window.sessionStorage]) {
+        for (const key of Object.keys(storage)) {
+          if (key.startsWith("availo.") && key.split(".").includes(user.id)) storage.removeItem(key);
+        }
+      }
+    } catch {
+      // Storage can be disabled. The server has already deleted the account.
+    }
+    window.location.replace("/auth");
   };
 
-  if (authLoading || loading) {
+  if (authLoading) {
     return <LoadingScreen />;
   }
 
@@ -223,20 +217,20 @@ export default function AccountPage() {
 
         {user.id !== GUEST_USER_ID && (
         <div
-          className="rounded-[28px] bg-white border border-red-200 px-6 py-5"
+          className="rounded-[28px] border border-red-200 bg-white px-6 py-5 dark:border-red-400/30 dark:bg-white/2"
           style={{
             boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
           }}
         >
-          <h2 className="text-xs font-semibold text-red-600 uppercase mb-2">
+          <h2 className="mb-2 text-xs font-semibold uppercase text-red-600 dark:text-red-300">
             {t("dangerZone")}
           </h2>
-          <p className="text-sm text-gray-600 mb-4">
+          <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">
             {t("deleteAccountWarning")}
           </p>
 
           {error && (
-            <div className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-400/30 dark:bg-red-950/30 dark:text-red-200">
               {error}
             </div>
           )}
@@ -250,52 +244,50 @@ export default function AccountPage() {
               {t("deleteAccount")}
             </button>
           ) : (
-            <div className="space-y-4">
-              <div className="rounded-lg bg-red-50 border border-red-200 p-4">
-                <p className="text-sm text-red-800 font-medium mb-2">
-                  {t("deleteIrreversible")}
-                </p>
-                <ul className="text-xs text-red-700 space-y-1 list-disc list-inside mb-4">
-                  <li>{t("deleteExpenses")}</li>
-                  <li>{t("deleteCategories")}</li>
-                  <li>{t("deleteSettings")}</li>
-                  <li>{t("deleteAccountFinal")}</li>
-                </ul>
+            <form className="space-y-4" onSubmit={(event) => {
+              event.preventDefault();
+              void handleDeleteAccount();
+            }}>
+              <div className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-400/30 dark:bg-red-950/30">
                 <div>
-                  <label className="block text-sm font-medium text-red-800 mb-2">
+                  <label htmlFor="delete-account-confirmation" className="mb-2 block text-sm font-medium text-red-800 dark:text-red-200">
                     {t("typeToConfirm", { word: confirmWord })}
                   </label>
                   <input
+                    id="delete-account-confirmation"
                     type="text"
+                    disabled={deletingAccount}
+                    autoComplete="off"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
                     placeholder={confirmWord}
-                    className="w-full rounded-lg border border-red-300 px-4 py-2 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                    className="w-full rounded-lg border border-red-300 bg-white px-4 py-2 text-base text-gray-900 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20 dark:border-red-400/30 dark:bg-[#18191E] dark:text-white"
                   />
                 </div>
               </div>
 
               <div className="flex gap-3">
                 <button
+                  type="button"
                   onClick={() => {
                     setShowDeleteAccount(false);
                     setDeleteConfirmText("");
                     setError(null);
                   }}
                   disabled={deletingAccount}
-                  className="flex-1 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  className="flex-1 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-white/15 dark:bg-transparent dark:text-white dark:hover:bg-white/10"
                 >
                   {t("cancel")}
                 </button>
                 <button
-                  onClick={handleDeleteAccount}
+                  type="submit"
                   disabled={deletingAccount || deleteConfirmText !== confirmWord}
                   className="flex-1 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {deletingAccount ? t("deletingAccount") : t("deleteForever")}
                 </button>
               </div>
-            </div>
+            </form>
           )}
         </div>
         )}

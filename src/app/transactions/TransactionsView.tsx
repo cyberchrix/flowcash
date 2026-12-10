@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AdjustmentsHorizontalIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { AdjustmentsHorizontalIcon, ChevronDownIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { BottomNav } from "@/components/BottomNav";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
@@ -15,21 +15,29 @@ import { formatMoney, formatMonthLabel, formatTransactionDate, Locale } from "@/
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
 import { useDiscreet } from "@/hooks/useDiscreet";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
+import { BANK_SETUP_PATH, needsBankSetup } from "@/lib/bankSetup";
+import { completeBankSetup } from "@/lib/supabase/bankSetup";
 import { useAuth } from "@/hooks/useAuth";
 import { isGuestUser } from "@/lib/guest/session";
-import { accountKey, accountName, collectAccounts, openingApplies, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
+import { accountChoiceKey, accountKey, accountName, collectAccounts, openingApplies, rememberAccounts, settleAccounts } from "@/lib/finance/accounts";
+import { importedBankOpening, openingAccountKey, parseOpeningInput } from "@/lib/finance/openingBalance";
+import { formatISODate } from "@/lib/finance/period";
+import { saveMonthOpening } from "@/lib/supabase/openings";
+import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { useToast } from "@/contexts/ToastContext";
 import { getCategories } from "@/lib/supabase/categories";
+import { restoreFixedDebits } from "@/lib/supabase/expenses";
 import {
+  applyBankCategories,
   countFingerprints,
   getCategorizationRules,
   deleteKeywordRule,
   ensureTransactionSync,
   countUncategorizedTransactions,
   getTransactions,
-  clearAllTransactions,
+  clearTransactionHistory,
   saveBankImport,
-  saveKeywordRule,
+  changeKeywordRuleCategory,
   SavedTransactionInput,
   TransactionListItem,
   updateTransactionCategory,
@@ -37,16 +45,16 @@ import {
 import { categorizeTransaction } from "@/lib/transactions/categorize";
 import { takePendingImport } from "@/lib/transactions/pendingImport";
 import { categorizeWithModel } from "@/lib/transactions/categorizeWithModel";
-import { incomeCategoryIds } from "@/lib/transactions/bankCategories";
+import { bankCategoryPath, incomeCategoryIds } from "@/lib/transactions/bankCategories";
 import { MonthStart, monthPeriodBounds, monthStartForRule, paydayByFundedMonth, transactionMonth, type PaydayRule } from "@/lib/finance/salaryPeriod";
-import { accountPaydayRules } from "@/lib/finance/accountPayday";
+import { accountPaydayRule, accountPaydayRules } from "@/lib/finance/accountPayday";
 import { readAssistantEvidence } from "@/lib/finance/assistantSource";
 import { loadMonthStart } from "@/lib/supabase/settings";
 import { categoryDisplayName } from "@/lib/transactions/categoryNames";
 import { CategoryPicker, PickerCategory } from "@/components/transactions/CategoryPicker";
 import { UpcomingPeriod } from "@/components/finance/UpcomingPeriod";
 import { displayMerchant } from "@/lib/transactions/suggestCategory";
-import { fingerprint, markDuplicates, markSameOperations } from "@/lib/transactions/duplicates";
+import { fingerprint, markDuplicates, markSameOperations, operationMatchKey } from "@/lib/transactions/duplicates";
 import { decodeCsvBytes, parseCsv } from "@/lib/transactions/parseCsv";
 import { parseXlsx } from "@/lib/transactions/parseXlsx";
 import { TransactionKind } from "@/lib/transactions/types";
@@ -56,24 +64,6 @@ type CategoryOption = PickerCategory;
 type PreviewRow = SavedTransactionInput & {
   id: string;
 };
-
-const BUILT_IN_CATEGORIES = [
-  "Salary",
-  "Groceries",
-  "Restaurants",
-  "Fuel",
-  "Tobacco",
-  "Convenience Store",
-  "Transfers",
-  "Car insurance",
-  "Cash withdrawals",
-  "Bank fees",
-  "Veterinary",
-  "Child support",
-  "Travel",
-  "Leisure",
-  "Gifts",
-];
 
 const UNCATEGORIZED = "uncategorized";
 
@@ -167,11 +157,12 @@ export function TransactionsView() {
   const { user, loading: authLoading } = useAuth();
   const { locale, t } = useLocale();
   useDiscreet();
-  const { showSuccess, showError } = useToast();
+  const { showSuccess, showError, showInfo } = useToast();
   const router = useRouter();
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [transactions, setTransactions] = useState<TransactionListItem[]>([]);
   const searchParams = useSearchParams();
+  const setupImport = searchParams.get("setup") === "import" && Boolean(user && needsBankSetup(user));
   const evidenceKey = searchParams.get("assistant") ?? "";
   const evidence = useMemo(() => user && evidenceKey ? readAssistantEvidence(user.id, evidenceKey) : null, [user, evidenceKey]);
   const evidenceIds = useMemo(() => new Set(evidence?.ids), [evidence]);
@@ -195,15 +186,24 @@ export function TransactionsView() {
   const [loading, setLoading] = useState(true);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [preview, setPreview] = useState<PreviewRow[] | null>(null);
+  const [openingDraft, setOpeningDraft] = useState("");
+  const [openingError, setOpeningError] = useState(false);
+  const [openingAccountId, setOpeningAccountId] = useState("");
+  const [savedImport, setSavedImport] = useState<{ importedCount: number; duplicateCount: number } | null>(null);
+  const importAccounts = useMemo(() => collectAccounts((preview ?? []).map((row) => ({
+    accountId: accountKey(row.accountNumber, row.accountLabel),
+    accountName: accountName(row.accountNumber, row.accountLabel),
+    date: row.transactionDate,
+  }))), [preview]);
+  const importAccount = importAccounts.find((account) => account.id === openingAccountId) ?? importAccounts[0];
   const [filename, setFilename] = useState("");
   const [skippedRows, setSkippedRows] = useState<string[]>([]);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [reading, setReading] = useState(false);
   const [rules, setRules] = useState<{ pattern: string; categoryName: string; amountCents: number | null }[]>([]);
-  const [keyword, setKeyword] = useState("");
-  const [keywordCategory, setKeywordCategory] = useState("Groceries");
   const [keywordsOpen, setKeywordsOpen] = useState(false);
   const [keywordFormOpen, setKeywordFormOpen] = useState(false);
   const [query, setQuery] = useState(queryParam);
@@ -220,7 +220,7 @@ export function TransactionsView() {
   const [savingCategory, setSavingCategory] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [bankBusy, setBankBusy] = useState(false);
-  const bridgeAnnounced = useRef(false);
+  const bankAnnouncement = useRef<string | null>(null);
   const [importHint, setImportHint] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const loadId = useRef(0);
@@ -306,11 +306,9 @@ export function TransactionsView() {
         uncategorizedCount: missingCategory,
       };
       setLoading(false);
-      if (evidenceKey) return;
-      const [model, synced] = await Promise.all([
-        categorizeWithModel(),
-        ensureTransactionSync(user.id),
-      ]);
+      if (evidenceKey || setupImport) return;
+      const synced = await ensureTransactionSync(user);
+      const model = await categorizeWithModel();
       if (id !== loadId.current) return;
       if (!options?.silent && model.updated > 0) {
         showSuccess(`${model.updated} transaction${model.updated === 1 ? "" : "s"} categorized`);
@@ -338,14 +336,25 @@ export function TransactionsView() {
 
   useEffect(() => {
     const bridge = searchParams.get("bridge");
-    if (bridge == null || bridgeAnnounced.current) return;
-    bridgeAnnounced.current = true;
-    const count = Number(bridge);
-    showSuccess(Number.isFinite(count) && count > 0 ? t("bridgeImported", { count }) : t("bridgeNone"));
-    router.replace("/transactions");
-  }, [searchParams, router, showSuccess, t]);
+    const linxo = searchParams.get("linxo");
+    const result = linxo ?? bridge;
+    if (result === null) {
+      bankAnnouncement.current = null;
+      return;
+    }
+    const provider = linxo === null ? "bridge" : "linxo";
+    const key = `${provider}:${result}`;
+    if (bankAnnouncement.current === key) return;
+    bankAnnouncement.current = key;
+    const count = Number(result);
+    if (result === "error") showError(t("linxoFailed"));
+    else showSuccess(Number.isFinite(count) && count > 0 ? t("bridgeImported", { count }) : t("bridgeNone"));
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete(provider);
+    router.replace(`/transactions${params.size ? `?${params}` : ""}`);
+  }, [searchParams, router, showError, showSuccess, t]);
 
-  const connectBank = async () => {
+  const connectBank = async (provider: "bridge" | "linxo") => {
     setMenuOpen(false);
     if (!user || isGuestUser(user.id)) {
       showError(t("bridgeGuest"));
@@ -353,7 +362,12 @@ export function TransactionsView() {
     }
     setBankBusy(true);
     try {
-      const response = await fetch("/api/bridge/connect", { method: "POST" });
+      const response = await fetch(`/api/${provider}/connect`, {
+        method: "POST",
+        headers: provider === "linxo" ? { "Content-Type": "application/json" } : undefined,
+        body: provider === "linxo" ? JSON.stringify({ locale }) : undefined,
+      });
+      if (provider === "linxo" && !response.ok) throw new Error(t("linxoFailed"));
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || t("bridgeFailed"));
       window.location.assign(body.url);
@@ -363,7 +377,7 @@ export function TransactionsView() {
     }
   };
 
-  const refreshBank = async () => {
+  const refreshBank = async (provider: "bridge" | "linxo") => {
     setMenuOpen(false);
     if (!user || isGuestUser(user.id)) {
       showError(t("bridgeGuest"));
@@ -372,7 +386,10 @@ export function TransactionsView() {
     setBankBusy(true);
     showSuccess(t("bridgeReading"));
     try {
-      const response = await fetch("/api/bridge/sync", { method: "POST" });
+      const response = await fetch(`/api/${provider}/sync`, { method: "POST" });
+      if (provider === "linxo" && !response.ok) {
+        throw new Error(t(response.status === 409 ? "linxoNotConnected" : "linxoFailed"));
+      }
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || t("bridgeFailed"));
       const count = Number(body.imported ?? 0);
@@ -475,13 +492,7 @@ export function TransactionsView() {
     return groups;
   }, [visibleTransactions]);
 
-  const categoryNames = useMemo(() => {
-    const names = new Set([...BUILT_IN_CATEGORIES, ...categories.map((category) => category.name)]);
-    for (const row of preview ?? []) {
-      if (row.categoryName) names.add(row.categoryName);
-    }
-    return [...names];
-  }, [categories, preview]);
+  const categoryNames = [...new Set(categories.map((category) => category.name))];
 
   const handleFile = async (file: File) => {
     if (!user) return;
@@ -490,6 +501,10 @@ export function TransactionsView() {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const isWorkbook = file.name.toLowerCase().endsWith(".xlsx") || (bytes[0] === 0x50 && bytes[1] === 0x4b);
       const parsed = isWorkbook ? parseXlsx(bytes) : parseCsv(decodeCsvBytes(bytes));
+      if (!parsed.rows.length) {
+        showError(t("bankSetupEmptyFile"));
+        return;
+      }
       setSkippedRows(parsed.skipped);
       const rules = await getCategorizationRules(user.id);
       const categorized = parsed.rows.map((row) => {
@@ -502,7 +517,6 @@ export function TransactionsView() {
         return {
           ...row,
           ...result,
-          suggestedCategoryName: result.categoryName,
         };
       });
       const counts = await countFingerprints(
@@ -512,17 +526,25 @@ export function TransactionsView() {
       const existing = await getTransactions(user.id, {});
       const operationCounts = new Map<string, number>();
       for (const saved of existing) {
-        const key = `${saved.transaction_date}|${Number(saved.amount_cents)}`;
+        const key = operationMatchKey({
+          transactionDate: saved.transaction_date,
+          amountCents: Number(saved.amount_cents),
+          accountNumber: saved.account_number,
+          accountLabel: saved.account_label,
+        });
         operationCounts.set(key, (operationCounts.get(key) ?? 0) + 1);
       }
       const marked = markSameOperations(markDuplicates(categorized, counts), operationCounts);
       setFilename(file.name);
+      setOpeningDraft("");
+      setOpeningError(false);
+      setOpeningAccountId("");
+      setSavedImport(null);
       setPreviewOpen(false);
       setPreview(
         marked.map((row, index) => ({
           ...row,
           id: `${row.fingerprint}-${index}`,
-          suggestedCategoryName: row.suggestedCategoryName,
         }))
       );
     } catch (error) {
@@ -553,7 +575,7 @@ export function TransactionsView() {
           ? {
               ...row,
               categoryName: categoryName || null,
-              needsReview: categoryName ? false : row.needsReview,
+          needsReview: categoryName ? false : row.needsReview,
             }
           : row
       ) ?? null
@@ -561,11 +583,66 @@ export function TransactionsView() {
   };
 
   const confirmImport = async () => {
-    if (!user || !preview) return;
+    if (!user || !preview || !importAccount || saving) return;
+    let bankBalanceCents: number | null = null;
+    try {
+      bankBalanceCents = parseOpeningInput(openingDraft);
+    } catch {
+      // The localized validation below also handles empty and oversized amounts.
+    }
+    if (bankBalanceCents === null || !Number.isSafeInteger(bankBalanceCents)) {
+      setOpeningError(true);
+      return;
+    }
     setSaving(true);
     try {
-      const result = await saveBankImport(user.id, filename, preview);
-      const importedMonths = [...new Set(preview.filter((row) => !row.duplicate).map((row) => row.transactionDate.slice(0, 7)))].sort();
+      const result = savedImport ?? (preview.every(({ duplicate }) => duplicate)
+        ? { importedCount: 0, duplicateCount: preview.length }
+        : await saveBankImport(user.id, filename, preview));
+      // Keep a successful import retryable if the balance or profile write fails.
+      setSavedImport(result);
+      await applyBankCategories(user.id);
+      const [rows, savedCategories, savedMonthStart] = await Promise.all([
+        getTransactions(user.id, {}),
+        getCategories(user.id),
+        loadMonthStart(user.id),
+      ]);
+      const restored = await restoreFixedDebits(user.id, rows, setupImport ? importAccount.id : undefined).catch(() => null);
+      if (restored === null) showError(t("restoreFixedDebitsError"));
+      else if (restored) showSuccess(t("restoreFixedDebitsSaved", { count: restored }));
+      else showInfo(t("restoreFixedDebitsNone"));
+      const accountRows = rows.filter((row) => accountKey(row.account_number, row.account_label) === importAccount.id);
+      if (!accountRows.length) throw new Error(t("bankSetupBalanceError"));
+      const rule = accountPaydayRule(user.id, importAccount.id);
+      const salaryIds = incomeCategoryIds(savedCategories.map((row) => ({ id: row.id, name: row.name, parentId: row.parent_id })));
+      const opening = importedBankOpening(
+        bankBalanceCents,
+        formatISODate(new Date()),
+        accountRows.map((row) => ({
+          id: row.id,
+          date: row.transaction_date,
+          amountCents: Number(row.amount_cents),
+          currency: row.currency || "EUR",
+          kind: row.kind,
+          categoryId: row.category_id,
+          merchant: row.normalized_merchant,
+        })),
+        salaryIds,
+        "EUR",
+        monthStartForRule(savedMonthStart, rule),
+        rule,
+      );
+      await saveMonthOpening(user.id, opening.month, opening.amountCents,
+        setupImport ? "" : openingAccountKey(importAccount.id), bankBalanceCents);
+      invalidateBudgetCache();
+      if (setupImport) {
+        localStorage.setItem(accountChoiceKey(user.id, "default"), importAccount.id);
+        localStorage.setItem(accountChoiceKey(user.id, "selected"), importAccount.id);
+        await completeBankSetup();
+        if (result.importedCount > 0) showSuccess(t("bridgeImported", { count: result.importedCount }));
+        router.replace("/");
+        return;
+      }
       setPreview(null);
       const hadMonth = Boolean(periodFrom || periodTo || searchParams.get("month"));
       setPeriodFrom("");
@@ -577,15 +654,7 @@ export function TransactionsView() {
       }
       if (!hadMonth) await load({ silent: true });
       dismissImportHint();
-      const span = importedMonths.length
-        ? `, ${formatMonthLabel(importedMonths[0], locale)} to ${formatMonthLabel(importedMonths[importedMonths.length - 1], locale)}`
-        : "";
-      showSuccess(
-        `Imported ${result.importedCount} transaction${result.importedCount === 1 ? "" : "s"}` +
-          span +
-          (result.duplicateCount ? `, skipped ${result.duplicateCount} duplicate${result.duplicateCount === 1 ? "" : "s"}` : ""),
-        5000
-      );
+      showSuccess(t("bankImportBalanceSaved", { count: result.importedCount, duplicates: result.duplicateCount }), 5000);
     } catch (error) {
       console.error(error);
       showError(error instanceof Error ? error.message : "Import failed");
@@ -595,35 +664,26 @@ export function TransactionsView() {
   };
 
   const clearTransactions = async () => {
-    if (!user || clearing) return;
+    if (!user || clearing || saving || reading) return;
     setClearing(true);
     try {
-      const removed = await clearAllTransactions(user.id);
+      const { transactions: removed, scheduledBills } = await clearTransactionHistory(user.id);
+      loadId.current += 1;
       transactionsCache = null;
       setTransactions([]);
+      setUncategorizedCount(0);
+      setLoading(false);
       setPreview(null);
+      setSavedImport(null);
+      setHistoryRevision((revision) => revision + 1);
       setConfirmClear(false);
-      showSuccess(
-        removed === 0
-          ? "No transactions to clear"
-          : `Cleared ${removed} transaction${removed === 1 ? "" : "s"}`
-      );
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Could not clear transactions");
+      showSuccess(t("clearHistoryDone", { transactions: removed, bills: scheduledBills }));
+    } catch {
+      await load({ silent: true });
+      setHistoryRevision((revision) => revision + 1);
+      showError(t("clearHistoryError"));
     } finally {
       setClearing(false);
-    }
-  };
-
-  const addKeyword = async () => {
-    if (!user) return;
-    try {
-      const pattern = await saveKeywordRule(user.id, keyword, keywordCategory);
-      setKeyword("");
-      showSuccess(`${pattern} is now categorized as ${keywordCategory}`);
-      await load();
-    } catch (error) {
-      showError(error instanceof Error ? error.message : "Could not save this keyword");
     }
   };
 
@@ -642,7 +702,7 @@ export function TransactionsView() {
     const current = rules.find((rule) => rule.pattern === pattern && rule.amountCents === amountCents)?.categoryName;
     if (current === categoryName) return;
     try {
-      await saveKeywordRule(user.id, pattern, categoryName, amountCents);
+      await changeKeywordRuleCategory(user.id, pattern, categoryName, amountCents);
       showSuccess(`${pattern} is now categorized as ${categoryName}`);
       await load();
     } catch (error) {
@@ -650,16 +710,12 @@ export function TransactionsView() {
     }
   };
 
-  const saveCategory = async (nextCategoryId: string, keyword: string | null) => {
-    if (!user || !editing) return;
+  const saveCategory = async (nextCategoryId: string, keywords: readonly string[]) => {
+    if (!user || !editing || savingCategory) return;
     setSavingCategory(true);
     try {
-      const result = await updateTransactionCategory(user.id, editing.id, nextCategoryId, keyword);
-      const categoryName = categoryDisplayName(categories.find((category) => category.id === nextCategoryId) ?? { name: "" });
-      const count = result?.updated ?? 1;
-      showSuccess(result?.pattern
-        ? `${result.pattern} will be categorized as ${categoryName} · ${count} transaction${count === 1 ? "" : "s"}`
-        : `Categorized ${count} transaction${count === 1 ? "" : "s"} as ${categoryName}`);
+      const { pattern, updated } = await updateTransactionCategory(user.id, editing.id, nextCategoryId, keywords);
+      showSuccess(t(updated > 1 ? "transactionCategoryMatchesUpdated" : pattern ? "transactionCategoryAndRuleSaved" : "transactionCategorySaved", { count: updated }));
       setEditing(null);
       await load();
     } catch (error) {
@@ -750,8 +806,8 @@ export function TransactionsView() {
         <button type="button" aria-label={t("close")} className="absolute inset-0 z-30" onClick={() => setMenuOpen(false)} />
       )}
       <Header
-        title={t("transactions")}
-        trailing={
+        title={t(setupImport ? "bankSetupImport" : "transactions")}
+        trailing={!setupImport && (
           <>
             <div className="relative">
               <label className={`relative flex h-9 cursor-pointer items-center rounded-full bg-flow-primary px-4 text-sm font-semibold text-white ${importHint ? "import-pulse" : ""}`}>
@@ -759,7 +815,7 @@ export function TransactionsView() {
                 <input
                   type="file"
                   accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                  disabled={reading || saving}
+                  disabled={reading || saving || clearing}
                   className="sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -794,7 +850,7 @@ export function TransactionsView() {
                   <button
                     type="button"
                     disabled={bankBusy}
-                    onClick={connectBank}
+                    onClick={() => void connectBank("bridge")}
                     className="block w-full px-4 py-3 text-left text-sm text-gray-900 disabled:opacity-40 dark:text-white"
                   >
                     {t("connectBank")}
@@ -802,11 +858,21 @@ export function TransactionsView() {
                   <button
                     type="button"
                     disabled={bankBusy}
-                    onClick={refreshBank}
+                    onClick={() => void refreshBank("bridge")}
                     className="block w-full px-4 py-3 text-left text-sm text-gray-900 disabled:opacity-40 dark:text-white"
                   >
                     {t("refreshBank")}
                   </button>
+                  {process.env.NEXT_PUBLIC_LINXO_SANDBOX === "1" && user && !isGuestUser(user.id) && (
+                    <>
+                      <button type="button" disabled={bankBusy} onClick={() => void connectBank("linxo")} className="block w-full px-4 py-3 text-left text-sm text-gray-900 disabled:opacity-40 dark:text-white">
+                        {t("linxoConnectSandbox")}
+                      </button>
+                      <button type="button" disabled={bankBusy} onClick={() => void refreshBank("linxo")} className="block w-full px-4 py-3 text-left text-sm text-gray-900 disabled:opacity-40 dark:text-white">
+                        {t("linxoImportSandbox")}
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     aria-pressed={keywordFormOpen}
@@ -824,18 +890,24 @@ export function TransactionsView() {
                       setMenuOpen(false);
                       setConfirmClear(true);
                     }}
-                    disabled={clearing}
+                    disabled={clearing || saving || reading}
                     className="block w-full border-t border-gray-200 px-4 py-3 text-left text-sm text-red-400 disabled:opacity-40 dark:border-white/10"
                   >
-                    {t("clear")}
+                    {t("clearHistory")}
                   </button>
                 </div>
               )}
             </div>
           </>
-        }
+        )}
       />
       <main className={`min-h-0 flex-1 space-y-3 overflow-y-auto pb-[calc(6.25rem+env(safe-area-inset-bottom))] lg:pb-4 ${importHint ? "pt-[calc(var(--availo-header)+4rem)]" : "pt-[var(--availo-header)]"}`}>
+        {setupImport && (
+          <Link href={BANK_SETUP_PATH} className="inline-flex min-h-11 items-center text-sm font-medium text-flow-primary">
+            {t("bankSetupBack")}
+          </Link>
+        )}
+        {!setupImport && <>
         {!evidenceKey && accounts.length > 1 && (
           <AccountSelect
             accounts={accounts}
@@ -927,52 +999,29 @@ export function TransactionsView() {
 
         {keywordFormOpen && (
         <section className="rounded-[28px] border border-gray-200 bg-white px-4 py-4 dark:border-transparent dark:bg-white/2">
-          <div className="flex gap-2">
-            <input
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="Auchan"
-              className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              aria-label="Keyword"
-            />
-            <select
-              value={keywordCategory}
-              onChange={(event) => setKeywordCategory(event.target.value)}
-              className="rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-              aria-label="Keyword category"
-            >
-              {categories.map((category) => (
-                <option key={category.id} value={category.name}>{categoryDisplayName(category)}</option>
-              ))}
-            </select>
-          </div>
-          <button
-            type="button"
-            onClick={addKeyword}
-            disabled={keyword.trim().length < 3}
-            className="mt-3 w-full rounded-lg bg-flow-primary px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
-          >
-            Remember keyword
-          </button>
+          {rules.length === 0 && <p className="text-sm text-flowTextMuted">{t("transactionKeywordEmpty")}</p>}
           {rules.length > 0 && (
-            <div className="mt-4">
+            <div>
               <ul className="space-y-2">
                 {(keywordsOpen ? rules : rules.slice(0, 2)).map((rule) => (
                   <li key={`${rule.pattern}:${rule.amountCents ?? ""}`} className="flex items-center gap-2 text-sm text-gray-900 dark:text-white">
                     <span className="min-w-0 flex-1 truncate">
-                      {rule.pattern}
+                      {rule.pattern.split("\n").join(" + ")}
                       {rule.amountCents != null ? ` · ${formatMoney(rule.amountCents, locale)}` : ""}
                     </span>
-                    <select
-                      value={rule.categoryName}
-                      aria-label={`Category for ${rule.pattern}`}
-                      onChange={(event) => changeKeywordCategory(rule.pattern, event.target.value, rule.amountCents)}
-                      className="max-w-[9rem] rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-                    >
-                      {categoryNames.map((name) => (
-                        <option key={name} value={name}>{name}</option>
-                      ))}
-                    </select>
+                    <div className="relative min-w-0 max-w-[9rem]">
+                      <select
+                        value={rule.categoryName}
+                        aria-label={`Category for ${rule.pattern}`}
+                        onChange={(event) => changeKeywordCategory(rule.pattern, event.target.value, rule.amountCents)}
+                        className="w-full appearance-none truncate rounded-lg border border-gray-300 bg-white py-1.5 pl-2.5 pr-8 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 forced-colors:appearance-auto"
+                      >
+                        {categoryNames.map((name) => (
+                          <option key={name} value={name}>{name}</option>
+                        ))}
+                      </select>
+                      <ChevronDownIcon aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 forced-colors:hidden" />
+                    </div>
                     <button
                       type="button"
                       onClick={() => removeKeyword(rule.pattern, rule.amountCents)}
@@ -998,32 +1047,79 @@ export function TransactionsView() {
         </section>
         )}
 
+        </>}
         {preview && (
           <section className="rounded-[28px] border border-gray-200 bg-white px-6 py-5 dark:border-transparent dark:bg-white/2">
             <h2 className="mb-1 text-xs font-semibold uppercase text-gray-900 dark:text-white/50">
-              Import preview
+              {setupImport ? t("bankSetupReviewImport") : "Import preview"}
             </h2>
             <p className="text-sm text-gray-900 dark:text-white">
-              {newRows.length} to add
-              {newRows.length > 0 ? `, ${formatMonthLabel(newRows[newRows.length - 1].transactionDate.slice(0, 7), locale)} to ${formatMonthLabel(newRows[0].transactionDate.slice(0, 7), locale)}` : ""}
-              . {preview.length - newRows.length} already saved
-              {skippedRows.length ? `, ${skippedRows.length} unreadable` : ""}.
+              {setupImport ? t("bankSetupImportCount", { count: newRows.length, duplicates: preview.length - newRows.length }) : (
+                <>
+                  {newRows.length} to add
+                  {newRows.length > 0 ? `, ${formatMonthLabel(newRows[newRows.length - 1].transactionDate.slice(0, 7), locale)} to ${formatMonthLabel(newRows[0].transactionDate.slice(0, 7), locale)}` : ""}
+                  . {preview.length - newRows.length} already saved
+                  {skippedRows.length ? `, ${skippedRows.length} unreadable` : ""}.
+                </>
+              )}
             </p>
+            {importAccount && (
+              <div className="mt-4">
+                {importAccounts.length > 1 && (
+                  <label className="mb-3 block text-sm font-medium text-gray-900 dark:text-white">
+                    {t("accountName")}
+                    <select value={openingAccountKey(importAccount.id)} disabled={saving} onChange={(event) => {
+                      setOpeningAccountId(decodeURIComponent(event.target.value));
+                      setOpeningDraft("");
+                      setOpeningError(false);
+                    }} className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 dark:border-white/15 dark:bg-[#18191E]">
+                      {importAccounts.map((account) => (
+                        <option key={account.id} value={openingAccountKey(account.id)}>{account.name || t("accountName")}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label htmlFor="setup-opening-balance" className="text-sm font-semibold text-gray-900 dark:text-white">
+                  {t("bankSetupBalanceTitle")}
+                </label>
+                <p id="setup-balance-description" className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                  {t("bankSetupBalanceDescription", { account: importAccount.name || t("accountName") })}
+                </p>
+                <input
+                  id="setup-opening-balance"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder={formatMoney(0, locale)}
+                  value={openingDraft}
+                  disabled={saving}
+                  aria-required="true"
+                  aria-invalid={openingError}
+                  aria-describedby={openingError ? "setup-balance-description setup-balance-error" : "setup-balance-description"}
+                  onChange={(event) => {
+                    setOpeningDraft(event.target.value);
+                    setOpeningError(false);
+                  }}
+                  className="mt-2 w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2.5 text-base text-gray-900 dark:border-white/15 dark:text-white"
+                />
+                {openingError && <p id="setup-balance-error" role="alert" className="mt-1 text-sm text-red-700 dark:text-red-300">{t("amountError")}</p>}
+              </div>
+            )}
             <div className="mt-4 flex gap-2">
               <button
                 type="button"
-                onClick={() => setPreview(null)}
+                disabled={saving}
+                onClick={() => setupImport ? router.replace(BANK_SETUP_PATH) : setPreview(null)}
                 className="flex-1 rounded-lg border border-gray-300 px-4 py-3 text-sm text-gray-700 dark:border-white/15 dark:text-gray-200"
               >
-                Cancel
+                {t("cancel")}
               </button>
               <button
                 type="button"
                 onClick={confirmImport}
-                disabled={saving || newRows.length === 0}
+                disabled={saving || !importAccount}
                 className="flex-1 rounded-lg bg-flow-primary px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
               >
-                {saving ? "Saving..." : `Save ${newRows.length}`}
+                {saving ? t("settingsSaving") : setupImport ? t("bankSetupContinue") : t("bankImportSaveBalance")}
               </button>
             </div>
             {newRows.length > 0 && (
@@ -1036,51 +1132,58 @@ export function TransactionsView() {
               </button>
             )}
             {previewOpen && <div className="mt-4 space-y-3">
-              {newRows.map((row) => (
-                <article
-                  key={row.id}
-                  className={`rounded-2xl border border-gray-200 p-3 dark:border-white/10 ${
-                    row.duplicate ? "opacity-50" : ""
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 break-words text-sm font-medium leading-snug text-gray-900 dark:text-white">
-                        {row.fullLabel}
-                      </p>
-                      <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                        {row.transactionDate}
-                        {row.bankCategory ? ` · ${row.bankCategory}` : ""}
-                        {row.duplicate ? " · Duplicate" : ""}
-                        {row.needsReview && !row.duplicate ? " · Review" : ""}
-                      </p>
+              {newRows.map((row) => {
+                const bankPath = setupImport ? bankCategoryPath(row.bankCategory, row.bankSubcategory) : null;
+                const bankLabel = bankPath && [bankPath.parent, bankPath.child].filter((name) => name !== null)
+                  .map((name) => locale === "fr" ? name : categoryDisplayName({ name })).join(" · ");
+                return (
+                  <article
+                    key={row.id}
+                    className={`rounded-2xl border border-gray-200 p-3 dark:border-white/10 ${
+                      row.duplicate ? "opacity-50" : ""
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 break-words text-sm font-medium leading-snug text-gray-900 dark:text-white">
+                          {row.fullLabel}
+                        </p>
+                        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                          {row.transactionDate}
+                          {row.bankCategory ? ` · ${row.bankCategory}` : ""}
+                          {row.duplicate ? " · Duplicate" : ""}
+                          {row.needsReview && !row.duplicate && !bankLabel ? ` · ${t("bankImportCategoryReview")}` : ""}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="money text-sm font-semibold text-gray-900 dark:text-white">
+                          {signedMoney(row.amountCents, locale)}
+                        </p>
+                        <p className="text-[10px] uppercase text-gray-400">{KIND_LABEL[row.kind]}</p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p className="money text-sm font-semibold text-gray-900 dark:text-white">
-                        {signedMoney(row.amountCents, locale)}
-                      </p>
-                      <p className="text-[10px] uppercase text-gray-400">{KIND_LABEL[row.kind]}</p>
-                    </div>
-                  </div>
-                  <select
-                      value={row.categoryName ?? ""}
-                      onChange={(event) => updatePreview(row.id, event.target.value)}
-                      className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-                      aria-label={`Category for ${row.fullLabel}`}
-                    >
-                      <option value="">Uncategorized</option>
-                      {categoryNames.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                </article>
-              ))}
+                    <select
+                        value={row.categoryName ?? ""}
+                        disabled={saving || savedImport !== null}
+                        onChange={(event) => updatePreview(row.id, event.target.value)}
+                        className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+                        aria-label={`Category for ${row.fullLabel}`}
+                      >
+                        <option value="">{bankLabel || t("uncategorized")}</option>
+                        {categoryNames.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                  </article>
+                );
+              })}
             </div>}
           </section>
         )}
 
+        {!setupImport && <>
         <div role="tablist" className="grid grid-cols-2 gap-1 rounded-full bg-gray-100 p-1 dark:bg-[#12141A]">
           {([
             ["posted", t("postedTab")],
@@ -1109,6 +1212,7 @@ export function TransactionsView() {
         </div>
         {ledgerTab === "upcoming" && user ? (
           <UpcomingPeriod
+            key={historyRevision}
             userId={user.id}
             month={period.to || period.from}
             accountId={settled.selectedId}
@@ -1165,8 +1269,9 @@ export function TransactionsView() {
             </section>
           ))
         )}
+        </>}
       </main>
-      <BottomNav />
+      {!setupImport && <BottomNav />}
       {filtersOpen && createPortal(
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40" onClick={() => setFiltersOpen(false)}>
           <form

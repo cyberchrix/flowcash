@@ -5,8 +5,9 @@ import { usePathname } from "next/navigation";
 import { ArrowLeftIcon, ArrowRightIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocale } from "@/contexts/LocaleContext";
+import { useAuth } from "@/hooks/useAuth";
+import { welcomeTourDeviceKey, welcomeTourKey } from "@/lib/welcomeTour";
 
-const storageKey = "availo.welcome-tour.v1";
 const openTourEvent = "availo:open-welcome-tour";
 const slides = [
   { image: "/welcome/balance.webp", title: "welcomeBalanceTitle", description: "welcomeBalanceDescription" },
@@ -17,21 +18,30 @@ const slides = [
 
 function subscribeToStorage(notify: () => void) {
   const onStorage = (event: StorageEvent) => {
-    if (event.key === storageKey || event.key === null) notify();
+    if (event.key === null || event.key === welcomeTourDeviceKey || event.key.startsWith(`${welcomeTourDeviceKey}.`)) notify();
   };
   window.addEventListener("storage", onStorage);
   return () => window.removeEventListener("storage", onStorage);
 }
 
-function shouldShowTour() {
+function shouldShowTour(key: string | null) {
+  if (!key) return false;
   try {
-    return localStorage.getItem(storageKey) !== "seen";
+    return localStorage.getItem(key) !== "seen";
   } catch {
     return true;
   }
 }
 
 const serverSnapshot = () => false;
+const noSubscription = () => () => {};
+const synthesisReady = () => document.querySelector("[data-availo-synthesis-ready]") !== null;
+
+function subscribeToSynthesis(notify: () => void) {
+  const observer = new MutationObserver(notify);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
 
 export function openWelcomeTour() {
   window.dispatchEvent(new Event(openTourEvent));
@@ -39,9 +49,18 @@ export function openWelcomeTour() {
 
 export function WelcomeTour() {
   const pathname = usePathname();
-  const firstVisit = useSyncExternalStore(subscribeToStorage, shouldShowTour, serverSnapshot);
-  const [dismissed, setDismissed] = useState(false);
+  const { user, loading } = useAuth();
+  const visitKey = welcomeTourKey(pathname, user, loading);
+  const firstVisit = useSyncExternalStore(subscribeToStorage, () => shouldShowTour(visitKey), serverSnapshot);
+  const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set());
   const [replayOpen, setReplayOpen] = useState(false);
+  const pendingVisit = visitKey !== null && firstVisit && !dismissedKeys.has(visitKey);
+  const waitForSynthesis = pathname === "/" && pendingVisit;
+  const isSynthesisReady = useSyncExternalStore(
+    waitForSynthesis ? subscribeToSynthesis : noSubscription,
+    waitForSynthesis ? synthesisReady : serverSnapshot,
+    serverSnapshot,
+  );
 
   useEffect(() => {
     const show = () => setReplayOpen(true);
@@ -49,16 +68,18 @@ export function WelcomeTour() {
     return () => window.removeEventListener(openTourEvent, show);
   }, []);
 
-  const showOnFirstVisit = firstVisit && !dismissed && (pathname === "/" || pathname === "/auth");
+  const showOnFirstVisit = pendingVisit && (pathname === "/auth" || isSynthesisReady);
   if (!replayOpen && !showOnFirstVisit) return null;
 
-  return <TourDialog onDismiss={() => {
-    try {
-      localStorage.setItem(storageKey, "seen");
-    } catch {
-      // Dismiss for the current visit when browser storage is unavailable.
+  return <TourDialog key={visitKey} onDismiss={() => {
+    if (visitKey) {
+      try {
+        localStorage.setItem(visitKey, "seen");
+      } catch {
+        // Dismiss for the current visit when browser storage is unavailable.
+      }
+      setDismissedKeys((keys) => new Set(keys).add(visitKey));
     }
-    setDismissed(true);
     setReplayOpen(false);
   }} />;
 }

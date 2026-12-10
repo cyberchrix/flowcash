@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { SpendingTransaction } from "./spending";
 import {
   fundedMonthKey,
+  importedBankOpening,
   monthFlowsFromTransactions,
   openingBalanceCents,
+  openingAccountKey,
+  openingRecordsForAccount,
   openingHistoryStart,
   parseOpeningInput,
   salaryLeftCents,
@@ -12,6 +15,58 @@ import {
 const flow = (incomeCents: number, netSpendCents: number) => ({ incomeCents, netSpendCents });
 
 describe("opening balance", () => {
+  it("uses the imported opening only for its account and preserves default-account history", () => {
+    const main = openingAccountKey("1234\0Main");
+    const secondary = openingAccountKey("5678\0Secondary");
+    const openings = [
+      { month: "2026-11", amountCents: 50000 },
+      { month: "2026-12", amountCents: 30000 },
+      { month: "2026-12", amountCents: 0, accountKey: main },
+      { month: "2026-12", amountCents: -5000, accountKey: secondary },
+    ];
+    expect(main).not.toContain("\0");
+    expect([...openingRecordsForAccount(openings, main, true).values()].map(({ month, amountCents }) => [month, amountCents]))
+      .toEqual([["2026-11", 50000], ["2026-12", 0]]);
+    expect([...openingRecordsForAccount(openings, secondary, false).values()].map(({ month, amountCents }) => [month, amountCents]))
+      .toEqual([["2026-12", -5000]]);
+  });
+
+  it("keeps the available balance equal to the bank amount on import and applies later debits once", () => {
+    const row = (date: string, amountCents: number, kind: SpendingTransaction["kind"]): SpendingTransaction =>
+      ({ id: date, date, amountCents, kind, currency: "EUR", categoryId: null, merchant: "" });
+    const rows = [row("2026-12-01", 275854, "income"), row("2026-12-07", -239506, "expense")];
+    const opening = importedBankOpening(-20273, "2026-12-10", rows, new Set(), "EUR", "calendar");
+    const overrides = new Map([[opening.month, opening.amountCents]]);
+    expect(opening).toEqual({ month: "2026-12", amountCents: -56621, bankBalanceCents: -20273 });
+    expect(salaryLeftCents(opening.month, monthFlowsFromTransactions(rows, new Set(), "EUR", "calendar"), overrides)).toBe(-20273);
+    const refreshed = [...rows, row("2026-12-11", -1000, "expense")];
+    expect(salaryLeftCents(opening.month, monthFlowsFromTransactions(refreshed, new Set(), "EUR", "calendar"), overrides)).toBe(-21273);
+  });
+
+  it("uses the entered amount as the opening before adding the funded month's cash flow", () => {
+    const row = (date: string, amountCents: number, kind: SpendingTransaction["kind"], currency = "EUR"): SpendingTransaction =>
+      ({ id: date, date, amountCents, kind, currency, categoryId: kind === "income" ? "salary" : null, merchant: "" });
+    const salaryIds = new Set(["salary"]);
+    const rows = [
+      row("2026-12-27", 150000, "income"),
+      row("2026-12-28", -20000, "expense"),
+      row("2026-12-29", 5000, "expense"),
+      row("2026-12-30", -50000, "transfer"),
+      row("2026-12-31", -8000, "expense", "USD"),
+      row("2026-12-01", -10000, "expense"),
+    ];
+    const opening = parseOpeningInput("-100,00")!;
+    const month = "2027-01";
+    const overrides = new Map([[month, opening]]);
+    const flows = monthFlowsFromTransactions(rows, salaryIds, "EUR");
+    expect(openingBalanceCents(month, flows, overrides)).toBe(-10000);
+    expect(salaryLeftCents(month, flows, overrides)).toBe(125000);
+  });
+
+  it("accepts a zero balance even when there are no operations this month", () => {
+    expect(openingBalanceCents("2026-12", new Map(), new Map([["2026-12", 0]]))).toBe(0);
+  });
+
   it("carries a negative leftover into the next month", () => {
     const flows = new Map([
       ["2026-11", flow(0, 20000)],

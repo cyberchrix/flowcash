@@ -21,7 +21,7 @@ export function SideNav() {
   const { t } = useLocale();
   const { user } = useAuth();
   const demo = Boolean(user && isGuestUser(user.id));
-  if (pathname === "/auth") return null;
+  if (pathname === "/auth" || pathname === "/onboarding") return null;
 
   return (
     <aside className={`fixed bottom-0 left-0 z-40 hidden w-60 flex-col border-r border-gray-200 bg-[#F5F7FA] px-4 py-5 dark:border-white/10 dark:bg-[#191A1F] lg:flex ${demo ? "top-9" : "top-0"}`}>

@@ -1,4 +1,4 @@
-import { DateRange, daysInMonth, formatISODate, inclusiveDays, monthRange, monthsTouched, overlaps, parseISODate } from "./period";
+import { DateRange, daysInMonth, formatISODate, inclusiveDays, monthMatchesRecurrence, monthRange, monthsTouched, overlaps, parseISODate } from "./period";
 
 export type BudgetStatus = "on_track" | "at_risk" | "over" | "none";
 
@@ -111,8 +111,11 @@ export type PlannedCharge = {
   active: boolean;
   day: number;
   onceMonth: string | null;
+  recurrenceMonths?: number;
+  recurrenceAnchor?: string | null;
   label?: string;
   matchPattern?: string | null;
+  matchMode?: string | null;
 };
 
 function dueDate(year: number, month: number, day: number): string {
@@ -124,6 +127,7 @@ function dueDatesInRange(charge: PlannedCharge, range: DateRange): string[] {
   const dues: string[] = [];
   for (const month of monthsTouched(range)) {
     if (charge.type === "fixed_once" && charge.onceMonth !== month) continue;
+    if (charge.type === "fixed_recurring" && !monthMatchesRecurrence(month, charge.recurrenceMonths, charge.recurrenceAnchor)) continue;
     const date = parseISODate(month);
     const due = dueDate(date.getUTCFullYear(), date.getUTCMonth() + 1, charge.day);
     if (due < range.start || due > range.end) continue;
@@ -131,7 +135,7 @@ function dueDatesInRange(charge: PlannedCharge, range: DateRange): string[] {
   }
   // A salary month can touch two calendar months. A monthly debit happens once,
   // on the first date after the salary, not again before the next one.
-  if (charge.type !== "fixed_once" && dues.length > 1) return [dues[0]];
+  if (charge.type !== "fixed_once" && (charge.recurrenceMonths ?? 1) === 1 && dues.length > 1) return [dues[0]];
   return dues;
 }
 
@@ -167,7 +171,8 @@ function nameTokens(value: string) {
 
 /** Bank labels often pluralize or drop the personal suffix ("LOCATIONS PC" vs "Location PC Chris"). */
 function nameMatches(needle: string, merchant: string) {
-  const folded = foldText(needle);
+  const folded = foldText(needle).trim();
+  if (/^[a-z]{3}$/.test(folded)) return merchant.split(/[^a-z0-9]+/).includes(folded);
   if (folded.length >= 4 && merchant.includes(folded)) return true;
   const words = nameTokens(folded);
   if (words.length === 0) return false;
@@ -243,16 +248,27 @@ function matchingDebitIndex(
   const debit = nextBusinessDay(due);
   const earliest = shiftIsoDate(due, -7);
   const latest = shiftIsoDate(debit, 7);
-  return posted.findIndex((transaction, index) => {
-    if (claimed.has(index)) return false;
-    if (transaction.kind !== "expense" || transaction.amountCents >= 0) return false;
-    if (transaction.date < earliest || transaction.date > latest) return false;
-    if (Math.abs(-transaction.amountCents - charge.amountCents) > tolerance) return false;
+  let bestIndex = -1;
+  let bestAmountDifference = Infinity;
+  let bestDateDifference = Infinity;
+  for (const [index, transaction] of posted.entries()) {
+    if (claimed.has(index)) continue;
+    if (transaction.kind !== "expense" || transaction.amountCents >= 0) continue;
+    if (transaction.date < earliest || transaction.date > latest) continue;
+    const amountDifference = Math.abs(-transaction.amountCents - charge.amountCents);
+    if (amountDifference > tolerance) continue;
     const merchant = foldText(transaction.merchant);
-    const named = nameMatches(pattern, merchant) || nameMatches(label, merchant);
-    const categorized = Boolean(charge.categoryId && transaction.categoryId === charge.categoryId);
-    return named || categorized;
-  });
+    const named = [...pattern.split("\n"), label].some((alias) => nameMatches(alias, merchant));
+    const categorized = Boolean(charge.matchMode !== "merchant" && charge.categoryId && transaction.categoryId === charge.categoryId);
+    if (!named && !categorized) continue;
+    const dateDifference = Math.abs(inclusiveDays(debit, transaction.date) - 1);
+    if (amountDifference < bestAmountDifference || (amountDifference === bestAmountDifference && dateDifference < bestDateDifference)) {
+      bestIndex = index;
+      bestAmountDifference = amountDifference;
+      bestDateDifference = dateDifference;
+    }
+  }
+  return bestIndex;
 }
 
 export function statusLabel(status: BudgetStatus): string {

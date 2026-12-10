@@ -13,6 +13,7 @@ import { motion } from "framer-motion";
 import { EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { useLocale } from "@/contexts/LocaleContext";
 import { signUpWithEmail } from "./signup";
+import { BANK_SETUP_PATH, needsBankSetup } from "@/lib/bankSetup";
 
 export default function AuthPage() {
   return <Suspense fallback={<LoadingScreen />}><AuthForm /></Suspense>;
@@ -37,7 +38,7 @@ function AuthForm() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      router.push("/");
+      router.replace(needsBankSetup(user) ? BANK_SETUP_PATH : "/");
     }
   }, [user, authLoading, router]);
 
@@ -77,18 +78,22 @@ function AuthForm() {
 
     try {
       if (isLogin) {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error?.code === "email_not_confirmed") {
           setError(t("authEmailNotConfirmed"));
           return;
         }
         if (error) throw error;
-        router.push("/");
+        router.replace(data.user && needsBankSetup(data.user) ? BANK_SETUP_PATH : "/");
         router.refresh();
       } else {
-        const signupError = await signUpWithEmail(email, password, `${window.location.origin}/auth/callback?flow=signup`);
-        if (signupError) {
-          setError(t(signupError));
+        const result = await signUpWithEmail(email, password, `${window.location.origin}/auth/callback?flow=signup`);
+        if (result === "signed-in") {
+          window.location.assign(BANK_SETUP_PATH);
+          return;
+        }
+        if (result) {
+          setError(t(result));
           return;
         }
         setPassword("");

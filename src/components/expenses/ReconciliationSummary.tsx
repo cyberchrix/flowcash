@@ -24,6 +24,8 @@ type ExpenseInput = {
   expense_date: string;
   active?: boolean;
   expense_type?: "fixed_recurring" | "fixed_once" | "variable";
+  recurrence_months?: number;
+  recurrence_anchor_month?: string | null;
   match_mode?: "merchant" | "category" | "manual" | "none";
   match_pattern?: string | null;
   amount_tolerance_cents?: number;
@@ -89,11 +91,14 @@ export function ReconciliationSummary({
           dateToleranceDays: expense.date_tolerance_days ?? 2,
           currency: expense.currency || "EUR",
           onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
+          recurrenceMonths: expense.recurrence_months,
+          recurrenceAnchor: expense.recurrence_anchor_month,
           variable: false,
       }));
       const result = planSummary(plannedExpenses, periodRows, { start: periodStart, end: periodEnd });
       const actual: Record<string, { cents: number; status: string }> = {};
       for (const expense of plannedExpenses) {
+        if ((expense.recurrenceMonths ?? 1) > 1 && !(expense.id in result.byExpense)) continue;
         const cents = result.byExpense[expense.id] ?? 0;
         actual[expense.id] = {
           cents,

@@ -401,12 +401,15 @@ export function guestUpdateTransactionCategory(transactionId: string, categoryId
   persist();
 }
 
-export function guestClearTransactions() {
+export function guestClearTransactionHistory() {
   const state = load();
-  const removed = state.transactions.length;
+  const transactions = state.transactions.length;
+  const variableExpenses = state.expenses.filter((expense) => expense.expense_type === "variable");
+  const scheduledBills = state.expenses.length - variableExpenses.length;
   state.transactions = [];
+  state.expenses = variableExpenses;
   persist();
-  return removed;
+  return { transactions, scheduledBills };
 }
 
 export function guestSettings() {

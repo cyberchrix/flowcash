@@ -106,6 +106,8 @@ export function CategoryBudgetView() {
           active: expense.active !== false,
           day: getDayOfMonth(expense.expense_date),
           onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
+          recurrenceMonths: expense.recurrence_months,
+          recurrenceAnchor: expense.recurrence_anchor_month,
         }));
       const fixed = fixedPlannedCents(charges, range).cents;
       setPlannedCents(allowanceCents + fixed);

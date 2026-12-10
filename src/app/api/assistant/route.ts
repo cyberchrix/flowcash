@@ -243,7 +243,7 @@ async function accountOperations(locale: "fr" | "en", accountId: string) {
     { data: openingRows, error: openingError },
     { data: budgetRows, error: budgetError },
   ] = await Promise.all([
-    supabase.from("expenses").select("category_id, amount, currency, expense_type, active, expense_date, label, match_pattern").eq("user_id", user.id),
+    supabase.from("expenses").select("*").eq("user_id", user.id),
     supabase.from("month_opening_balances").select("month, amount_cents").eq("user_id", user.id),
     supabase.from("category_budgets").select("category_id, effective_month, amount_cents, active, forecast, currency").eq("user_id", user.id),
   ]);

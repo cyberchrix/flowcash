@@ -55,13 +55,21 @@ export function markDuplicates<T extends FingerprintInput>(
   });
 }
 
-export function markSameOperations<T extends { transactionDate: string; amountCents: number; duplicate: boolean }>(
+type OperationMatch = { transactionDate: string; amountCents: number; accountNumber?: string | null; accountLabel?: string | null };
+
+export function operationMatchKey(row: OperationMatch) {
+  const account = row.accountNumber?.trim() || row.accountLabel?.trim();
+  const operation = `${row.transactionDate}|${row.amountCents}`;
+  return account ? `${account}|${operation}` : operation;
+}
+
+export function markSameOperations<T extends OperationMatch & { duplicate: boolean }>(
   rows: T[],
   existingCounts: Map<string, number>
 ): T[] {
   const seen = new Map<string, number>();
   return rows.map((row) => {
-    const key = `${row.transactionDate}|${row.amountCents}`;
+    const key = operationMatchKey(row);
     const index = seen.get(key) ?? 0;
     seen.set(key, index + 1);
     if (row.duplicate) return row;

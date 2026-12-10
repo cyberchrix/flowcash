@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankParentIds, expenseCategoryChoices, incomeCategoryIds, usableBankCategory } from "./bankCategories";
+import { bankCategoryPath, bankParentIds, expenseCategoryChoices, incomeCategoryIds, usableBankCategory } from "./bankCategories";
 
 describe("usableBankCategory", () => {
   it("keeps a bank category and skips the unlabeled bucket", () => {
@@ -8,6 +8,19 @@ describe("usableBankCategory", () => {
     expect(usableBankCategory("  ")).toBeNull();
     expect(usableBankCategory("card")).toBeNull();
     expect(usableBankCategory("transfer")).toBeNull();
+  });
+});
+
+describe("bankCategoryPath", () => {
+  it("preserves the hierarchy supplied by the bank", () => {
+    expect(bankCategoryPath("Vie quotidienne", "Alimentation")).toEqual({ parent: "Vie quotidienne", child: "Alimentation" });
+    expect(bankCategoryPath("Loisirs", "LOISIRS")).toEqual({ parent: "Loisirs", child: null });
+  });
+
+  it("uses a real subcategory without creating groups from operation types or placeholders", () => {
+    expect(bankCategoryPath("card", "Alimentation")).toEqual({ parent: "Alimentation", child: null });
+    expect(bankCategoryPath("deferred_debit_card", "unknown")).toBeNull();
+    expect(bankCategoryPath(null, null)).toBeNull();
   });
 });
 

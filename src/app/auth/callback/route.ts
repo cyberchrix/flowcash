@@ -1,5 +1,6 @@
 import { createCookieClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
+import { BANK_SETUP_PATH, needsBankSetup } from "@/lib/bankSetup";
 
 export async function GET(request: Request) {
   const { origin, searchParams } = new URL(request.url);
@@ -26,6 +27,9 @@ export async function GET(request: Request) {
   if (!result || result.error || !result.data.session) return redirect(failurePath);
 
   const path = searchParams.get("next");
+  if (isSignup || (result.data.session.user && needsBankSetup(result.data.session.user))) {
+    return redirect(BANK_SETUP_PATH);
+  }
   const next = new URL(path?.startsWith("/") && !path.startsWith("//") ? path : "/", origin);
   return redirect(next.origin === origin ? next.href : "/");
 }

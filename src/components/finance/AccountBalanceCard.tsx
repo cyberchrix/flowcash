@@ -66,6 +66,8 @@ export function AccountBalanceCard({
   forecastLabel,
   money,
   onEditOpening,
+  onReconcileBankBalance,
+  importedBalanceCents,
   variableCents = 0,
   variableRows = [],
   upcomingRows = [],
@@ -82,6 +84,8 @@ export function AccountBalanceCard({
   forecastLabel: string;
   money: (cents: number) => string;
   onEditOpening: () => void;
+  onReconcileBankBalance?: () => void;
+  importedBalanceCents?: number | null;
   variableCents?: number;
   variableRows?: { label: string; usualCents: number; spentCents: number; remainingCents: number; limitCents?: number | null }[];
   upcomingRows?: { label: string; hint: string; amountCents: number }[];
@@ -128,7 +132,6 @@ export function AccountBalanceCard({
   const title = periodKind === "past" ? t("closingBalance") : periodKind === "future" ? t("futureForecast") : t("currentBalance");
   const showForecast = periodKind !== "past";
   const calculationCents = showForecast ? balance.forecastCents : balance.currentCents;
-  const openingEditable = accounts?.selectedId === accounts?.defaultId;
   const highlighted = pinned && !collapsed;
   const actionTone = highlighted
     ? "bg-white/15 text-white hover:bg-white/25"
@@ -255,17 +258,25 @@ export function AccountBalanceCard({
               label={periodKind === "current" ? t("availableToday") : t("balanceBreakdown")}
               amount={showForecast ? money(balance.currentCents) : undefined}
             >
-              {openingEditable ? (
-                <button type="button" onClick={onEditOpening} aria-label={t("editBalance")} className="flex min-h-11 w-full items-center justify-between gap-2 text-left hover:underline">
-                  <span>{t("openingBalance")}</span>
-                  <span className="shrink-0 text-right tabular-nums">{money(balance.openingCents)}</span>
-                </button>
-              ) : (
-                <CalculationLine label={t("openingBalance")} amount={money(balance.openingCents)} />
+              <button type="button" onClick={onEditOpening} aria-label={t("editBalance")} className="flex min-h-11 w-full items-center justify-between gap-2 text-left hover:underline">
+                <span>{t(importedBalanceCents != null ? "importedBankBalance" : "openingBalance")}</span>
+                <span className="shrink-0 text-right tabular-nums">{money(importedBalanceCents ?? balance.openingCents)}</span>
+              </button>
+              {importedBalanceCents == null ? (
+                <>
+                  <CalculationLine label={t("incomeReceived")} amount={money(balance.incomeCents)} />
+                  <CalculationLine label={t("postedSpending")} amount={money(-balance.spentCents)} />
+                </>
+              ) : balance.currentCents !== importedBalanceCents && (
+                <CalculationLine label={t("postedSinceBankBalance")} amount={money(balance.currentCents - importedBalanceCents)} />
               )}
-              <CalculationLine label={t("incomeReceived")} amount={money(balance.incomeCents)} />
-              <CalculationLine label={t("postedSpending")} amount={money(-balance.spentCents)} />
             </CalculationGroup>
+            {onReconcileBankBalance && (
+              <button type="button" onClick={onReconcileBankBalance}
+                className="min-h-11 pb-1 text-left text-sm font-medium text-violet-700 hover:underline dark:text-violet-300">
+                {t("reconcileBankBalance")}
+              </button>
+            )}
             {paidCharges.length > 0 && (
               <CalculationGroup
                 label={t("chargesAlreadyPaid")}

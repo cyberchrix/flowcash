@@ -1,4 +1,4 @@
-import { daysInMonth, formatISODate, parseISODate } from "./period";
+import { daysInMonth, formatISODate, monthMatchesRecurrence, parseISODate } from "./period";
 import { SpendingTransaction } from "./spending";
 
 export type ExpenseType = "fixed_recurring" | "fixed_once" | "variable";
@@ -25,6 +25,8 @@ export type PlannedExpense = {
   dateToleranceDays: number;
   currency: string;
   onceMonth: string | null;
+  recurrenceMonths?: number;
+  recurrenceAnchor?: string | null;
   /** Variable envelope: actual is the category spend, not one debit. */
   variable?: boolean;
 };
@@ -46,6 +48,7 @@ export function plannedOccurrence(expense: PlannedExpense, month: string) {
   if (!expense.active) return null;
   if (expense.type === "variable") return null;
   if (expense.type === "fixed_once" && expense.onceMonth !== month) return null;
+  if (expense.type === "fixed_recurring" && !monthMatchesRecurrence(month, expense.recurrenceMonths, expense.recurrenceAnchor)) return null;
   return {
     expenseId: expense.id,
     month,
@@ -63,7 +66,7 @@ function fold(value: string) {
 }
 
 function postedDebit(expense: PlannedExpense, due: string, transactions: SpendingTransaction[], claimed: Set<string>) {
-  const label = fold(expense.matchPattern ?? "");
+  const aliases = (expense.matchPattern ?? "").split("\n").map(fold).filter(Boolean);
   const tolerance = Math.max(100, Math.round(expense.amountCents * 0.05));
   let best: SpendingTransaction | null = null;
   let bestScore = Infinity;
@@ -73,9 +76,10 @@ function postedDebit(expense: PlannedExpense, due: string, transactions: Spendin
     const amount = Math.abs(transaction.amountCents);
     if (Math.abs(amount - expense.amountCents) > tolerance) continue;
     const merchant = fold(transaction.merchant);
-    const byName = label.length >= 4 && merchant.includes(label);
+    const byName = aliases.some((label) => label.length >= 4 ? merchant.includes(label)
+      : /^[a-z]{3}$/.test(label) && merchant.split(/[^a-z0-9]+/).includes(label));
     const byCategory = Boolean(
-      expense.categoryId && transaction.categoryId === expense.categoryId && daysApart(transaction.date, due) <= 7,
+      expense.matchMode !== "merchant" && expense.categoryId && transaction.categoryId === expense.categoryId && daysApart(transaction.date, due) <= 7,
     );
     if (!byName && !byCategory) continue;
     const score = daysApart(transaction.date, due) + (byName ? 0 : 3);
@@ -183,8 +187,8 @@ export function suggestLinks(
       const withinAmount = Math.abs(amount - occurrence.plannedCents) <= expense.amountToleranceCents || amount < occurrence.plannedCents;
       if (!withinAmount) return false;
       if (expense.matchMode === "merchant") {
-        const pattern = (expense.matchPattern ?? "").toUpperCase();
-        return pattern.length > 0 && transaction.merchant.toUpperCase().includes(pattern);
+        const merchant = transaction.merchant.toUpperCase();
+        return (expense.matchPattern ?? "").toUpperCase().split("\n").some((pattern) => pattern && merchant.includes(pattern));
       }
       return expense.categoryId != null && transaction.categoryId === expense.categoryId;
     });

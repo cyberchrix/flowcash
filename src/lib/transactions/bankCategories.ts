@@ -1,5 +1,5 @@
 import { categoryDisplayName } from "./categoryNames";
-import { normalizeMerchant } from "./normalize";
+import { normalizeMerchant, normalizeSearchText } from "./normalize";
 import { isIncomeCategory } from "./suggestCategory";
 
 const PALETTE = ["#FF2D8A", "#8A2BFF", "#316CFF", "#10B981", "#F59E0B", "#FB923C", "#14B8A6", "#818CF8", "#F472B6", "#0EA5E9", "#64748B", "#94A3B8", "#A78BFA", "#34D399"];
@@ -19,7 +19,8 @@ export function bankColor(name: string) {
 
 const OPERATION_TYPES = new Set([
   "CARD", "TRANSFER", "CHECK", "WITHDRAWAL", "DEPOSIT", "DIRECT DEBIT",
-  "DEFERRED DEBIT", "UNKNOWN", "ORDER", "LOAN", "SUMMARY CARD",
+  "DEFERRED DEBIT", "DEFERRED DEBIT CARD", "UNKNOWN", "INCONNU", "ORDER", "LOAN", "SUMMARY CARD",
+  "UNCATEGORIZED", "UNCATEGORISED", "SANS CATEGORIE",
 ]);
 
 export function usableBankCategory(name: string | null | undefined) {
@@ -28,6 +29,16 @@ export function usableBankCategory(name: string | null | undefined) {
   if (!normalized || normalized === "NON CATEGORISEE" || normalized === "NON CATEGORISE") return null;
   if (OPERATION_TYPES.has(normalized)) return null;
   return trimmed;
+}
+
+export function bankCategoryPath(category: string | null, subcategory: string | null) {
+  const parent = usableBankCategory(category);
+  const child = usableBankCategory(subcategory);
+  if (!parent) return child ? { parent: child, child: null } : null;
+  return {
+    parent,
+    child: child && normalizeSearchText(child) !== normalizeSearchText(parent) ? child : null,
+  };
 }
 
 export function incomeCategoryIds(categories: { id: string; name: string; parentId: string | null }[]) {

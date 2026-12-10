@@ -5,9 +5,9 @@ import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { useLocale } from "@/contexts/LocaleContext";
 import { upcomingFixedCharges } from "@/lib/finance/budget";
 import { formatISODate } from "@/lib/finance/period";
-import { fundedPeriodEnd } from "@/lib/finance/paydayTrough";
+import { fixedChargePeriod } from "@/lib/finance/paydayTrough";
 import { chargesFromExpenses } from "@/lib/finance/periodOutlook";
-import { configuredPeriodPayday, monthPeriodBounds, monthStartForRule, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
+import { monthPeriodBounds, monthStartForRule, paydayByFundedMonth, transactionMonth } from "@/lib/finance/salaryPeriod";
 import { formatDayMonth, formatMoney } from "@/lib/i18n/messages";
 import { getCategories } from "@/lib/supabase/categories";
 import { getFixedExpenses } from "@/lib/supabase/expenses";
@@ -30,10 +30,11 @@ export function UpcomingPeriod({ userId, month, accountId, includeSharedCharges 
     const load = async () => {
       const rule = accountPaydayRule(userId, accountId);
       const monthStart = monthStartForRule(await loadMonthStart(userId), rule);
-      const bounds = month ? monthPeriodBounds(month, monthStart, rule) : null;
+      const today = formatISODate(new Date());
+      const bounds = monthPeriodBounds(month || today.slice(0, 7), monthStart, rule);
       const [expenses, transactions, categories] = await Promise.all([
         getFixedExpenses(userId),
-        getTransactions(userId, bounds ? { start: bounds.start, end: bounds.end } : {}),
+        getTransactions(userId, bounds),
         getCategories(userId),
       ]);
       if (cancelled) return;
@@ -48,18 +49,11 @@ export function UpcomingPeriod({ userId, month, accountId, includeSharedCharges 
         id: row.id,
       }));
       const paydays = paydayByFundedMonth(history, salaryIds, rule);
-      const payday = paydays.get(month) ?? configuredPeriodPayday(paydays, month, rule) ?? bounds?.start ?? `${month}-01`;
-      const period = month
-        ? {
-          start: monthStart === "calendar" ? `${month}-01` : payday,
-          end: monthStart === "calendar"
-            ? (bounds?.end ?? `${month}-28`)
-            : fundedPeriodEnd(paydays, payday, month, rule),
-        }
-        : { start: "2000-01-01", end: formatISODate(new Date()) };
-      const posted = history.filter((row) => !month || transactionMonth(row.date, paydays, monthStart, rule) === month);
+      const activeMonth = month || transactionMonth(today, paydays, monthStart, rule);
+      const period = fixedChargePeriod(activeMonth, monthStart, paydays, rule);
+      const posted = history.filter((row) => row.currency === "EUR"
+        && row.date <= today && transactionMonth(row.date, paydays, monthStart, rule) === activeMonth);
       const charges = chargesFromExpenses(expenses);
-      const today = formatISODate(new Date());
       setRows(upcomingFixedCharges(charges, period, today, posted)
         .filter(({ label }) => !isVariableExpenseLabel(label))
         .map((charge) => ({

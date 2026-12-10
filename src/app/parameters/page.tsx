@@ -17,8 +17,9 @@ import { MonthStart, readPaydayRule, type PaydayRule } from "@/lib/finance/salar
 import { accountPaydayRule, saveAccountPaydayRule } from "@/lib/finance/accountPayday";
 import { accountChoiceKey, accountKey, accountName, collectAccounts, knownAccounts, rememberAccounts } from "@/lib/finance/accounts";
 import { formatISODate, shiftAnchor } from "@/lib/finance/period";
-import { getTransactions } from "@/lib/supabase/transactions";
-import { getCategories, createCategory, deleteCategory, updateCategory } from "@/lib/supabase/categories";
+import { getTransactions, invalidateTransactionSync } from "@/lib/supabase/transactions";
+import { getCategories, createCategory, deleteCategory, resetCategoryCatalog, updateCategory } from "@/lib/supabase/categories";
+import { invalidateBudgetCache } from "@/lib/finance/budgetCache";
 import { TrashIcon, PlusIcon, PencilIcon, CheckIcon, XMarkIcon, ChevronDownIcon, ChevronRightIcon, Bars3Icon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { ColorPicker } from "@/components/ColorPicker";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -297,6 +298,7 @@ export default function ParametersPage() {
   const [newCategoryColor, setNewCategoryColor] = useState("#6366F1");
   const [expandedCategoryIds, setExpandedCategoryIds] = useState<Set<string>>(new Set());
   const [deletingCategoryId, setDeletingCategoryId] = useState<string | null>(null);
+  const [resettingCategories, setResettingCategories] = useState(false);
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editingEnglish, setEditingEnglish] = useState("");
   const [editingFrench, setEditingFrench] = useState("");
@@ -599,6 +601,27 @@ export default function ParametersPage() {
       showError(errorMessage);
     } finally {
       setDeletingCategoryId(null);
+    }
+  };
+
+  const handleResetCategories = async () => {
+    if (!user || isGuestUser(user.id) || resettingCategories || !window.confirm(t("settingsCategoryResetConfirm"))) return;
+    setResettingCategories(true);
+    try {
+      await resetCategoryCatalog(user.id);
+      invalidateTransactionSync(user.id);
+      invalidateBudgetCache();
+      setCategories([]);
+      setCategorySearch("");
+      setExpandedCategoryIds(new Set());
+      setCategoryFormOpen(false);
+      setNewCategoryParentId("");
+      handleCancelCategoryEdit();
+      showSuccess(t("settingsCategoryResetDone"));
+    } catch {
+      showError(t("settingsCategoryResetError"));
+    } finally {
+      setResettingCategories(false);
     }
   };
 
@@ -1221,6 +1244,12 @@ export default function ParametersPage() {
             {visibleRoots.map((category) => renderCategoryBranch(category))}
             {visibleRoots.length === 0 && <p className="text-sm text-gray-500">{t("settingsCategoryEmpty")}</p>}
           </div>
+          {!isGuestUser(user.id) && categories.length > 0 && (
+            <button type="button" onClick={handleResetCategories} disabled={resettingCategories || deletingCategoryId !== null}
+              className="mt-4 rounded-lg border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-400/30 dark:text-red-300 dark:hover:bg-red-500/10">
+              {t(resettingCategories ? "deletingAccount" : "settingsCategoryReset")}
+            </button>
+          )}
         </SettingsSection>
 
       </main>

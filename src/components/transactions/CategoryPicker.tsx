@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useLocale } from "@/contexts/LocaleContext";
 import { isBankOperationCode, legacyCategoryDuplicates, localizedCategoryName } from "@/lib/transactions/categoryNames";
 import { labelKeywords } from "@/lib/transactions/suggestCategory";
+import { keywordRulePattern, keywordRuleTerms } from "@/lib/transactions/categorize";
 
 export type PickerCategory = {
   id: string;
@@ -42,7 +43,7 @@ export function CategoryPicker({
   currentCategoryId: string | null;
   saving: boolean;
   onClose: () => void;
-  onSave: (categoryId: string, keyword: string | null) => void;
+  onSave: (categoryId: string, keywords: readonly string[]) => void;
 }) {
   const { locale, t } = useLocale();
   const duplicates = useMemo(() => legacyCategoryDuplicates(categories), [categories]);
@@ -59,12 +60,29 @@ export function CategoryPicker({
     .join(" › ");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState(currentCategoryId ?? "");
-  const [selectedWord, setSelectedWord] = useState<string | null>(null);
+  const [selectedWords, setSelectedWords] = useState<string[]>([]);
+  const [keywordDraft, setKeywordDraft] = useState("");
+  const [keywordError, setKeywordError] = useState(false);
   const [openParents, setOpenParents] = useState<Set<string>>(
     () => new Set(visibleCurrentCategory?.parentId ? [visibleCurrentCategory.parentId] : []),
   );
   const visibleSelectedId = duplicates.get(selectedId) ?? selectedId;
   const words = useMemo(() => labelKeywords(label), [label]);
+  const displayedWords = [...new Set([...words, ...selectedWords])];
+  const draftWords = () => {
+    if (!keywordDraft.trim()) return [];
+    const pattern = keywordRulePattern([keywordDraft]);
+    if (pattern) return keywordRuleTerms(pattern);
+    setKeywordError(true);
+    return null;
+  };
+  const addKeywords = () => {
+    const added = draftWords();
+    if (!added?.length) return;
+    setSelectedWords((current) => [...new Set([...current, ...added])]);
+    setKeywordDraft("");
+    setKeywordError(false);
+  };
   const needle = fold(query);
 
   const visibleIds = useMemo(() => {
@@ -167,23 +185,55 @@ export function CategoryPicker({
           {renderBranch(null, 0)}
           {(byParent.get(null) ?? []).length === 0 && <p className="px-2 text-sm text-gray-500">{t("transactionNoMatchingCategories")}</p>}
         </div>
-        {words.length > 0 && (
-          <div className="mt-3">
-            <p className="text-[11px] uppercase text-gray-500">{t("transactionRememberCategoryWord")}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {words.map((word) => (
+        <details className="mt-3 shrink-0 rounded-xl border border-gray-200 dark:border-white/15">
+          <summary className="cursor-pointer rounded-xl px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200">
+            {t("transactionRememberKeywords")}{selectedWords.length > 0 && ` · ${selectedWords.length}`}
+          </summary>
+          <div className="max-h-44 space-y-2 overflow-y-auto overscroll-contain border-t border-gray-200 p-3 dark:border-white/15">
+            <p className="text-xs text-gray-600 dark:text-gray-400">{t("transactionKeywordsMatchAll")}</p>
+            {words.length > 0 && <p className="text-xs font-medium text-gray-700 dark:text-gray-300">{t("transactionSuggestedKeywords")}</p>}
+            {displayedWords.length > 0 && <div className="flex flex-wrap gap-2">
+              {displayedWords.map((word) => (
                 <button
                   key={word}
                   type="button"
-                  onClick={() => setSelectedWord((current) => current === word ? null : word)}
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${selectedWord === word ? "bg-flow-primary text-white" : "bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-100"}`}
+                  aria-pressed={selectedWords.includes(word)}
+                  disabled={saving}
+                  onClick={() => setSelectedWords((current) => current.includes(word) ? current.filter((value) => value !== word) : [...current, word])}
+                  className={`rounded-full px-3 py-1 text-xs font-medium ${selectedWords.includes(word) ? "bg-flow-primary text-white" : "bg-gray-100 text-gray-800 dark:bg-white/10 dark:text-gray-100"}`}
                 >
                   {titleWord(word)}
                 </button>
               ))}
+            </div>}
+            <div className="flex gap-2">
+              <input
+                value={keywordDraft}
+                onChange={(event) => {
+                  setKeywordDraft(event.target.value);
+                  setKeywordError(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addKeywords();
+                  }
+                }}
+                disabled={saving}
+                aria-invalid={keywordError}
+                aria-label={t("transactionCustomKeywords")}
+                placeholder={t("transactionCustomKeywords")}
+                className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+              />
+              <button type="button" onClick={addKeywords} disabled={!keywordDraft.trim() || saving}
+                aria-label={t("transactionAddKeywords")}
+                className="grid min-h-11 w-11 shrink-0 place-items-center rounded-lg border border-gray-300 text-gray-700 disabled:opacity-40 dark:border-white/15 dark:text-white">
+                <PlusIcon aria-hidden="true" className="size-5" />
+              </button>
             </div>
+            {keywordError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{t("transactionInvalidKeywords")}</p>}
           </div>
-        )}
+        </details>
         <div className="mt-4 flex gap-2">
           <button type="button" onClick={onClose} className="flex-1 rounded-xl border border-gray-300 px-4 py-3 text-sm text-gray-700 dark:border-white/15 dark:text-gray-200">
             {t("cancel")}
@@ -191,7 +241,10 @@ export function CategoryPicker({
           <button
             type="button"
             disabled={!selectedId || saving}
-            onClick={() => onSave(selectedId, selectedWord)}
+            onClick={() => {
+              const added = draftWords();
+              if (added) onSave(selectedId, [...new Set([...selectedWords, ...added])]);
+            }}
             className="flex-1 rounded-xl bg-flow-primary px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
           >
             {t(saving ? "settingsSaving" : "save")}

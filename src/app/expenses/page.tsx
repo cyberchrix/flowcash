@@ -5,9 +5,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { AddExpenseModal } from "@/components/AddExpenseModal";
 import { BottomNav } from "@/components/BottomNav";
 import { useAuth } from "@/hooks/useAuth";
-import { getFixedExpenses, deleteExpense, updateExpense } from "@/lib/supabase/expenses";
+import { getFixedExpenses, deleteExpense, restoreFixedDebits, updateExpense } from "@/lib/supabase/expenses";
+import { isGuestUser } from "@/lib/guest/session";
+import { accountChoiceKey } from "@/lib/finance/accounts";
+import type { RecurringBillSuggestion } from "@/lib/finance/recurringBillSuggestions";
 import { getCategories } from "@/lib/supabase/categories";
 import { Category } from "@/types";
 import { TrashIcon, PencilIcon, CheckIcon, XMarkIcon, ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeSlashIcon, ChevronDownIcon, ChevronUpIcon, PlusIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
@@ -47,6 +51,10 @@ export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [restoringDebits, setRestoringDebits] = useState(false);
+  const [suggestingBills, setSuggestingBills] = useState(false);
+  const [billSuggestions, setBillSuggestions] = useState<RecurringBillSuggestion[] | null>(null);
+  const [selectedSuggestion, setSelectedSuggestion] = useState<RecurringBillSuggestion | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState("");
@@ -225,6 +233,7 @@ export default function ExpensesPage() {
     setError(null);
 
     try {
+      const current = expenses.find((expense) => expense.id === expenseId);
       await updateExpense(expenseId, {
         label: editLabel.trim(),
         amount: parsedAmount,
@@ -232,7 +241,9 @@ export default function ExpensesPage() {
         expense_date: editType === "fixed_once" ? editDate : dayToDateString(editDay),
         expense_type: editType,
         match_mode: editMatch,
-        match_pattern: editMatch === "merchant" ? editLabel.trim() : null,
+        match_pattern: editMatch === "merchant"
+          ? (current?.label === editLabel.trim() ? current.match_pattern || editLabel.trim() : editLabel.trim())
+          : null,
       });
       await loadExpenses();
       setEditingId(null);
@@ -319,6 +330,39 @@ export default function ExpensesPage() {
     }
   };
 
+  const handleRestoreDebits = async () => {
+    if (!user || restoringDebits) return;
+    setRestoringDebits(true);
+    try {
+      const count = await restoreFixedDebits(user.id);
+      if (count) await loadExpenses();
+      showSuccess(count ? t("restoreFixedDebitsSaved", { count }) : t("restoreFixedDebitsNone"));
+    } catch {
+      showError(t("restoreFixedDebitsError"));
+    } finally {
+      setRestoringDebits(false);
+    }
+  };
+
+  const handleSuggestBills = async () => {
+    if (!user || suggestingBills) return;
+    setSuggestingBills(true);
+    try {
+      const response = await fetch("/api/expenses/suggestions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: localStorage.getItem(accountChoiceKey(user.id, "default")) }),
+      });
+      if (!response.ok) throw new Error("Could not suggest bills");
+      const result: { suggestions: RecurringBillSuggestion[] } = await response.json();
+      setBillSuggestions(result.suggestions);
+    } catch {
+      showError(t("suggestBillsError"));
+    } finally {
+      setSuggestingBills(false);
+    }
+  };
+
   const formatCurrency = (amount: number, currency: string) => {
     if (discreetAmounts()) return HIDDEN_AMOUNT;
     return new Intl.NumberFormat(locale, {
@@ -387,6 +431,49 @@ export default function ExpensesPage() {
               <PlusIcon className="h-5 w-5" />
             </button>
           </div>
+          {!isGuestUser(user.id) && (
+            <div className="mb-2 flex flex-wrap items-center gap-x-4">
+              <button type="button" disabled={restoringDebits} onClick={handleRestoreDebits}
+                className="inline-flex min-h-11 items-center text-sm font-medium text-[#5935D6] hover:underline disabled:opacity-50 dark:text-[#C4B5FD]">
+                {t(restoringDebits ? "settingsSaving" : "restoreFixedDebits")}
+              </button>
+              <button type="button" disabled={suggestingBills} onClick={handleSuggestBills}
+                className="inline-flex min-h-11 items-center text-sm font-medium text-[#5935D6] hover:underline disabled:opacity-50 dark:text-[#C4B5FD]">
+                {t(suggestingBills ? "suggestBillsLoading" : "suggestBills")}
+              </button>
+            </div>
+          )}
+          {billSuggestions && (
+            <section aria-label={t("suggestBillsTitle")} aria-live="polite" className="mb-4 rounded-2xl border border-gray-200 px-4 py-3 dark:border-white/10">
+              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{t("suggestBillsTitle")}</h2>
+              {billSuggestions.length === 0 ? (
+                <p className="mt-1 text-sm text-flowTextMuted">{t("suggestBillsEmpty")}</p>
+              ) : (
+                <ul className="mt-1 divide-y divide-gray-200 dark:divide-white/10">
+                  {billSuggestions.map((bill) => (
+                    <li key={`${bill.label}-${bill.amountCents}-${bill.lastDate}`} className="flex items-start justify-between gap-3 py-2 text-sm text-gray-900 dark:text-white">
+                      <div className="min-w-0">
+                        <p className="break-words font-medium">{bill.label}</p>
+                        <p className="text-xs text-flowTextMuted">
+                          {t("suggestBillsLastPayment", { date: formatDayMonth(bill.lastDate, locale) })}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <span className="tabular-nums">{formatCurrency(bill.amountCents / 100, "EUR")}</span>
+                        <button type="button" aria-haspopup="dialog"
+                          aria-label={t("suggestBillsAddLabel", { label: bill.label })}
+                          onClick={() => setSelectedSuggestion(bill)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 font-medium text-[#5935D6] hover:bg-violet-50 dark:text-[#C4B5FD] dark:hover:bg-violet-400/10">
+                          <PlusIcon aria-hidden="true" className="size-4" />
+                          {t("suggestBillsAdd")}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
           <details className="group mb-4">
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm text-gray-600 dark:text-gray-300 [&::-webkit-details-marker]:hidden">
               {t("expensePlanComparison")}
@@ -605,6 +692,18 @@ export default function ExpensesPage() {
       </main>
 
       <BottomNav />
+      {selectedSuggestion && (
+        <AddExpenseModal
+          isOpen
+          suggestion={selectedSuggestion}
+          categories={categories}
+          onClose={() => setSelectedSuggestion(null)}
+          onExpenseAdded={() => {
+            setBillSuggestions((current) => current?.filter((bill) => bill !== selectedSuggestion) ?? null);
+            void loadExpenses();
+          }}
+        />
+      )}
     </div>
     </>
   );
@@ -691,7 +790,9 @@ export default function ExpensesPage() {
                   ))}
                 </select>}
                 <select value={editType} aria-label={t("scheduledExpenseFrequency")} onChange={(event) => setEditType(event.target.value === "fixed_once" ? "fixed_once" : "fixed_recurring")} className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700">
-                  <option value="fixed_recurring">{t("scheduledExpenseRecurring")}</option>
+                  <option value="fixed_recurring">{(expense.recurrence_months ?? 1) > 1
+                    ? t("scheduledExpenseEveryMonths", { count: expense.recurrence_months ?? 1, day: editDay })
+                    : t("scheduledExpenseRecurring")}</option>
                   <option value="fixed_once">{t("scheduledExpenseOnce")}</option>
                 </select>
                 <select value={editMatch} onChange={(event) => setEditMatch(event.target.value as typeof editMatch)} className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-700">
@@ -707,7 +808,10 @@ export default function ExpensesPage() {
                   {expense.label}
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                  {expense.expense_type === "fixed_once" ? formatDayMonth(expense.expense_date, locale) : t("scheduledExpenseOnDay", { day: locale === "fr" ? getDayOfMonth(expense.expense_date) : ordinal(getDayOfMonth(expense.expense_date)) })}
+                  {expense.expense_type === "fixed_once" ? formatDayMonth(expense.expense_date, locale)
+                    : (expense.recurrence_months ?? 1) > 1
+                      ? t("scheduledExpenseEveryMonths", { count: expense.recurrence_months ?? 1, day: getDayOfMonth(expense.expense_date) })
+                      : t("scheduledExpenseOnDay", { day: locale === "fr" ? getDayOfMonth(expense.expense_date) : ordinal(getDayOfMonth(expense.expense_date)) })}
                   {actuals[expense.id] ? ` · ${actuals[expense.id].status.replaceAll("_", " ")} · actual ${formatCents(actuals[expense.id].cents, expense.currency)}` : ""}
                 </p>
               </>

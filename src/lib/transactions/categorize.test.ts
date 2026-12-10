@@ -1,10 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { categorizeTransaction } from "./categorize";
+import { categorizeTransaction, keywordRulePattern } from "./categorize";
 import { DEFAULT_KEYWORDS } from "./defaultKeywords";
 
 const lidl = DEFAULT_KEYWORDS.find((keyword) => keyword.pattern === "LIDL")!;
 
 describe("categorizeTransaction", () => {
+  it("requires every saved word regardless of their order and ignores partial words", () => {
+    const pattern = keywordRulePattern(["Tabac Ccn", "ccn"]);
+    expect(pattern).toBe("CCN\nTABAC");
+    const rule = { pattern: pattern!, categoryName: "Tabac", needsReview: false, priority: 110 };
+    expect(categorizeTransaction("TABAC ACHAT LUINGNE CCN", -1000, [rule]).categoryName).toBe("Tabac");
+    expect(categorizeTransaction("CCN MOUSCON LUINGNE", -1000, [rule]).categoryName).toBeNull();
+    expect(categorizeTransaction("CCN TABACALERA", -1000, [rule]).categoryName).toBeNull();
+    expect(keywordRulePattern(["X8230"])).toBeNull();
+  });
+
+  it("preserves contiguous matching for existing multi-word rules", () => {
+    const rule = { pattern: "COIN PRESSE", categoryName: "Tabac", needsReview: false, priority: 110 };
+    expect(categorizeTransaction("COIN PRESSE BELGIQUE", -1000, [rule]).categoryName).toBe("Tabac");
+    expect(categorizeTransaction("PRESSE AU COIN", -1000, [rule]).categoryName).toBeNull();
+  });
+
   it("leaves a known shop uncategorized until a keyword exists", () => {
     const result = categorizeTransaction("LIDL CITY", -1500);
     expect(result.categoryName).toBeNull();

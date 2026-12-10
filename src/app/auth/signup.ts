@@ -1,19 +1,17 @@
 "use server";
 
 import { createCookieClient } from "@/lib/supabase/server";
+import { BANK_SETUP_PENDING } from "@/lib/bankSetup";
 
 export async function signUpWithEmail(email: string, password: string, redirectTo: string) {
   const supabase = await createCookieClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: redirectTo },
+    options: { emailRedirectTo: redirectTo, data: { [BANK_SETUP_PENDING]: true } },
   });
 
-  if (data.session) {
-    await supabase.auth.signOut({ scope: "local" });
-    return "authConfirmationUnavailable";
-  }
+  if (!error && data.session) return "signed-in";
   switch (error?.code) {
     case "over_email_send_rate_limit":
     case "over_request_rate_limit":

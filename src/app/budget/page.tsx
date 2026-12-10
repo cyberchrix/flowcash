@@ -160,6 +160,8 @@ export default function BudgetPage() {
             active: expense.active !== false,
             day: getDayOfMonth(expense.expense_date),
             onceMonth: expense.expense_type === "fixed_once" ? `${expense.expense_date.slice(0, 7)}-01` : null,
+            recurrenceMonths: expense.recurrence_months,
+            recurrenceAnchor: expense.recurrence_anchor_month,
           })),
         transactions: spendingRows.filter(({ date }) => transactionMonth(date, paydays, monthStart) === monthKey),
         today: todaySource.map(toToday),
@@ -168,10 +170,8 @@ export default function BudgetPage() {
       writeBudgetCache(cacheKey, snapshot);
       applySnapshot(snapshot, cacheKey);
       setLoading(false);
-      const [model, synced] = await Promise.all([
-        categorizeWithModel(),
-        ensureTransactionSync(user.id),
-      ]);
+      const synced = await ensureTransactionSync(user);
+      const model = await categorizeWithModel();
       if (id !== request.current) return;
       if (model.updated + synced > 0) {
         const [freshCategories, freshRows, freshToday] = await Promise.all([

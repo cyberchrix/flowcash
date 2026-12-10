@@ -3,6 +3,18 @@ import { chargesFromExpenses, periodOutlook } from "./periodOutlook";
 import { fixedChargeStatus, legacyVariableLimits } from "./budget";
 
 describe("period outlook", () => {
+  it("keeps end-of-month bills in the forecast after the bank history has been cleared", () => {
+    const charges = chargesFromExpenses([
+      { category_id: null, label: "Crédit", amount: 288.95, expense_date: "2026-12-30" },
+    ]);
+    const result = periodOutlook({
+      transactions: [], charges, openings: { "2026-12": 50000 }, categories: [],
+      monthStart: "salary", today: "2026-12-10", period: "2026-12", applySharedSettings: true,
+    });
+    expect(result.upcomingCents).toBe(28895);
+    expect(result.forecastCents).toBe(21105);
+  });
+
   it("only lists unpaid fixed bills in the scheduled operations preview", () => {
     const fuel = { category_id: "fuel", label: "Essence", amount: 170, expense_date: "2026-12-23" };
     const groceries = { category_id: "groceries", label: "Courses", amount: 250, expense_date: "2026-12-23" };

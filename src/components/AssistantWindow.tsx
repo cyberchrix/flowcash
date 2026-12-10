@@ -391,7 +391,7 @@ export function AssistantWindow() {
     thread.current?.scrollTo({ top: thread.current.scrollHeight });
   }, [turns.length, pending, open]);
 
-  if (pathname === "/auth" || !user) return null;
+  if (pathname === "/auth" || pathname === "/onboarding" || !user) return null;
 
   async function toggleDictation(useTranscription = false) {
     if (recognition.current) {
