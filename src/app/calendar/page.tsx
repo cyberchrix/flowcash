@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { useAuth } from "@/hooks/useAuth";
 import { getFixedExpenses } from "@/lib/supabase/expenses";
 import { getDayOfMonth, ordinal } from "@/lib/date";
@@ -64,7 +64,7 @@ export default function CalendarPage() {
   };
 
   if (authLoading || loading) {
-    return <LoadingScreen />;
+    return <PageLoadingScreen />;
   }
 
   if (!user) {

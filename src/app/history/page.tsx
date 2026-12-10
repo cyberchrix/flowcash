@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { useAuth } from "@/hooks/useAuth";
 import { getSnapshots } from "@/lib/supabase/snapshots";
 import { getUserSettings } from "@/lib/supabase/settings";
@@ -75,7 +75,7 @@ export default function HistoryPage() {
   };
 
   if (authLoading || loading) {
-    return <LoadingScreen />;
+    return <PageLoadingScreen />;
   }
 
   if (!user) {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { SummaryCard } from "@/components/SummaryCard";
 import { ChargesByCategoryCard } from "@/components/ChargesByCategoryCard";
 import { ExpensesHistogram } from "@/components/ExpensesHistogram";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { SalaryOnboardingModal } from "@/components/SalaryOnboardingModal";
 import { ExpenseSimulator } from "@/components/ExpenseSimulator";
 import { useAuth } from "@/hooks/useAuth";
@@ -134,7 +134,7 @@ export function ExpenseOverview() {
   };
 
   if (loading) {
-    return <LoadingScreen />;
+    return <PageLoadingScreen />;
   }
 
   const remaining = netIncome - totalExpenses;

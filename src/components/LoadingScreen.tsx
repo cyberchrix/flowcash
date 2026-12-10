@@ -10,6 +10,29 @@ let hideTask = 0;
 const overlayClass = "fixed inset-0 z-[200] flex flex-col items-center justify-center gap-4 bg-[#F5F7FA] px-6 dark:bg-[#191A1F]";
 const baselineClass = "loading-baseline max-w-xs text-center text-sm font-medium leading-relaxed text-gray-600 dark:text-[#A6ADBE]";
 
+function LoadingContent({ baseline }: { baseline: string }) {
+  return (
+    <>
+      <img src="/availo-loader.svg" alt="" width={112} height={56} className="h-auto w-28 motion-reduce:hidden" />
+      <img src="/availo-mark.svg" alt="" width={112} height={56} className="hidden h-auto w-28 motion-reduce:block" />
+      <p className={baselineClass}>{baseline}</p>
+    </>
+  );
+}
+
+export function PageLoadingScreen() {
+  const { t } = useLocale();
+  return (
+    <div
+      data-availo-loading=""
+      role="status"
+      className="mx-auto flex h-dvh w-full max-w-md flex-col items-center justify-center gap-4 bg-flowBg px-6 pb-[calc(6.25rem+env(safe-area-inset-bottom))] dark:bg-transparent lg:ml-60 lg:mr-auto lg:w-[min(72rem,calc(100%-15rem))] lg:max-w-none lg:pb-0"
+    >
+      <LoadingContent baseline={t("loaderBaseline")} />
+    </div>
+  );
+}
+
 function ensureHost() {
   if (host?.isConnected) return host;
   host = document.createElement("div");
@@ -59,9 +82,7 @@ export function LoadingScreen() {
 
   return (
     <div ref={inlineRef} className={overlayClass} style={{ backgroundColor: "Canvas" }}>
-      <img src="/availo-loader.svg" alt="" width={112} height={56} className="h-auto w-28 motion-reduce:hidden" />
-      <img src="/availo-mark.svg" alt="" width={112} height={56} className="hidden h-auto w-28 motion-reduce:block" />
-      <p className={baselineClass}>{baseline}</p>
+      <LoadingContent baseline={baseline} />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { AddExpenseModal } from "@/components/AddExpenseModal";
 import { useAuth } from "@/hooks/useAuth";
 import { getFixedExpenses, deleteExpense, restoreFixedDebits, updateExpense } from "@/lib/supabase/expenses";
@@ -363,7 +363,7 @@ export default function ExpensesPage() {
   };
 
   if (authLoading || loading) {
-    return <LoadingScreen />;
+    return <PageLoadingScreen />;
   }
 
   if (!user) {

@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AdjustmentsHorizontalIcon, ChevronDownIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { AccountSelect } from "@/components/finance/AccountSelect";
 import { LoadMoreOperations } from "@/components/finance/LoadMoreOperations";
@@ -774,7 +774,7 @@ export function TransactionsView() {
   };
 
   if (authLoading || loading) {
-    return <LoadingScreen />;
+    return <PageLoadingScreen />;
   }
 
   if (!user) return null;

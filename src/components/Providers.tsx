@@ -1,6 +1,5 @@
 "use client";
 
-import { Suspense } from "react";
 import { NavigationProvider } from "@/contexts/NavigationContext";
 import { ModalProvider } from "@/contexts/ModalContext";
 import { LocaleProvider } from "@/contexts/LocaleContext";
@@ -27,7 +26,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <ScrollToTop />
               <SideNav />
               {children}
-              <Suspense fallback={null}><BottomNav /></Suspense>
+              <BottomNav />
               <WelcomeTour />
               <AssistantWindow />
               <GlobalModals />

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { CheckCircleIcon, ChevronLeftIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { ProgressBar } from "@/components/finance/PeriodControls";
 import { useLocale } from "@/contexts/LocaleContext";
@@ -158,7 +158,7 @@ export function CategoryBudgetView() {
   };
 
   if (authLoading || loading) {
-    return <LoadingScreen />;
+    return <PageLoadingScreen />;
   }
   if (!user) return null;
 

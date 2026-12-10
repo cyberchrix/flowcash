@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChartPieIcon, ListBulletIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { Odometer } from "@/components/finance/Odometer";
 import { ForecastPopup } from "@/components/finance/ForecastPopup";
 import { AccountBalanceCard } from "@/components/finance/AccountBalanceCard";
@@ -511,7 +511,7 @@ export default function AnalyticsPage() {
   }, [balanceCollapsed, onCharts]);
 
   if (authLoading || loading || (user && needsBankSetup(user))) {
-    return <LoadingScreen />;
+    return <PageLoadingScreen />;
   }
   if (!user) return null;
 

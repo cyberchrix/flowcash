@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Header";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { BudgetThresholdManager } from "@/components/finance/BudgetThresholdManager";
 import { BudgetAverageLabel } from "@/components/finance/BudgetAverageLabel";
@@ -316,7 +316,7 @@ export default function BudgetPage() {
   };
 
   if (authLoading || loading) {
-    return <LoadingScreen />;
+    return <PageLoadingScreen />;
   }
   if (!user) return null;
 

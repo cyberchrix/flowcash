@@ -1,11 +1,11 @@
 import { Suspense } from "react";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { PageLoadingScreen } from "@/components/LoadingScreen";
 import { TransactionsView } from "./TransactionsView";
 
 export const dynamic = "force-dynamic";
 
 function TransactionsFallback() {
-  return <LoadingScreen />;
+  return <PageLoadingScreen />;
 }
 
 export default function TransactionsPage() {
