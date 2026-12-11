@@ -21,7 +21,7 @@ function rules(
 
 export const DEFAULT_KEYWORDS: DefaultKeyword[] = [
   ...rules(
-    ["LIDL", "ALDI", "LECLERC", "INTERMARCHE", "COLRUYT", "AUCHAN", "CARREFOUR", "MONOPRIX", "FRANPRIX", "PICARD", "BIOCOOP", "CORA", "CASINO", "SUPER U"],
+    ["ALDI", "LECLERC", "INTERMARCHE", "COLRUYT", "AUCHAN", "CARREFOUR", "MONOPRIX", "FRANPRIX", "PICARD", "BIOCOOP", "CORA", "CASINO", "SUPER U"],
     "Groceries"
   ),
   ...rules(

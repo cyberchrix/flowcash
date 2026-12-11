@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { categorizeTransaction, keywordRulePattern } from "./categorize";
 import { DEFAULT_KEYWORDS } from "./defaultKeywords";
 
-const lidl = DEFAULT_KEYWORDS.find((keyword) => keyword.pattern === "LIDL")!;
-
 describe("categorizeTransaction", () => {
   it("requires every saved word regardless of their order and ignores partial words", () => {
     const pattern = keywordRulePattern(["Tabac Ccn", "ccn"]);
@@ -22,16 +20,17 @@ describe("categorizeTransaction", () => {
   });
 
   it("leaves a known shop uncategorized until a keyword exists", () => {
+    expect(DEFAULT_KEYWORDS).not.toContainEqual(expect.objectContaining({ pattern: "LIDL", categoryName: "Groceries" }));
     const result = categorizeTransaction("LIDL CITY", -1500);
     expect(result.categoryName).toBeNull();
     expect(result.kind).toBe("expense");
     expect(result.needsReview).toBe(true);
   });
 
-  it("uses a keyword for Lidl", () => {
+  it("uses a saved keyword for Lidl", () => {
     const result = categorizeTransaction("LIDL CITY", -1500, [{
-      pattern: lidl.pattern,
-      categoryName: lidl.categoryName,
+      pattern: "LIDL",
+      categoryName: "Groceries",
       amountCents: null,
       kind: null,
       needsReview: false,
