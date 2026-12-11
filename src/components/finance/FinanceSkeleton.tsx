@@ -193,3 +193,19 @@ export function SearchSkeleton() {
     </FinanceSkeletonFrame>
   );
 }
+
+export function SettingsSkeleton() {
+  return (
+    <FinanceSkeletonFrame label="settingsLoading">
+      <div className="finance-placeholder h-6 w-32 rounded-full" />
+      <div className="space-y-3">
+        {["w-36", "w-28", "w-24", "w-32", "w-28"].map((width, index) => (
+          <div key={index} className={`${card} flex min-h-14 items-center justify-between gap-3`}>
+            <div className={`finance-placeholder h-4 rounded-full ${width}`} />
+            <div className="finance-placeholder size-3 rounded-full" />
+          </div>
+        ))}
+      </div>
+    </FinanceSkeletonFrame>
+  );
+}

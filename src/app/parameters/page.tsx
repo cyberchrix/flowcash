@@ -7,7 +7,7 @@ import { Header } from "@/components/Header";
 import { DevicePinSettings } from "@/components/DevicePinSettings";
 import { openWelcomeTour } from "@/components/WelcomeTour";
 import { isGuestUser } from "@/lib/guest/session";
-import { PageLoadingScreen } from "@/components/LoadingScreen";
+import { SettingsSkeleton } from "@/components/finance/FinanceSkeleton";
 import { useAuth } from "@/hooks/useAuth";
 import { getUserSettings, loadHomeWidgets, loadMonthStart, saveHomeWidgets, saveMonthStart, storedHomeLayout, updateUserSettings } from "@/lib/supabase/settings";
 import { discreetAmounts, HIDDEN_AMOUNT } from "@/lib/discreet";
@@ -812,7 +812,7 @@ export default function ParametersPage() {
   }, [authLoading, loading, user]);
 
   if (authLoading || loading) {
-    return <PageLoadingScreen />;
+    return <SettingsSkeleton />;
   }
 
   if (!user) {
