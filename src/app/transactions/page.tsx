@@ -1,11 +1,11 @@
 import { Suspense } from "react";
-import { PageLoadingScreen } from "@/components/LoadingScreen";
+import { HistorySkeleton } from "@/components/finance/FinanceSkeleton";
 import { TransactionsView } from "./TransactionsView";
 
 export const dynamic = "force-dynamic";
 
 function TransactionsFallback() {
-  return <PageLoadingScreen />;
+  return <HistorySkeleton />;
 }
 
 export default function TransactionsPage() {

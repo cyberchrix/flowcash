@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AdjustmentsHorizontalIcon, ChevronDownIcon, EllipsisVerticalIcon, MagnifyingGlassIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { Header } from "@/components/Header";
 import { PageLoadingScreen } from "@/components/LoadingScreen";
+import { HistorySkeleton } from "@/components/finance/FinanceSkeleton";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
 import { AccountSelect } from "@/components/finance/AccountSelect";
 import { LoadMoreOperations } from "@/components/finance/LoadMoreOperations";
@@ -774,7 +775,7 @@ export function TransactionsView() {
   };
 
   if (authLoading || loading) {
-    return <PageLoadingScreen />;
+    return setupImport ? <PageLoadingScreen /> : <HistorySkeleton searchResults={Boolean(advancedSearch)} />;
   }
 
   if (!user) return null;

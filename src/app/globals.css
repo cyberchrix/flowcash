@@ -237,6 +237,33 @@ body {
   }
 }
 
+.finance-placeholder {
+  position: relative;
+  overflow: hidden;
+  background-color: #e8ebf0;
+  --finance-reflection: rgba(255, 255, 255, 0.75);
+}
+
+.dark .finance-placeholder {
+  background-color: #282b35;
+  --finance-reflection: rgba(255, 255, 255, 0.10);
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .finance-placeholder::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(90deg, transparent, var(--finance-reflection), transparent);
+    animation: finance-shimmer 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes finance-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
 @property --balance-shine {
   syntax: "<angle>";
   initial-value: 0deg;

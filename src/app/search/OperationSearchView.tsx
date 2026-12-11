@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { CategoryIcon } from "@/components/finance/categoryIcon";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { SearchSkeleton } from "@/components/finance/FinanceSkeleton";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useDiscreet } from "@/hooks/useDiscreet";
@@ -37,7 +37,7 @@ const screenSlide = {
 export function OperationSearchView({ returnTo, resume }: { returnTo: string; resume: boolean }) {
   const { user, loading } = useAuth();
   const { t } = useLocale();
-  if (loading) return <LoadingScreen />;
+  if (loading) return <SearchSkeleton />;
   if (!user) return <main className="mx-auto max-w-md p-6"><Link href="/auth">{t("scheduledExpenseSignIn")}</Link></main>;
   return <SearchScreen key={user.id} userId={user.id} returnTo={resume ? operationSearchResultsPath : returnTo} resume={resume} />;
 }
@@ -197,7 +197,11 @@ function SearchScreen({ userId, returnTo, resume }: { userId: string; returnTo: 
                       ] as const).map(([key, title, value]) => (
                         <button key={key} type="button" onClick={() => openFilter(key)} disabled={!load.data && (key === "categories" || key === "accounts")} className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm disabled:opacity-50">
                           <span className="shrink-0 font-medium">{title}</span>
-                          <span className="ml-auto min-w-0 truncate text-right text-gray-600 dark:text-gray-400">{value}</span>
+                          {!load.data && !load.error && (key === "categories" || key === "accounts") ? (
+                            <span aria-hidden="true" className="finance-placeholder ml-auto h-3 w-24 rounded-full" />
+                          ) : (
+                            <span className="ml-auto min-w-0 truncate text-right text-gray-600 dark:text-gray-400">{value}</span>
+                          )}
                           <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-gray-400" />
                         </button>
                       ))}
